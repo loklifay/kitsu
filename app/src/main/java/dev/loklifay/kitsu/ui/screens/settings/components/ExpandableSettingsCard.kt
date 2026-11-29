@@ -71,7 +71,7 @@ fun ExpandableSettingsCard(
     val searchHit = hit != null && (hit.title == title || hit.title in innerTitles)
     val shown = remember { MutableTransitionState(expanded) }.apply { targetState = expanded }
     LaunchedEffect(searchHit) {
-        if (!searchHit || hit == null) return@LaunchedEffect
+        if (!searchHit) return@LaunchedEffect
         hit.opening = true
         expanded = true
         snapshotFlow { shown.isIdle && shown.currentState }.first { it }

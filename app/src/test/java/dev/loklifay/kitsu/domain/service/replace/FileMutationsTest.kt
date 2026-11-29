@@ -2,6 +2,7 @@ package dev.loklifay.kitsu.domain.service.replace
 
 import java.io.File
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -11,6 +12,7 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 /** A folder rename or delete and the rewrites of the files inside it must take turns, both ways. */
+@OptIn(ExperimentalCoroutinesApi::class)
 class FileMutationsTest {
 
     private val mutations = FileMutations()

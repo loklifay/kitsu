@@ -97,6 +97,16 @@ class ScrobblerFailureTest {
         coVerify(exactly = 0) { queue.insert(any()) }
     }
 
+    @Test
+    fun `a listen heard after a reset is still submitted`() = runBlocking {
+        scrobbler.forgetPending()
+
+        scrobbler.onTrackStarted(track)
+        scrobbler.onTrackHeard()
+
+        coVerify(timeout = TIMEOUT_MS, exactly = 1) { api.submitListen(any(), match { it.isListen() }) }
+    }
+
     private fun ListenBrainzSubmission.isListen() = listenType == "single"
 
     private fun unauthorized() = HttpException(Response.error<Unit>(HTTP_UNAUTHORIZED, "".toResponseBody()))

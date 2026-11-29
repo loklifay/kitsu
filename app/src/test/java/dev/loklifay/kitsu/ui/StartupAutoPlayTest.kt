@@ -3,6 +3,7 @@ package dev.loklifay.kitsu.ui
 import dev.loklifay.kitsu.domain.model.PlaybackState
 import dev.loklifay.kitsu.domain.model.PlaybackStatus
 import dev.loklifay.kitsu.domain.model.Track
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceTimeBy
@@ -12,6 +13,7 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 
 /** Autoplay on a cold start waits out its delay, and gives way to whatever the user did in the meantime. */
+@OptIn(ExperimentalCoroutinesApi::class)
 class StartupAutoPlayTest {
 
     private val restored = PlaybackState(playbackStatus = PlaybackStatus.PAUSED, currentTrack = track(1))

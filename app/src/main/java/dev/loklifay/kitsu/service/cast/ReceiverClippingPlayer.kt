@@ -4,6 +4,7 @@ package dev.loklifay.kitsu.service.cast
 
 import android.os.Handler
 import androidx.annotation.OptIn
+import androidx.media3.common.AdPlaybackState
 import androidx.media3.common.C
 import androidx.media3.common.ForwardingSimpleBasePlayer
 import androidx.media3.common.MediaItem
@@ -180,7 +181,15 @@ private class ReceiverClippedTimeline(timeline: Timeline) : ForwardingTimeline(t
         val startUs = Util.msToUs(clip.startMs)
         val durationUs = clippedDurationUs(clip, window.durationUs)
         val periodDurationUs = if (durationUs == C.TIME_UNSET) C.TIME_UNSET else durationUs + startUs
-        return period.set(period.id, period.uid, period.windowIndex, periodDurationUs, -startUs)
+        return period.set(
+            period.id,
+            period.uid,
+            period.windowIndex,
+            periodDurationUs,
+            -startUs,
+            AdPlaybackState.NONE,
+            period.isPlaceholder,
+        )
     }
 
     private fun clippedDurationUs(clip: ClipSpan, imageDurationUs: Long): Long = when {

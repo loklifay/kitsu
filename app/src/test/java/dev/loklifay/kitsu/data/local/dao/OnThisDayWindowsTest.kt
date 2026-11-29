@@ -33,7 +33,7 @@ class OnThisDayWindowsTest {
     }
 
     @Test
-    fun `today is left out, so a play from this morning is not "on this day"`() {
+    fun `today is left out, so a play from this morning is not on this day`() {
         val todayStart = startOfDay(2026, 6, 14)
         val windows = dayWindows(6, 14, startOfDay(2026, 1, 1), todayStart, berlin)
 

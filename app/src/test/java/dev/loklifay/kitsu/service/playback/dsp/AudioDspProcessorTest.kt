@@ -44,7 +44,7 @@ class AudioDspProcessorTest {
         return AudioDspProcessor(settings, replayGain).apply {
             processingOutput = output
             configure(stereo)
-            flush()
+            flush(AudioProcessor.StreamMetadata.DEFAULT)
         }
     }
 
@@ -269,7 +269,7 @@ class AudioDspProcessorTest {
         settings.config = AudioDspConfig(gainPercent = 50)
         val processor = AudioDspProcessor(settings, replayGain).apply {
             configure(AudioProcessor.AudioFormat(48_000, 1, C.ENCODING_PCM_FLOAT))
-            flush()
+            flush(AudioProcessor.StreamMetadata.DEFAULT)
         }
 
         assertClose(shortArrayOf(500, -1000), process(processor, shortArrayOf(1000, -2000)))
@@ -280,7 +280,7 @@ class AudioDspProcessorTest {
         settings.config = AudioDspConfig(gainPercent = 50, balance = 50)
         val processor = AudioDspProcessor(settings, replayGain).apply {
             configure(AudioProcessor.AudioFormat(48_000, 6, C.ENCODING_PCM_FLOAT))
-            flush()
+            flush(AudioProcessor.StreamMetadata.DEFAULT)
         }
 
         assertClose(
@@ -294,7 +294,7 @@ class AudioDspProcessorTest {
         settings.config = AudioDspConfig(gainPercent = 0)
         val processor = AudioDspProcessor(settings, replayGain).apply {
             configure(AudioProcessor.AudioFormat(48_000, 6, C.ENCODING_PCM_FLOAT))
-            flush()
+            flush(AudioProcessor.StreamMetadata.DEFAULT)
         }
 
         assertClose(ShortArray(6), process(processor, shortArrayOf(1000, 1000, 1000, 1000, 1000, 1000)))
@@ -458,7 +458,7 @@ class AudioDspProcessorTest {
 
         processor.configure(stereo)
         processor.continuesStream = true
-        processor.flush()
+        processor.flush(AudioProcessor.StreamMetadata.DEFAULT)
         val next = processSteps(processor, DoubleArray(2 * 2_000) { 10_000.0 })
 
         assertEquals(2512.0, next.first(), 30.0)
@@ -469,7 +469,7 @@ class AudioDspProcessorTest {
         val processor = processor(lowShelfCut)
         processSteps(processor, DoubleArray(2 * 2_000) { 10_000.0 })
 
-        processor.flush()
+        processor.flush(AudioProcessor.StreamMetadata.DEFAULT)
         val next = processSteps(processor, DoubleArray(2 * 2_000) { 10_000.0 })
 
         assertTrue(next.first() > 5_000.0)

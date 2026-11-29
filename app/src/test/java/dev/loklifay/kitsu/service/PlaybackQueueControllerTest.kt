@@ -2,7 +2,6 @@ package dev.loklifay.kitsu.service
 
 import android.net.Uri
 import android.os.Bundle
-import androidx.annotation.OptIn
 import androidx.core.os.BundleCompat
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaLibraryInfo
@@ -670,7 +669,7 @@ class PlaybackQueueControllerTest {
 
     private fun queued(id: Int) = QueuedTrack(tracks(id).last(), sourcePosition = null, sourceGeneration = null)
 
-    @OptIn(UnstableApi::class)
+    @androidx.annotation.OptIn(UnstableApi::class)
     private fun Bundle.playNextIds(): List<String> =
         requireNotNull(BundleCompat.getParcelableArrayList(this, Constants.EXTRA_MEDIA_ITEMS, Bundle::class.java))
             .map { MediaItem.fromBundle(it, MediaLibraryInfo.INTERFACE_VERSION).mediaId }

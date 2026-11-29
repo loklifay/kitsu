@@ -11,6 +11,7 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -23,6 +24,7 @@ import org.junit.jupiter.api.Test
  * The toast settles a delete exactly once: an undo after the expiry, or an expiry after the undo,
  * must do nothing. The launch-time purge must not take a row whose toast is still showing.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 class PendingDeletionsTest {
 
     private val playlists = mockk<PlaylistRepository>(relaxed = true)

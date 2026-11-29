@@ -32,6 +32,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -56,7 +57,7 @@ class ScrobblerService @Inject constructor(
      * Every request in flight and the pending retry. A full reset cancels them so a late answer cannot
      * write its listen into the fresh queue.
      */
-    private var submissions = SupervisorJob(scope.coroutineContext[Job])
+    private var submissions = submissionScope()
 
     private var currentTrack: Track? = null
     private var trackStartTime: Long = 0L
@@ -94,7 +95,7 @@ class ScrobblerService @Inject constructor(
         currentTrack = track
         trackStartTime = System.currentTimeMillis()
 
-        scope.launch(submissions) { sendNowPlaying(track) }
+        submissions.launch { sendNowPlaying(track) }
     }
 
     /** The track this service is holding was heard long enough to count; submit it once. */
@@ -104,7 +105,7 @@ class ScrobblerService @Inject constructor(
         if (startedAt == 0L) return
         currentTrack = null
         trackStartTime = 0L
-        scope.launch(submissions) { scrobbleTrack(track, startedAt / MILLIS_PER_SECOND) }
+        submissions.launch { scrobbleTrack(track, startedAt / MILLIS_PER_SECOND) }
     }
 
     /** Cancels and waits out what is in flight, and forgets the track being heard; for a full reset. */
@@ -112,11 +113,13 @@ class ScrobblerService @Inject constructor(
         currentTrack = null
         trackStartTime = 0L
         val running = submissions
-        submissions = SupervisorJob(scope.coroutineContext[Job])
+        submissions = submissionScope()
         retry = null
         retryDelayMs = FIRST_RETRY_DELAY_MS
-        running.cancelAndJoin()
+        running.coroutineContext.job.cancelAndJoin()
     }
+
+    private fun submissionScope() = CoroutineScope(scope.coroutineContext + SupervisorJob(scope.coroutineContext.job))
 
     fun onPlaybackStopped() {
         currentTrack = null
@@ -189,7 +192,7 @@ class ScrobblerService @Inject constructor(
         val wait = afterMs ?: retryDelayMs
         retryDelayMs = (retryDelayMs * 2).coerceAtMost(MAX_RETRY_DELAY_MS)
         retry?.cancel()
-        retry = scope.launch(submissions) {
+        retry = submissions.launch {
             delay(wait)
             flushQueue()
         }

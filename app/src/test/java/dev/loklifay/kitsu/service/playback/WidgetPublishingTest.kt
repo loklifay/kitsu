@@ -102,7 +102,7 @@ class WidgetPublishingTest {
 
     @Test
     fun `nothing is pushed while the screen is off`() {
-        shadowOf(appContext.getSystemService(PowerManager::class.java)).setIsInteractive(false)
+        shadowOf(appContext.getSystemService(PowerManager::class.java)).turnScreenOn(false)
 
         attachPublisher()
         scheduler.advanceTimeBy(3_500)

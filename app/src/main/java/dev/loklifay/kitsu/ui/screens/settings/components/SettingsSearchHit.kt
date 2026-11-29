@@ -65,7 +65,7 @@ fun Modifier.settingsSearchTarget(title: String): Modifier {
     )
 
     LaunchedEffect(matched) {
-        if (!matched || hit == null) return@LaunchedEffect
+        if (!matched) return@LaunchedEffect
         hit.found = true
         snapshotFlow { hit.opening }.first { !it }
         val placed = snapshotFlow { size }.first { it != IntSize.Zero }

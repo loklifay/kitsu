@@ -101,7 +101,7 @@ class VolumeGestureControllerTest {
         )
     }
 
-    private fun screenOff() = shadowOf(powerManager).setIsInteractive(false)
+    private fun screenOff() = shadowOf(powerManager).turnScreenOn(false)
 
     private fun gestures(): HeadsetButtonProfile = HeadsetButtonProfile(name = headset.name, volumeGestures = true)
 
@@ -118,7 +118,7 @@ class VolumeGestureControllerTest {
 
     @Test
     fun `a screen-off-only headset ignores steps made with the screen on`() {
-        shadowOf(powerManager).setIsInteractive(true)
+        shadowOf(powerManager).turnScreenOn(true)
         attach(gestures().copy(volumeScreenOffOnly = true))
 
         step(8, 9)
@@ -130,7 +130,7 @@ class VolumeGestureControllerTest {
 
     @Test
     fun `a screen-off-only headset still works with the screen off`() {
-        shadowOf(powerManager).setIsInteractive(false)
+        shadowOf(powerManager).turnScreenOn(false)
         attach(gestures().copy(volumeScreenOffOnly = true))
 
         step(8, 9)
@@ -158,7 +158,7 @@ class VolumeGestureControllerTest {
         receivers.last().onReceive(context, Intent(Intent.ACTION_SCREEN_OFF))
         assertEquals(DeviceInfo.PLAYBACK_TYPE_REMOTE, endlessPlayer.deviceInfo.playbackType)
 
-        shadowOf(powerManager).setIsInteractive(true)
+        shadowOf(powerManager).turnScreenOn(true)
         receivers.last().onReceive(context, Intent(Intent.ACTION_SCREEN_ON))
         assertEquals(DeviceInfo.PLAYBACK_TYPE_LOCAL, endlessPlayer.deviceInfo.playbackType)
     }

@@ -1,5 +1,6 @@
 package dev.loklifay.kitsu.util
 
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -10,6 +11,7 @@ import org.junit.jupiter.api.Test
  * MusicBrainz bans clients that ask more than once a second, and the artwork search and tag editor
  * share this gate. The wait is measured on the test scheduler's virtual clock.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 class MusicBrainzThrottleTest {
 
     private var now = START_MS

@@ -1,8 +1,9 @@
+@file:androidx.annotation.OptIn(UnstableApi::class)
+
 package dev.loklifay.kitsu.service.playback
 
 import android.app.Service
 import android.os.Looper
-import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaLibraryService.MediaLibrarySession
@@ -25,6 +26,7 @@ import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import org.junit.After
@@ -40,7 +42,7 @@ import org.robolectric.Shadows.shadowOf
  * A long queue on a real player: the window grows around the tapped track and follows the shuffle
  * switch; a long list put next or queued becomes a source of its own.
  */
-@OptIn(UnstableApi::class)
+@OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
 class QueueSourceFeederTest {
 

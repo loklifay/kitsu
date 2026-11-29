@@ -17,6 +17,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -36,6 +37,7 @@ import org.junit.jupiter.api.Test
  * Web client operations that must be refused: a folder name that walks out of its parent (uploads
  * write into the created row) and a move onto a name the target folder already has.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 class WifiFileOperationsTest {
 
     private val trackDao = mockk<TrackDao>(relaxed = true)
