@@ -12,7 +12,6 @@ plugins {
     alias(libs.plugins.versions)
 }
 
-// Offers a pre-release only for a dependency that is already on one.
 fun isUnstable(version: String): Boolean =
     Regex("""(?i)[.-](alpha|beta|rc|m|eap|dev|preview|snapshot)[.\d-]*$""").containsMatchIn(version)
 

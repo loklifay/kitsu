@@ -278,6 +278,17 @@ dependencies {
     baselineProfile(project(":baselineprofile"))
 }
 
+val robolectricRuntime: Configuration by configurations.creating
+
+dependencies {
+    robolectricRuntime(libs.robolectric.android.all) { isTransitive = false }
+}
+
 tasks.withType<Test>().configureEach {
     useJUnitPlatform()
+    val androidAllJars: FileCollection = robolectricRuntime
+    inputs.files(androidAllJars).withPropertyName("robolectricAndroidAll")
+    jvmArgumentProviders += CommandLineArgumentProvider {
+        listOf("-Drobolectric.offline=true", "-Drobolectric.dependency.dir=${androidAllJars.singleFile.parent}")
+    }
 }
