@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.jupiter.api.AfterEach
@@ -42,9 +43,11 @@ class DuplicateGroupsTest {
         )
     }
 
+    private val dispatcher = UnconfinedTestDispatcher()
+
     @BeforeEach
     fun setUp() {
-        Dispatchers.setMain(UnconfinedTestDispatcher())
+        Dispatchers.setMain(dispatcher)
     }
 
     @AfterEach
@@ -74,6 +77,7 @@ class DuplicateGroupsTest {
     fun `a plan never marks the last copy of a group`() = runTest {
         val viewModel = viewModel()
         backgroundScope.launch { viewModel.plan.collect {} }
+        runCurrent()
         viewModel.groups.test {
             var groups = awaitItem()
             while (groups.size < 2) groups = awaitItem()
@@ -93,6 +97,7 @@ class DuplicateGroupsTest {
         trackRepository = trackRepository,
         duplicateFinder = duplicateFinder,
         playbackManager = mockk<PlaybackManager>(relaxed = true),
+        defaultDispatcher = dispatcher,
     )
 
     private fun track(id: Long) = Track(

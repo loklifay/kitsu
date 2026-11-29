@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import dev.loklifay.kitsu.di.DefaultDispatcher
 import dev.loklifay.kitsu.domain.model.Track
 import dev.loklifay.kitsu.domain.repository.TrackRepository
 import dev.loklifay.kitsu.domain.service.DuplicateFinder
@@ -14,6 +15,7 @@ import dev.loklifay.kitsu.domain.service.copiesToDelete
 import dev.loklifay.kitsu.domain.service.copyFolders
 import dev.loklifay.kitsu.service.PlaybackManager
 import javax.inject.Inject
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -46,6 +48,7 @@ class DuplicatesViewModel @Inject constructor(
     private val trackRepository: TrackRepository,
     private val duplicateFinder: DuplicateFinder,
     playbackManager: PlaybackManager,
+    @DefaultDispatcher private val defaultDispatcher: CoroutineDispatcher,
 ) : ViewModel() {
 
     val audition = FileAudition(context, viewModelScope, playbackManager::pause)
@@ -68,7 +71,7 @@ class DuplicatesViewModel @Inject constructor(
                     ?.let { DuplicateGroup(key = group.first().id, tracks = it) }
             }
         }
-            .flowOn(Dispatchers.Default)
+            .flowOn(defaultDispatcher)
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptyList())
 
     private val proposedPlan = MutableStateFlow<DeletionPlan?>(null)
@@ -84,7 +87,7 @@ class DuplicatesViewModel @Inject constructor(
     /** The folders copies live in, for "keep the copy in this folder". */
     val folders: StateFlow<List<String>> = groups
         .map { current -> copyFolders(current.map(DuplicateGroup::tracks)) }
-        .flowOn(Dispatchers.Default)
+        .flowOn(defaultDispatcher)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptyList())
 
     fun planBy(rule: KeepRule, folder: String? = null) {
@@ -126,7 +129,7 @@ class DuplicatesViewModel @Inject constructor(
             _scanState.value = DuplicateScanState(running = true)
             found.value = when (mode) {
                 DuplicateMode.TAGS -> trackRepository.getDuplicateCandidates().first().let { candidates ->
-                    withContext(Dispatchers.Default) { duplicateFinder.groupByTags(candidates) }
+                    withContext(defaultDispatcher) { duplicateFinder.groupByTags(candidates) }
                 }
                 DuplicateMode.CONTENT -> scanContent()
             }
