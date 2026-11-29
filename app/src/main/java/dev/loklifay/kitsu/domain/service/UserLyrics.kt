@@ -1,0 +1,71 @@
+package dev.loklifay.kitsu.domain.service
+
+import dev.loklifay.kitsu.data.local.dao.UserLyricsDao
+import dev.loklifay.kitsu.data.local.entity.UserLyricsEntity
+import dev.loklifay.kitsu.di.IoDispatcher
+import dev.loklifay.kitsu.util.WallClock
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.withContext
+
+/** The user's own lyrics, read before any file, tag or LRCLIB text; [changes] names the track after every write. */
+@Singleton
+class UserLyrics @Inject constructor(
+    private val dao: UserLyricsDao,
+    private val parser: LyricsParserService,
+    private val clock: WallClock,
+    @param:IoDispatcher private val ioDispatcher: CoroutineDispatcher,
+) {
+
+    private val _changes = MutableSharedFlow<Long>(extraBufferCapacity = CHANGE_BUFFER)
+    val changes: SharedFlow<Long> = _changes.asSharedFlow()
+
+    /** Null when the track has no version of its own; an empty version hides every other source. */
+    suspend fun lines(trackId: Long): List<LyricsLine>? =
+        stored(trackId)?.takeUnless { it.lyrics.isEmpty() && !it.timed }?.let(::linesOf)
+
+    suspend fun stored(trackId: Long): UserLyricsEntity? = withContext(ioDispatcher) { dao.find(trackId) }
+
+    /** Empty [lines] are stored as an empty timed version; an empty untimed row is a blank edit and counts as none. */
+    suspend fun save(trackId: Long, lines: List<LyricsLine>) {
+        withContext(ioDispatcher) {
+            val timed = lines.isEmpty() || lines.isTimed()
+            val text = if (timed) parser.generateLrc(lines) else parser.editableText(lines)
+            dao.save(trackId, text, timed, clock.nowMs())
+        }
+        _changes.emit(trackId)
+    }
+
+    /** The user chose their version over what came after it: it counts as saved now. */
+    suspend fun keep(trackId: Long) {
+        withContext(ioDispatcher) { dao.touch(trackId, clock.nowMs()) }
+    }
+
+    /** Puts back exactly what [previous] held, or nothing when the track had no version of its own. */
+    suspend fun restore(trackId: Long, previous: UserLyricsEntity?) {
+        withContext(ioDispatcher) {
+            if (previous == null) {
+                dao.clear(trackId)
+            } else {
+                dao.save(trackId, previous.lyrics, previous.timed, previous.savedAt)
+            }
+        }
+        _changes.emit(trackId)
+    }
+
+    suspend fun clear(trackId: Long) {
+        withContext(ioDispatcher) { dao.clear(trackId) }
+        _changes.emit(trackId)
+    }
+
+    private fun linesOf(stored: UserLyricsEntity): List<LyricsLine> =
+        if (stored.timed) parser.parseLrc(stored.lyrics) else parser.parseEditedText(stored.lyrics)
+
+    private companion object {
+        const val CHANGE_BUFFER = 8
+    }
+}

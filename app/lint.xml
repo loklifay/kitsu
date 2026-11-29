@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<lint>
+    <!-- Android Auto voice search reaches the session through onSetMediaItems, not an activity filter. -->
+    <issue id="MissingIntentFilterForMediaSearch" severity="ignore" />
+</lint>

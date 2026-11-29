@@ -1,0 +1,129 @@
+package dev.loklifay.kitsu.service.cast
+
+import androidx.media3.cast.RemoteCastPlayer
+import androidx.media3.common.FlagSet
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.verify
+import io.mockk.verifyOrder
+import org.junit.Assert.assertEquals
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+/**
+ * The Cast SDK throws on the main thread for a queue message past 512 KiB, which a library queue
+ * of about 700 tracks reaches. The receiver gets a first chunk, then one chunk per confirmed insert.
+ */
+@RunWith(RobolectricTestRunner::class)
+class CastQueueFeederTest {
+
+    private var receiverCount = 0
+    private var receiverState = Player.STATE_IDLE
+    private val remote = mockk<RemoteCastPlayer>(relaxed = true) {
+        every { mediaItemCount } answers { receiverCount }
+        every { playbackState } answers { receiverState }
+    }
+    private val feeder = CastQueueFeeder(remote)
+    private val queue = (0 until 1_000).map { MediaItem.Builder().setMediaId("$it").build() }
+
+    @Test
+    fun `a short queue goes whole`() {
+        val window = feeder.window(queue.take(150), startIndex = 40)
+
+        assertEquals(150, window.items.size)
+        assertEquals(40, window.startIndex)
+    }
+
+    @Test
+    fun `a long queue goes as a window that keeps the playing track`() {
+        val window = feeder.window(queue, startIndex = 600)
+
+        assertEquals(CastQueueFeeder.WINDOW_SIZE, window.items.size)
+        assertEquals("600", window.items[window.startIndex].mediaId)
+    }
+
+    @Test
+    fun `nothing is added before the receiver has answered`() {
+        feeder.window(queue, startIndex = 600)
+
+        feeder.onEvents(remote, events())
+
+        verify(exactly = 0) { remote.addMediaItems(any()) }
+        verify(exactly = 0) { remote.addMediaItems(any(), any()) }
+    }
+
+    @Test
+    fun `the rest follows one chunk per confirmed insert, the tail first`() {
+        feeder.window(queue, startIndex = 600)
+        receiverState = Player.STATE_READY
+        receiverCount = CastQueueFeeder.WINDOW_SIZE
+
+        feeder.onEvents(remote, events())
+        feeder.onEvents(remote, events())
+        verify(exactly = 1) { remote.addMediaItems(any()) }
+
+        receiverCount += CastQueueFeeder.CHUNK_SIZE
+        feeder.onEvents(remote, events())
+        receiverCount += CastQueueFeeder.CHUNK_SIZE
+        feeder.onEvents(remote, events())
+        receiverCount += CastQueueFeeder.CHUNK_SIZE
+        feeder.onEvents(remote, events())
+
+        verifyOrder {
+            remote.addMediaItems(queue.subList(750, 950))
+            remote.addMediaItems(queue.subList(950, 1_000))
+            remote.addMediaItems(0, queue.subList(400, 550))
+            remote.addMediaItems(0, queue.subList(200, 400))
+        }
+    }
+
+    @Test
+    fun `a short addition goes whole`() {
+        assertEquals(150, feeder.addition(queue.take(150)).size)
+    }
+
+    @Test
+    fun `a long addition goes a chunk at a time, each right behind the one before`() {
+        receiverState = Player.STATE_READY
+        receiverCount = 10
+        val added = queue.take(450)
+        val onReceiver = (0 until 10).map { MediaItem.Builder().setMediaId("q$it").build() }.toMutableList()
+        every { remote.getMediaItemAt(any()) } answers { onReceiver[firstArg()] }
+
+        val first = feeder.addition(added)
+        assertEquals(added.subList(0, 200), first)
+
+        feeder.onEvents(remote, events())
+        verify(exactly = 0) { remote.addMediaItems(any(), any()) }
+
+        // The session put the first chunk after the receiver's third item, not at the end.
+        onReceiver.addAll(3, first)
+        receiverCount = onReceiver.size
+        feeder.onEvents(remote, events())
+        verify { remote.addMediaItems(203, added.subList(200, 400)) }
+
+        onReceiver.addAll(203, added.subList(200, 400))
+        receiverCount = onReceiver.size
+        feeder.onEvents(remote, events())
+        verify { remote.addMediaItems(403, added.subList(400, 450)) }
+    }
+
+    @Test
+    fun `a new queue drops what an addition had left to send`() {
+        receiverState = Player.STATE_READY
+        receiverCount = 10
+        feeder.addition(queue.take(450))
+
+        feeder.window(queue.take(100), startIndex = 0)
+        receiverCount = 100
+        feeder.onEvents(remote, events())
+
+        verify(exactly = 0) { remote.addMediaItems(any(), any()) }
+        verify(exactly = 0) { remote.addMediaItems(any()) }
+    }
+
+    private fun events() = Player.Events(FlagSet.Builder().add(Player.EVENT_TIMELINE_CHANGED).build())
+}

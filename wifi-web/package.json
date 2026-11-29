@@ -1,0 +1,28 @@
+{
+    "name": "kitsu-wifi-web",
+    "description": "Kitsu Wi-Fi Transfer — embedded Svelte 5 web UI (built to a single self-contained index.html and served by the Android app over the LAN).",
+    "type": "module",
+    "version": "1.0.0",
+    "private": true,
+    "packageManager": "bun@1.4.2",
+    "license": "GPL-3.0-or-later",
+    "scripts": {
+        "dev": "bunx --bun vite",
+        "build": "bunx --bun vite build",
+        "embed": "bunx --bun vite build && bun -e \"await Bun.write('../app/src/main/assets/wifi/index.html', Bun.file('dist/index.html'))\"",
+        "preview": "bunx --bun vite preview",
+        "check": "bunx --bun svelte-check --tsconfig ./tsconfig.json"
+    },
+    "devDependencies": {
+        "@sveltejs/vite-plugin-svelte": "^7.3.0",
+        "@tsconfig/svelte": "^5.0.4",
+        "svelte": "^5.56.10",
+        "svelte-check": "^4.7.6",
+        "typescript": "^6.0.3",
+        "vite": "^8.2.2",
+        "vite-plugin-singlefile": "^2.3.3"
+    },
+    "dependencies": {
+        "@lucide/svelte": "^1.33.0"
+    }
+}

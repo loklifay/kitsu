@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Exported logs and crash reports, trimmed tracks and covers shared without saving, and "share track"
+    for files anywhere under /storage. Deliberately not <root-path path="."/>: that would also hand out
+    databases/ and datastore/ through a content:// URI.
+-->
+<paths>
+    <cache-path name="logs" path="logs/" />
+    <cache-path name="shared_trims" path="shared_trims/" />
+    <cache-path name="shared_art" path="shared_art/" />
+    <files-path name="crashes" path="crashes/" />
+    <root-path name="storage" path="storage/" />
+</paths>

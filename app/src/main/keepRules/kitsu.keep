@@ -1,0 +1,62 @@
+# Keep line numbers for crash reporting
+-keepattributes SourceFile,LineNumberTable
+-renamesourcefileattribute SourceFile
+
+-keep class * extends androidx.room.RoomDatabase
+-keep @androidx.room.Entity class *
+-dontwarn androidx.room.paging.**
+
+# The Cast SDK loads this by name from a manifest meta-data string, so nothing references it.
+-keep class dev.loklifay.kitsu.service.cast.KitsuCastOptionsProvider { *; }
+
+-keepattributes *Annotation*, InnerClasses
+-dontnote kotlinx.serialization.AnnotationsKt
+-keepclassmembers class kotlinx.serialization.json.** { *** Companion; }
+-keepclasseswithmembers class kotlinx.serialization.json.** {
+    kotlinx.serialization.KSerializer serializer(...);
+}
+-keep,includedescriptorclasses class dev.loklifay.kitsu.**$$serializer { *; }
+-keepclassmembers class dev.loklifay.kitsu.** {
+    *** Companion;
+}
+-keepclasseswithmembers class dev.loklifay.kitsu.** {
+    kotlinx.serialization.KSerializer serializer(...);
+}
+
+# Media3 AARs carry their own consumer rules for everything reflected over; a blanket keep here
+# would only pin video renderers, subtitle parsers and DRM that are never used.
+-dontwarn androidx.media3.**
+
+-dontwarn coil3.**
+
+# Glance resolves which widgets an `updateAll` reaches by provider class name, so the four have to
+# stay four classes. Merged by R8, every update reaches every widget and whichever Glance session is
+# created first for an id decides what it draws.
+-keep class * extends androidx.glance.appwidget.GlanceAppWidget
+
+# Ktor reflects only on what an `embeddedServer { }` built from a lambda never reaches: modules named
+# in a config file and HOCON configs. The JSON extension provider comes through META-INF/services.
+-dontwarn io.ktor.**
+
+# Ktor CIO engine is pure Kotlin: no native or reflection keeps needed
+-dontwarn org.slf4j.**
+-dontwarn java.lang.management.ManagementFactory
+-dontwarn java.lang.management.RuntimeMXBean
+
+# JAudiotagger builds every ID3 frame body reflectively (Class.forName on the framebody package plus
+# a (ByteBuffer, int) constructor), so obfuscating it breaks reading and writing every MP3 tag.
+-keep class org.jaudiotagger.tag.id3.framebody.** { <init>(...); }
+
+# ID3Tags.copyObject copies a frame body's fields through copy constructors it looks up reflectively;
+# without them reading an ID3v2.3 MP3 fails in release ("Error finding constructor to create copy").
+-keepclassmembers class org.jaudiotagger.tag.datatype.** { <init>(...); }
+
+# Every AudioFileIO builds the ASF readers through Class.newInstance(); without their no-arg
+# constructors each one logs a SEVERE "cannot be instantiated".
+-keepclassmembers class * implements org.jaudiotagger.audio.asf.io.ChunkReader { <init>(); }
+
+# Its desktop image handler, the ASF reader and the tree utilities reference AWT and Swing, which
+# Android does not have; the Android path uses AndroidArtwork and never reaches them.
+-dontwarn java.awt.**
+-dontwarn javax.swing.**
+-dontwarn javax.imageio.**

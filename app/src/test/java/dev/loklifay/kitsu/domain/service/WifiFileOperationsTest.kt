@@ -1,0 +1,328 @@
+package dev.loklifay.kitsu.domain.service
+
+import android.database.sqlite.SQLiteException
+import dev.loklifay.kitsu.data.local.dao.FolderDao
+import dev.loklifay.kitsu.data.local.dao.TrackDao
+import dev.loklifay.kitsu.data.local.entity.FolderEntity
+import dev.loklifay.kitsu.data.local.entity.TrackEntity
+import dev.loklifay.kitsu.data.scanner.LibraryScopeLock
+import dev.loklifay.kitsu.domain.service.replace.FileMutations
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.mockk
+import java.io.File
+import java.io.IOException
+import java.io.InputStream
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeoutOrNull
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertThrows
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+
+/**
+ * Web client operations that must be refused: a folder name that walks out of its parent (uploads
+ * write into the created row) and a move onto a name the target folder already has.
+ */
+class WifiFileOperationsTest {
+
+    private val trackDao = mockk<TrackDao>(relaxed = true)
+    private val folderDao = mockk<FolderDao>(relaxed = true)
+    private val fileMutations = FileMutations()
+    private val fileOperations = WifiFileOperations(
+        context = mockk(relaxed = true),
+        trackDao = trackDao,
+        folderDao = folderDao,
+        graphWriter = mockk(relaxed = true),
+        transactions = mockk(relaxed = true),
+        scopeLock = LibraryScopeLock(),
+        fileMutations = fileMutations,
+        trackDeletion = mockk(relaxed = true),
+        folderMoves = mockk(relaxed = true),
+    )
+
+    private lateinit var storageRoot: File
+    private lateinit var musicDir: File
+
+    @BeforeEach
+    fun setUp() {
+        storageRoot = File.createTempFile("kitsu-wifi", "").also {
+            it.delete()
+            it.mkdirs()
+        }
+        musicDir = File(storageRoot, "Music").also { it.mkdirs() }
+        coEvery { folderDao.getByIdOnce(PARENT_ID) } returns folderRow(musicDir, PARENT_ID)
+        coEvery { folderDao.getByPath(any()) } returns null
+        coEvery { folderDao.insert(any()) } returns NEW_FOLDER_ID
+    }
+
+    @AfterEach
+    fun tearDown() {
+        storageRoot.deleteRecursively()
+    }
+
+    @Test
+    fun `a folder named as the parent directory is refused rather than created`() = runTest {
+        assertNull(fileOperations.createFolder(PARENT_ID, ".."))
+        assertNull(fileOperations.createFolder(PARENT_ID, " . "))
+
+        coVerify(exactly = 0) { folderDao.insert(any()) }
+    }
+
+    @Test
+    fun `a folder name carrying a path keeps only its last segment`() = runTest {
+        val created = fileOperations.createFolder(PARENT_ID, "../../escaped")
+
+        assertEquals(File(musicDir, "escaped").absolutePath, created?.path)
+        assertEquals(musicDir.absolutePath, created?.parentPath)
+        assertTrue(File(musicDir, "escaped").isDirectory)
+    }
+
+    @Test
+    fun `an ordinary name lands in the parent under the id the insert returned`() = runTest {
+        val created = fileOperations.createFolder(PARENT_ID, "Live sets")
+
+        assertEquals(NEW_FOLDER_ID, created?.id)
+        assertEquals("Live sets", created?.name)
+        assertTrue(File(musicDir, "Live sets").isDirectory)
+    }
+
+    @Test
+    fun `a move onto a name the target already holds leaves that file alone`() = runTest {
+        val source = File(musicDir, "nightcall.mp3").also { it.writeText("incoming") }
+        val targetDir = File(storageRoot, "Albums").also { it.mkdirs() }
+        val occupied = File(targetDir, "nightcall.mp3").also { it.writeText("original") }
+        coEvery { trackDao.getTrackById(TRACK_ID) } returns trackRow(source)
+
+        val moved = fileOperations.moveTrack(TRACK_ID, folderRow(targetDir, TARGET_FOLDER_ID))
+
+        assertFalse(moved)
+        assertEquals("original", occupied.readText())
+        assertTrue(source.exists())
+        coVerify(exactly = 0) { trackDao.moveFile(any(), any(), any()) }
+    }
+
+    @Test
+    fun `a move into a folder with no such name goes through`() = runTest {
+        val source = File(musicDir, "nightcall.mp3").also { it.writeText("incoming") }
+        val targetDir = File(storageRoot, "Albums").also { it.mkdirs() }
+        coEvery { trackDao.getTrackById(TRACK_ID) } returns trackRow(source)
+
+        val moved = fileOperations.moveTrack(TRACK_ID, folderRow(targetDir, TARGET_FOLDER_ID))
+
+        assertTrue(moved)
+        assertFalse(source.exists())
+        assertEquals("incoming", File(targetDir, "nightcall.mp3").readText())
+        coVerify { trackDao.moveFile(TRACK_ID, File(targetDir, "nightcall.mp3"), TARGET_FOLDER_ID) }
+        coVerify(exactly = 0) { trackDao.update(any()) }
+    }
+
+    @Test
+    fun `a move waits for a rewrite of the file to finish`() = runTest {
+        val source = File(musicDir, "nightcall.mp3").also { it.writeText("incoming") }
+        val targetDir = File(storageRoot, "Albums").also { it.mkdirs() }
+        coEvery { trackDao.getTrackById(TRACK_ID) } returns trackRow(source)
+        val rewriteDone = CompletableDeferred<Unit>()
+        launch { fileMutations.of(source) { rewriteDone.await() } }
+        runCurrent()
+
+        val move = async { fileOperations.moveTrack(TRACK_ID, folderRow(targetDir, TARGET_FOLDER_ID)) }
+        runCurrent()
+        assertTrue(source.exists())
+
+        rewriteDone.complete(Unit)
+        assertTrue(move.await())
+        assertFalse(source.exists())
+    }
+
+    @Test
+    fun `a rename stores only the new location, not a row read before the file moved`() = runTest {
+        val source = File(musicDir, "nightcall.mp3").also { it.writeText("incoming") }
+        coEvery { trackDao.getTrackById(TRACK_ID) } returns trackRow(source)
+
+        assertTrue(fileOperations.renameTrack(TRACK_ID, "Nightcall (Live)"))
+
+        coVerify { trackDao.moveFile(TRACK_ID, File(musicDir, "Nightcall (Live).mp3"), PARENT_ID) }
+        coVerify(exactly = 0) { trackDao.update(any()) }
+    }
+
+    @Test
+    fun `a rename whose row cannot be stored puts the file back`() = runTest {
+        val source = File(musicDir, "nightcall.mp3").also { it.writeText("incoming") }
+        coEvery { trackDao.getTrackById(TRACK_ID) } returns trackRow(source)
+        coEvery { trackDao.moveFile(any(), any(), any()) } throws SQLiteException("disk I/O error")
+
+        assertThrows(SQLiteException::class.java) {
+            runBlocking { fileOperations.renameTrack(TRACK_ID, "Nightcall (Live)") }
+        }
+
+        assertTrue(source.exists())
+        assertFalse(File(musicDir, "Nightcall (Live).mp3").exists())
+    }
+
+    @Test
+    fun `an upload onto a name the folder holds is numbered instead of overwriting`() = runTest {
+        val existing = File(musicDir, "nightcall.mp3").also { it.writeText("original") }
+
+        val saved = fileOperations.saveToDisk("incoming".byteInputStream(), musicDir, "nightcall.mp3")
+
+        assertEquals(File(musicDir, "nightcall 2.mp3").absolutePath, saved)
+        assertEquals("original", existing.readText())
+        assertEquals("incoming", File(musicDir, "nightcall 2.mp3").readText())
+    }
+
+    /** The rename would move the open file away under the upload, which then publishes into a folder that is gone. */
+    @Test
+    fun `a folder rename waits for an upload into it to finish`() = runTest {
+        var renameGotIn = true
+        val arriving = object : InputStream() {
+            private val bytes = "incoming".byteInputStream()
+            override fun read(): Int = bytes.read()
+            override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+                renameGotIn = runBlocking {
+                    withTimeoutOrNull(LOCK_PROBE_MS) { fileMutations.ofTree(musicDir) { true } } ?: false
+                }
+                return bytes.read(buffer, offset, length)
+            }
+        }
+
+        val saved = fileOperations.saveToDisk(arriving, musicDir, "nightcall.mp3")
+
+        assertFalse(renameGotIn)
+        assertEquals(File(musicDir, "nightcall.mp3").absolutePath, saved)
+    }
+
+    @Test
+    fun `a staged upload a killed process left behind is swept by the next upload`() = runTest {
+        val abandoned = File(musicDir, ".kitsu-upload-dead.part").also {
+            it.writeText("half")
+            it.setLastModified(System.currentTimeMillis() - TWO_DAYS_MS)
+        }
+
+        fileOperations.saveToDisk("incoming".byteInputStream(), musicDir, "nightcall.mp3")
+
+        assertFalse(abandoned.exists())
+        assertEquals(listOf("nightcall.mp3"), musicDir.list()?.toList())
+    }
+
+    @Test
+    fun `an upload the folder already holds byte for byte is reported as a duplicate`() {
+        File(musicDir, "nightcall.mp3").writeText("original")
+
+        val duplicates = fileOperations.duplicatesIn(
+            musicDir,
+            listOf(
+                UploadCandidate("nightcall.mp3", "original".length.toLong()),
+                UploadCandidate("nightcall.mp3", 1L),
+                UploadCandidate("odd look.mp3", 8L),
+            ),
+        )
+
+        assertEquals(listOf("nightcall.mp3"), duplicates)
+    }
+
+    @Test
+    fun `an upload that breaks off leaves no partial file behind`() = runTest {
+        val broken = object : InputStream() {
+            private var sent = false
+            override fun read(): Int = throw IOException("client went away")
+            override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+                if (sent) throw IOException("client went away")
+                sent = true
+                buffer[offset] = 1
+                return 1
+            }
+        }
+
+        assertNull(fileOperations.saveToDisk(broken, musicDir, "nightcall.mp3"))
+        assertEquals(emptyList<String>(), musicDir.list()?.toList())
+    }
+
+    /** The second upload picks its name while the first is still arriving: both must land, whole and apart. */
+    @Test
+    fun `two uploads of one name at once end up as two whole files`() {
+        val firstStarted = CountDownLatch(1)
+        val secondDone = CountDownLatch(1)
+        val first = object : InputStream() {
+            private val bytes = "first upload".byteInputStream()
+            override fun read(): Int = bytes.read()
+            override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+                firstStarted.countDown()
+                secondDone.await(LATCH_WAIT_SECONDS, TimeUnit.SECONDS)
+                return bytes.read(buffer, offset, length)
+            }
+        }
+        val executor = Executors.newSingleThreadExecutor()
+        val firstSaved = executor.submit<String?> {
+            runBlocking { fileOperations.saveToDisk(first, musicDir, "nightcall.mp3") }
+        }
+        firstStarted.await(LATCH_WAIT_SECONDS, TimeUnit.SECONDS)
+
+        val secondSaved = runBlocking {
+            fileOperations.saveToDisk("second upload".byteInputStream(), musicDir, "nightcall.mp3")
+        }
+        secondDone.countDown()
+        val saved = listOfNotNull(firstSaved.get(LATCH_WAIT_SECONDS, TimeUnit.SECONDS), secondSaved)
+        executor.shutdown()
+
+        assertEquals(2, saved.toSet().size)
+        assertEquals(setOf("first upload", "second upload"), saved.map { File(it).readText() }.toSet())
+        assertEquals(setOf("nightcall.mp3", "nightcall 2.mp3"), musicDir.list()?.toSet())
+    }
+
+    @Test
+    fun `a volume root and the folders directly in it are never renamed or deleted`() {
+        val root = File("/storage/emulated/0")
+
+        assertFalse(WifiFileOperations.isEditableFolder(root, listOf(root)))
+        assertFalse(WifiFileOperations.isEditableFolder(File(root, "Music"), listOf(root)))
+        assertTrue(WifiFileOperations.isEditableFolder(File(root, "Music/Live sets"), listOf(root)))
+    }
+
+    @Test
+    fun `a rename keeps a dot inside the title and takes the extension off only when it matches`() {
+        assertEquals("Mr. Brightside", WifiFileOperations.baseNameOf("Mr. Brightside", "mp3"))
+        assertEquals("Mr. Brightside", WifiFileOperations.baseNameOf("Mr. Brightside.MP3", "mp3"))
+        assertEquals("Vol. 2.flac", WifiFileOperations.baseNameOf("Vol. 2.flac", "mp3"))
+    }
+
+    private fun folderRow(dir: File, id: Long) = FolderEntity(
+        id = id,
+        path = dir.absolutePath,
+        name = dir.name,
+        parentPath = dir.parent,
+    )
+
+    private fun trackRow(file: File) = TrackEntity(
+        id = TRACK_ID,
+        title = file.nameWithoutExtension,
+        artist = "Kavinsky",
+        duration = 200_000L,
+        filePath = file.absolutePath,
+        fileName = file.name,
+        fileSize = file.length(),
+        folderId = PARENT_ID,
+    )
+
+    private companion object {
+        const val PARENT_ID = 3L
+        const val TARGET_FOLDER_ID = 7L
+        const val NEW_FOLDER_ID = 11L
+        const val TRACK_ID = 42L
+        const val LATCH_WAIT_SECONDS = 5L
+        const val LOCK_PROBE_MS = 200L
+        const val TWO_DAYS_MS = 2L * 24 * 60 * 60 * 1000
+    }
+}

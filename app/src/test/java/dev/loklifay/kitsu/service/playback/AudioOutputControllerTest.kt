@@ -1,0 +1,178 @@
+package dev.loklifay.kitsu.service.playback
+
+import android.app.Service
+import android.content.Context
+import android.content.pm.ServiceInfo
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.session.MediaLibraryService.MediaLibrarySession
+import dev.loklifay.kitsu.data.datastore.BluetoothPreferences
+import dev.loklifay.kitsu.data.datastore.UserPreferencesRepository
+import dev.loklifay.kitsu.data.local.dao.DeviceProfileDao
+import dev.loklifay.kitsu.data.local.entity.DeviceProfileEntity
+import dev.loklifay.kitsu.domain.service.ActiveAudioOutput
+import dev.loklifay.kitsu.domain.service.AudioEffectsService
+import dev.loklifay.kitsu.service.EndlessShufflePlayer
+import dev.loklifay.kitsu.service.PlaybackHost
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.slot
+import io.mockk.verify
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+/**
+ * "Resume when headphones connect" ignores Bluetooth broadcasts (watches and car kits send them too),
+ * and a later pause clears its flag so playback cannot start hours after the headphones came off.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+class AudioOutputControllerTest {
+
+    private val audioManager = mockk<AudioManager>(relaxed = true)
+    private val service = mockk<Service>(relaxed = true) {
+        every { getSystemService(Context.AUDIO_SERVICE) } returns audioManager
+        every { foregroundServiceType } returns ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+    }
+    private val exoPlayer = mockk<ExoPlayer>(relaxed = true)
+    private val localListener = slot<Player.Listener>()
+    private val deviceCallback = slot<AudioDeviceCallback>()
+
+    @Before
+    fun setUp() {
+        every { exoPlayer.addListener(capture(localListener)) } returns Unit
+        every { exoPlayer.mediaItemCount } returns 3
+        every { audioManager.registerAudioDeviceCallback(capture(deviceCallback), any()) } returns Unit
+        every { audioManager.getDevices(any()) } returns emptyArray()
+    }
+
+    private val trackParameters = mockk<TrackPlaybackParameters> {
+        every { setBaseSpeed(any()) } returns true
+    }
+
+    private fun attach(prefs: BluetoothPreferences = BluetoothPreferences(), profile: DeviceProfileEntity? = null) {
+        val preferences = mockk<UserPreferencesRepository> {
+            every { bluetoothPreferences } returns flowOf(prefs)
+        }
+        val audioEffects = mockk<AudioEffectsService>(relaxed = true) {
+            every { activeProfile } returns MutableStateFlow(profile)
+        }
+        AudioOutputController(
+            service = service,
+            audioEffectsService = audioEffects,
+            activeAudioOutput = ActiveAudioOutput(service),
+            deviceProfileDao = mockk<DeviceProfileDao>(relaxed = true),
+            userPreferencesRepository = preferences,
+            trackParameters = trackParameters,
+            scope = TestScope(UnconfinedTestDispatcher()),
+        ).attach(
+            PlaybackHost(
+                exoPlayer = exoPlayer,
+                endlessPlayer = mockk<EndlessShufflePlayer>(relaxed = true),
+                sessionPlayer = mockk<Player>(relaxed = true),
+                session = mockk<MediaLibrarySession>(relaxed = true),
+            ),
+        )
+    }
+
+    private fun output(type: Int, id: Int) = mockk<AudioDeviceInfo> {
+        every { this@mockk.type } returns type
+        every { this@mockk.id } returns id
+        every { isSink } returns true
+        every { address } returns "00:11:22:33:44:55"
+    }
+
+    private fun connectionsSoFar(vararg devices: AudioDeviceInfo) =
+        deviceCallback.captured.onAudioDevicesAdded(arrayOf(*devices))
+
+    private fun connect(device: AudioDeviceInfo) = deviceCallback.captured.onAudioDevicesAdded(arrayOf(device))
+
+    private fun headphonesPulledOut() = localListener.captured.onPlayWhenReadyChanged(
+        false,
+        Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY,
+    )
+
+    @Test
+    fun `headphones that come back after pausing playback resume it`() {
+        attach()
+        connectionsSoFar()
+        headphonesPulledOut()
+
+        connect(output(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, id = 7))
+
+        verify(exactly = 1) { exoPlayer.play() }
+    }
+
+    /** Registration reports every output already there; none of them just arrived. */
+    @Test
+    fun `outputs present at registration resume nothing`() {
+        attach()
+        headphonesPulledOut()
+
+        connectionsSoFar(output(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, id = 7))
+
+        verify(exactly = 0) { exoPlayer.play() }
+    }
+
+    @Test
+    fun `the call path of a headset resumes nothing`() {
+        attach()
+        connectionsSoFar()
+        headphonesPulledOut()
+
+        connect(output(AudioDeviceInfo.TYPE_BLUETOOTH_SCO, id = 8))
+
+        verify(exactly = 0) { exoPlayer.play() }
+    }
+
+    @Test
+    fun `a pause the user made after the disconnect is kept`() {
+        attach()
+        connectionsSoFar()
+        headphonesPulledOut()
+        localListener.captured.onPlayWhenReadyChanged(true, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
+        localListener.captured.onPlayWhenReadyChanged(false, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
+
+        connect(output(AudioDeviceInfo.TYPE_WIRED_HEADPHONES, id = 9))
+
+        verify(exactly = 0) { exoPlayer.play() }
+    }
+
+    /** Android 12+ refuses a background start to a service that has already left the foreground. */
+    @Test
+    fun `a service out of the foreground does not try to resume`() {
+        every { service.foregroundServiceType } returns 0
+        attach()
+        connectionsSoFar()
+        headphonesPulledOut()
+
+        connect(output(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, id = 7))
+
+        verify(exactly = 0) { exoPlayer.play() }
+    }
+
+    @Test
+    fun `pausing when headphones are pulled out follows the setting`() {
+        attach(BluetoothPreferences(pauseOnDisconnect = false))
+
+        verify { exoPlayer.setHandleAudioBecomingNoisy(false) }
+    }
+
+    @Test
+    fun `an output's speed becomes the base speed, not the player's current one`() {
+        attach(profile = DeviceProfileEntity(name = "Buds", deviceAddress = "00:11:22:33:44:55", playbackSpeed = 150))
+
+        verify(exactly = 1) { trackParameters.setBaseSpeed(1.5f) }
+        verify(exactly = 0) { exoPlayer.setPlaybackSpeed(any()) }
+    }
+}

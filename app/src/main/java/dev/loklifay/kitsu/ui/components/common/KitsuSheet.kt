@@ -1,0 +1,72 @@
+package dev.loklifay.kitsu.ui.components.common
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SheetState
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.dp
+
+/**
+ * Material3 1.4 pads a sheet by the top inset it overlaps, so one reaching the status bar grows and bounces;
+ * content is capped below the inset.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun KitsuBottomSheet(
+    onDismiss: () -> Unit,
+    sheetState: SheetState? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState ?: rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentWindowInsets = { WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom) },
+    ) {
+        val topInset = WindowInsets.safeDrawing
+        Column(
+            modifier = Modifier.layout { measurable, constraints ->
+                val capped = if (constraints.hasBoundedHeight) {
+                    val maxHeight = (constraints.maxHeight - topInset.getTop(this)).coerceAtLeast(constraints.minHeight)
+                    constraints.copy(maxHeight = maxHeight)
+                } else {
+                    constraints
+                }
+                val placeable = measurable.measure(capped)
+                layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+            },
+            content = content,
+        )
+    }
+}
+
+@Composable
+fun SheetTitle(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.titleLarge,
+        modifier = modifier.padding(horizontal = 4.dp),
+    )
+}
+
+@Composable
+fun GroupLabel(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = modifier.padding(horizontal = 8.dp),
+    )
+}

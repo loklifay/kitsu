@@ -1,0 +1,66 @@
+name: Bug
+description: Something does not work the way it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Do not paste tokens, passwords or private links here.** This page is public.
+        A security problem goes to [private reporting](https://github.com/loklifay/kitsu/security/advisories/new) instead.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what you got instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open ...
+        2. Tap ...
+        3. See ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: From About in the app.
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Device and Android version
+      placeholder: Pixel 8, Android 16
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Where
+      options:
+        - Library and scanning
+        - Playback and sound
+        - Lyrics
+        - Tags and trimming
+        - Playlists
+        - Wi-Fi transfer
+        - Chromecast
+        - Android Auto
+        - Widgets, tiles and notification
+        - Something else
+  - type: textarea
+    id: file
+    attributes:
+      label: The file, if it is about one
+      description: Format, where it came from, and what its tags look like. Attach it only if you have the right to share it.
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or screenshots
+      description: Settings › Advanced › Logs can export warnings and errors. Look through them before posting.
+      render: text

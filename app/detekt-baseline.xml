@@ -1,0 +1,63 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>CompositionLocalAllowlist:Theme.kt:val LocalLargeControls = compositionLocalOf { false }</ID>
+    <ID>CyclomaticComplexMethod:DynamicColorService.kt:DynamicColorService$private fun buildArtworkColors: ArtworkColors</ID>
+    <ID>CyclomaticComplexMethod:ExceptionMapper.kt:ExceptionMapper$fun map: AppException</ID>
+    <ID>CyclomaticComplexMethod:HapticService.kt:HapticService$private fun vibrate</ID>
+    <ID>CyclomaticComplexMethod:MediaScannerService.kt:MediaScannerService$@Suppress("TooGenericExceptionCaught") private suspend fun persistToDatabase: ScanResult</ID>
+    <ID>CyclomaticComplexMethod:MediaStoreScanner.kt:MediaStoreScanner$fun scan: List&lt;ScannedTrackData&gt;</ID>
+    <ID>CyclomaticComplexMethod:KitsuNotificationProvider.kt:KitsuNotificationProvider$override fun createNotification: MediaNotification</ID>
+    <ID>CyclomaticComplexMethod:SilenceDetectorService.kt:SilenceDetectorService$private fun findSilenceBoundary: Long</ID>
+    <ID>CyclomaticComplexMethod:TagEditorViewModel.kt:TagEditorViewModel$private fun loadTrack</ID>
+    <ID>LongMethod:MediaScannerService.kt:MediaScannerService$@Suppress("TooGenericExceptionCaught") private suspend fun persistToDatabase: ScanResult</ID>
+    <ID>LongMethod:MediaStoreScanner.kt:MediaStoreScanner$fun scan: List&lt;ScannedTrackData&gt;</ID>
+    <ID>LongMethod:KitsuNotificationProvider.kt:KitsuNotificationProvider$override fun createNotification: MediaNotification</ID>
+    <ID>LongMethod:SearchService.kt:SearchService$fun search: Flow&lt;SearchResults&gt;</ID>
+    <ID>LongMethod:Type.kt:fun buildTypography: Typography</ID>
+    <ID>LoopWithTooManyJumpStatements:FileSystemScanner.kt:FileSystemScanner$for</ID>
+    <ID>LoopWithTooManyJumpStatements:MediaStoreScanner.kt:MediaStoreScanner$while</ID>
+    <ID>LoopWithTooManyJumpStatements:SilenceDetectorService.kt:SilenceDetectorService$while</ID>
+    <ID>MagicNumber:AbRepeatControls.kt:1000</ID>
+    <ID>MagicNumber:AbRepeatControls.kt:60</ID>
+    <ID>MagicNumber:AppModule.kt:AppModule$0.25</ID>
+    <ID>MagicNumber:AppModule.kt:AppModule$1024</ID>
+    <ID>MagicNumber:ArtworkCacheService.kt:ArtworkCacheService$0.8</ID>
+    <ID>MagicNumber:ArtworkCacheService.kt:ArtworkCacheService$1024L</ID>
+    <ID>MagicNumber:BatteryService.kt:BatteryService$100</ID>
+    <ID>MagicNumber:BookmarksSheet.kt:1000</ID>
+    <ID>MagicNumber:BookmarksSheet.kt:60</ID>
+    <ID>MagicNumber:DynamicsProcessingPreset.kt:DynamicsProcessingPreset$20f</ID>
+    <ID>MagicNumber:ErrorLoggingService.kt:ErrorLoggingService$4000</ID>
+    <ID>MagicNumber:ErrorLoggingService.kt:ErrorLoggingService$50</ID>
+    <ID>MagicNumber:FileSystemScanner.kt:FileSystemScanner$1000</ID>
+    <ID>MagicNumber:HeadsetButtonHandler.kt:HeadsetButtonHandler$3</ID>
+    <ID>MagicNumber:LyricsService.kt:LyricsService$1000</ID>
+    <ID>MagicNumber:MediaScannerService.kt:MediaScannerService$500</ID>
+    <ID>MagicNumber:MiniPlayer.kt:1000</ID>
+    <ID>MagicNumber:MiniPlayer.kt:60</ID>
+    <ID>MagicNumber:NetworkModule.kt:NetworkModule$15</ID>
+    <ID>MagicNumber:PlaylistCoverService.kt:PlaylistCoverService$3</ID>
+    <ID>MagicNumber:PlaylistCoverService.kt:PlaylistCoverService$4</ID>
+    <ID>MagicNumber:PlaylistExportService.kt:PlaylistExportService$1000</ID>
+    <ID>MagicNumber:ProgressBar.kt:0.08f</ID>
+    <ID>MagicNumber:ProgressBar.kt:0.9f</ID>
+    <ID>MagicNumber:ProgressBar.kt:1.5f</ID>
+    <ID>MagicNumber:KitsuNotificationProvider.kt:KitsuNotificationProvider$3</ID>
+    <ID>MagicNumber:KitsuNotificationProvider.kt:KitsuNotificationProvider$512</ID>
+    <ID>MagicNumber:SleepTimerService.kt:SleepTimerService$1000L</ID>
+    <ID>MagicNumber:SleepTimerService.kt:SleepTimerService$500</ID>
+    <ID>MagicNumber:SleepTimerService.kt:SleepTimerService$60_000L</ID>
+    <ID>MagicNumber:UserPreferencesRepository.kt:PlaybackPreferences$50</ID>
+    <ID>MagicNumber:WidgetActionReceiver.kt:WidgetActionReceiver$3_000L</ID>
+    <ID>MultipleEmitters:AppearanceSettingsScreen.kt:@Composable private fun NavTabOrderEditor</ID>
+    <ID>NestedBlockDepth:SilenceDetectorService.kt:SilenceDetectorService$private fun findSilenceBoundary: Long</ID>
+    <ID>TooManyFunctions:PlayerViewModel.kt:PlayerViewModel : ViewModel</ID>
+    <ID>TooManyFunctions:PlaylistDao.kt:PlaylistDao</ID>
+    <ID>TooManyFunctions:PlaylistRepository.kt:PlaylistRepository</ID>
+    <ID>TooManyFunctions:TrackDao.kt:TrackDao</ID>
+    <ID>ViewModelInjection:KitsuApp.kt:val playerViewModel: PlayerViewModel = hiltViewModel()</ID>
+    <ID>ViewModelInjection:KitsuApp.kt:val settingsViewModel: SettingsViewModel = hiltViewModel()</ID>
+  </CurrentIssues>
+</SmellBaseline>

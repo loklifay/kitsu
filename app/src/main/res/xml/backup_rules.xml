@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Backup rules for Android 11 (API 30) and below.
+    Nothing personal leaves the device through Auto Backup: DataStore holds credentials (the
+    ListenBrainz token, the Wi-Fi PIN), the database holds listening history and the error log,
+    crashes/ holds stack traces, and replace_journal/ the bytes of an audio rewrite in flight.
+-->
+<full-backup-content>
+    <exclude domain="file" path="datastore/" />
+    <exclude domain="file" path="crashes/" />
+    <exclude domain="file" path="replace_journal/" />
+    <exclude domain="database" path="." />
+</full-backup-content>

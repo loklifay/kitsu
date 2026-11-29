@@ -1,0 +1,84 @@
+# Only what differs from detekt's defaults and compose-rules' own: `buildUponDefaultConfig` supplies the rest.
+
+processors:
+  exclude:
+    - 'DetektProgressListener'
+
+complexity:
+  CyclomaticComplexMethod:
+    # `if`s inside a layout tree are branches of the UI, not of logic.
+    ignoreAnnotated: ['Composable']
+  LongMethod:
+    allowedLines: 80
+    # A screen-level @Composable is a declarative layout tree: splitting it for a line budget hides its structure.
+    ignoreAnnotated: ['Composable']
+  LongParameterList:
+    allowedFunctionParameters: 8
+    allowedConstructorParameters: 8
+    ignoreDefaultParameters: true
+    ignoreAnnotatedParameter: ['Composable']
+  TooManyFunctions:
+    allowedFunctionsPerFile: 25
+    allowedFunctionsPerClass: 25
+    # A Room DAO is a catalogue of queries, not a class with behaviour.
+    allowedFunctionsPerInterface: 30
+    allowedFunctionsPerObject: 20
+    ignoreOverridden: true
+    ignoreAnnotatedFunctions: ['Composable']
+    # A Hilt module hands out one provider per table or service, the same kind of catalogue.
+    ignoreAnnotated: ['Module']
+
+empty-blocks:
+  EmptyFunctionBlock:
+    ignoreOverridden: true
+
+naming:
+  FunctionNaming:
+    ignoreAnnotated: ['Composable']
+
+style:
+  MagicNumber:
+    # Compose layout literals (dp, alpha, durations) mean what the call says. Elsewhere a bare number is explained.
+    ignoreAnnotated: ['Composable']
+    # The theme package is a table of colour tokens: the hex value is the name.
+    excludes: ['**/test/**', '**/androidTest/**', '**/ui/theme/**', '**/*.kts']
+    ignoreNumbers: ['-1', '0', '1', '2', '0.5', '1.0']
+    ignoreLocalVariableDeclaration: false
+    ignoreAnnotation: true
+    ignoreEnums: true
+  ReturnCount:
+    max: 4
+
+Compose:
+  CompositionLocalAllowlist:
+    allowedCompositionLocals:
+      # Deleting needs an Activity result launcher, provided once by MainActivity for every list.
+      - 'LocalTrackDeleter'
+      - 'LocalAnimationsLevel' # a theme value
+      # Measured in the app shell, needed by every scrollable screen.
+      - 'LocalBottomOverlayPadding'
+      # The setting a search hit points at, down to its tile without threading all twelve settings screens.
+      - 'LocalSettingsSearchTarget'
+      # Decided from the activity window once. A sheet or dialog measures its own.
+      - 'LocalWideLayout'
+      # One appearance setting every track list follows, provided in the shell.
+      - 'LocalTrackCoverSize'
+      # The playing row's tint in every track list, from a setting and the cover's colour.
+      - 'LocalPlayingTrackAccent'
+      # The dark twin of the colour scheme, built from the same settings.
+      - 'LocalDarkColorScheme'
+      # One window's bar appearance, which screens deep in the tree take part in.
+      - 'LocalDarkBackdrops'
+      # Opens the trim editor from any track list. Saving needs the consent launcher hosted around the app.
+      - 'LocalTrackTrimmer'
+      # Writes loudness into tags from track lists, file info and settings, through the same launcher.
+      - 'LocalLoudnessTagWriting'
+      # Copies the whole activity window, which only MainActivity owns, for a theme change deep in settings.
+      - 'LocalThemeReveal'
+      # A Glance widget's theme: every widget part reads the colours it resolves.
+      - 'LocalWidgetPalette'
+  ModifierMissing:
+    # Screens are placed by the nav graph, which already passes the modifier. Only reusable components take one.
+    excludes: ['**/ui/screens/**']
+    # Draws into its own window like the ModalBottomSheet it wraps, which the rule already knows.
+    contentEmittersDenylist: ['KitsuBottomSheet']

@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/loklifay/kitsu/security/advisories/new
+    about: Report it privately, never in a public issue.
+  - name: Idea
+    url: https://github.com/loklifay/kitsu/discussions/new?category=ideas
+    about: Something Kitsu could do, or do better.
+  - name: Question
+    url: https://github.com/loklifay/kitsu/discussions/new?category=q-a
+    about: How to do something, or whether Kitsu can.

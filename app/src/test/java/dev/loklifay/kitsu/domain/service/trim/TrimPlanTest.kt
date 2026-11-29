@@ -1,0 +1,76 @@
+package dev.loklifay.kitsu.domain.service.trim
+
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+
+/** What the editor hands the cutters: sorted, clamped spans with the cut-out pieces removed. */
+class TrimPlanTest {
+
+    @Test
+    fun `a range with a piece cut from its middle keeps the two sides`() {
+        val plan = TrimPlan.of(sourceDurationUs = 100, startUs = 10, endUs = 90, cuts = listOf(40L..60L))
+
+        assertEquals(listOf(KeptSpan(10, 40), KeptSpan(60, 90)), plan.spans)
+        assertEquals(60, plan.durationUs)
+    }
+
+    @Test
+    fun `cuts arrive in any order and may overlap or run past the range`() {
+        val plan = TrimPlan.of(100, 0, 100, cuts = listOf(70L..120L, 20L..30L, 25L..35L))
+
+        assertEquals(listOf(KeptSpan(0, 20), KeptSpan(35, 70)), plan.spans)
+    }
+
+    /** A stored duration is often a few milliseconds short of the frames in the file. */
+    @Test
+    fun `keeping the end keeps everything after it, however long the file really is`() {
+        val plan = TrimPlan.edges(sourceDurationUs = 100, headUs = 10, tailUs = 0)
+
+        assertEquals(listOf(KeptSpan(10, TrimPlan.OPEN_END)), plan.spans)
+        assertEquals(95L, plan.mapPosition(105))
+    }
+
+    @Test
+    fun `handles past the ends are clamped to the source`() {
+        val plan = TrimPlan.of(sourceDurationUs = 100, startUs = -5, endUs = 500)
+
+        assertTrue(plan.keepsAllOf(100))
+    }
+
+    @Test
+    fun `cutting everything leaves an empty plan`() {
+        assertTrue(TrimPlan.of(100, 10, 90, cuts = listOf(0L..100L)).isEmpty)
+    }
+
+    @Test
+    fun `the batch form takes the head and the tail`() {
+        val plan = TrimPlan.edges(sourceDurationUs = 100, headUs = 15, tailUs = 5)
+
+        assertEquals(listOf(KeptSpan(15, 95)), plan.spans)
+        assertFalse(plan.keepsAllOf(100))
+    }
+
+    @Test
+    fun `a moment maps past the removed pieces, and a removed one maps to nothing`() {
+        val plan = TrimPlan.of(100, 10, 90, cuts = listOf(40L..60L))
+
+        assertEquals(0L, plan.mapPosition(10))
+        assertEquals(35L, plan.mapPosition(65))
+        assertNull(plan.mapPosition(50))
+        assertNull(plan.mapPosition(5))
+        assertNull(plan.mapPosition(95))
+    }
+
+    @Test
+    fun `a split saves every kept span as a piece of its own`() {
+        val pieces = TrimPlan.of(100, 10, 100, cuts = listOf(40L..45L, 70L..71L)).pieces()
+
+        assertEquals(
+            listOf(listOf(KeptSpan(10, 40)), listOf(KeptSpan(45, 70)), listOf(KeptSpan(71, TrimPlan.OPEN_END))),
+            pieces.map { it.spans },
+        )
+    }
+}

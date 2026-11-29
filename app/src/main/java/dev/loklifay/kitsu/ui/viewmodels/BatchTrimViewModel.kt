@@ -1,0 +1,151 @@
+package dev.loklifay.kitsu.ui.viewmodels
+
+import android.content.Context
+import android.content.IntentSender
+import android.os.Build
+import android.provider.MediaStore
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
+import dev.loklifay.kitsu.domain.model.Track
+import dev.loklifay.kitsu.domain.model.ownsFile
+import dev.loklifay.kitsu.domain.repository.TrackRepository
+import dev.loklifay.kitsu.domain.service.WaveformCacheService
+import dev.loklifay.kitsu.domain.service.trim.TrimMode
+import dev.loklifay.kitsu.domain.service.trim.TrimWorker
+import dev.loklifay.kitsu.service.PlaybackManager
+import dev.loklifay.kitsu.util.audioContentUriOf
+import java.io.File
+import javax.inject.Inject
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/** One track of the batch, shown in the sheet so the cut can be seen and heard before it is made. */
+class BatchTrimSample(val track: Track, val index: Int, val waveform: FloatArray?)
+
+sealed interface BatchTrimEvent {
+    data class NeedsPermission(val intentSender: IntentSender) : BatchTrimEvent
+    data object Started : BatchTrimEvent
+
+    /** The batch could not be handed to the worker; nothing runs. */
+    data object NotStarted : BatchTrimEvent
+}
+
+/** Starts the background batch trim; the worker cannot show the consent dialog, so a replace asks first. */
+@HiltViewModel
+class BatchTrimViewModel @Inject constructor(
+    @param:ApplicationContext private val context: Context,
+    private val trackRepository: TrackRepository,
+    private val waveformCacheService: WaveformCacheService,
+    playbackManager: PlaybackManager,
+) : ViewModel() {
+
+    private val _tracks = MutableStateFlow<List<Track>>(emptyList())
+
+    /** The batch in the order it was chosen; the sheet counts the tracks the cut would leave alone. */
+    val tracks: StateFlow<List<Track>> = _tracks.asStateFlow()
+
+    private val _sample = MutableStateFlow<BatchTrimSample?>(null)
+    val sample: StateFlow<BatchTrimSample?> = _sample.asStateFlow()
+
+    private var headMs = 0L
+    private var tailMs = 0L
+
+    val preview = TrimPreview(context, viewModelScope, playbackManager::pause) { previewEdit() }
+
+    private var sampleJob: Job? = null
+
+    fun load(trackIds: List<Long>) {
+        viewModelScope.launch {
+            val byId = trackRepository.getByIds(trackIds).associateBy { it.id }
+            _tracks.value = trackIds.mapNotNull(byId::get).filter { it.ownsFile }
+            showSample(0)
+        }
+    }
+
+    fun showSample(index: Int) {
+        val track = _tracks.value.getOrNull(index) ?: return
+        preview.stop()
+        _sample.value = BatchTrimSample(track, index, null)
+        sampleJob?.cancel()
+        sampleJob = viewModelScope.launch {
+            val waveform = waveformCacheService.getWaveform(track.filePath)
+            _sample.value = BatchTrimSample(track, index, waveform)
+        }
+    }
+
+    /** The cut as the sheet shows it, which the preview follows while it plays. */
+    fun setCut(headMs: Long, tailMs: Long) {
+        this.headMs = headMs
+        this.tailMs = tailMs
+        preview.followEdges()
+    }
+
+    /** What the preview plays: the sample with the cut applied, as the editor's single-track state. */
+    private fun previewEdit(): TrimEditorState {
+        val track = _sample.value?.track ?: return TrimEditorState()
+        val end = (track.duration - tailMs).coerceAtLeast(headMs)
+        return TrimEditorState(track = track, durationMs = track.duration, startMs = headMs, endMs = end)
+    }
+
+    private val _events = MutableSharedFlow<BatchTrimEvent>(extraBufferCapacity = 1)
+    val events: SharedFlow<BatchTrimEvent> = _events.asSharedFlow()
+
+    private var pending: (suspend () -> Boolean)? = null
+
+    fun start(trackIds: List<Long>, headMs: Long, tailMs: Long, mode: TrimMode) {
+        preview.stop()
+        viewModelScope.launch {
+            val enqueue = suspend { TrimWorker.enqueue(context, trackIds, headMs, tailMs, mode) }
+            val consent = if (mode == TrimMode.REPLACE) writeConsentFor(trackIds) else null
+            if (consent == null) {
+                _events.emit(if (enqueue()) BatchTrimEvent.Started else BatchTrimEvent.NotStarted)
+            } else {
+                pending = enqueue
+                _events.emit(BatchTrimEvent.NeedsPermission(consent))
+            }
+        }
+    }
+
+    fun onConsent(granted: Boolean) {
+        val enqueue = pending ?: return
+        pending = null
+        if (!granted) return
+        viewModelScope.launch { _events.emit(if (enqueue()) BatchTrimEvent.Started else BatchTrimEvent.NotStarted) }
+    }
+
+    /** Releases the preview player; the next batch starts from scratch. */
+    fun close() {
+        preview.release()
+        sampleJob?.cancel()
+        _sample.value = null
+        _tracks.value = emptyList()
+    }
+
+    override fun onCleared() {
+        preview.release()
+    }
+
+    private suspend fun writeConsentFor(trackIds: List<Long>): IntentSender? = withContext(Dispatchers.IO) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return@withContext null
+        val paths = _tracks.value.takeIf { it.isNotEmpty() }?.map { it.filePath }
+            ?: trackRepository.getByIds(trackIds).map { it.filePath }
+        val uris = paths.mapNotNull { path ->
+            path.takeUnless { File(it).canWrite() }?.let { context.audioContentUriOf(it) }
+        }
+        if (uris.isEmpty()) null else MediaStore.createWriteRequest(context.contentResolver, uris).intentSender
+    }
+}
+
+/** How many of [tracks] a cut of [headMs] and [tailMs] would leave as they are, being no longer than it. */
+fun tracksTooShort(tracks: List<Track>, headMs: Long, tailMs: Long): Int =
+    if (headMs + tailMs <= 0) 0 else tracks.count { it.duration <= headMs + tailMs }

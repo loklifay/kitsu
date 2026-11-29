@@ -1,0 +1,360 @@
+package dev.loklifay.kitsu.domain.service
+
+import android.content.ContentValues
+import android.content.Context
+import android.database.sqlite.SQLiteException
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import dagger.hilt.android.qualifiers.ApplicationContext
+import dev.loklifay.kitsu.data.LibraryGraphWriter
+import dev.loklifay.kitsu.data.local.SQL_BIND_CHUNK
+import dev.loklifay.kitsu.data.local.TransactionRunner
+import dev.loklifay.kitsu.data.local.dao.FolderDao
+import dev.loklifay.kitsu.data.local.dao.TrackDao
+import dev.loklifay.kitsu.data.local.entity.FolderEntity
+import dev.loklifay.kitsu.data.scanner.LibraryScopeLock
+import dev.loklifay.kitsu.domain.model.ErrorCategory
+import dev.loklifay.kitsu.domain.service.replace.FileMutations
+import dev.loklifay.kitsu.util.APP_MUSIC_FOLDER_NAME
+import dev.loklifay.kitsu.util.Constants
+import dev.loklifay.kitsu.util.KitsuLog
+import dev.loklifay.kitsu.util.PARTIAL_SUFFIX
+import dev.loklifay.kitsu.util.appMusicFolder
+import dev.loklifay.kitsu.util.audioMimeTypeOf
+import dev.loklifay.kitsu.util.hasAllFilesAccess
+import dev.loklifay.kitsu.util.insertPending
+import dev.loklifay.kitsu.util.isInsideFolder
+import dev.loklifay.kitsu.util.pathOfContentUri
+import dev.loklifay.kitsu.util.uniqueFileName
+import io.ktor.http.content.PartData
+import io.ktor.utils.io.jvm.javaio.toInputStream
+import java.io.File
+import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
+import java.util.UUID
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+
+@Serializable
+data class UploadCandidate(val name: String = "", val size: Long = 0L)
+
+/** What a folder rename did; anything but [DONE] leaves the folder and the library as they were. */
+enum class FolderRename { DONE, FAILED, SCANNING, APP_FOLDER }
+
+/** The file half of the Wi-Fi transfer server: uploads, moves, renames and deletes. */
+@Singleton
+class WifiFileOperations @Inject constructor(
+    @param:ApplicationContext private val context: Context,
+    private val trackDao: TrackDao,
+    private val folderDao: FolderDao,
+    private val graphWriter: LibraryGraphWriter,
+    private val transactions: TransactionRunner,
+    private val scopeLock: LibraryScopeLock,
+    private val fileMutations: FileMutations,
+    private val trackDeletion: TrackDeletion,
+    private val folderMoves: FolderMoves,
+) {
+
+    /** The Wi-Fi layer's own view of [dev.loklifay.kitsu.util.hasAllFilesAccess]; it holds no Context. */
+    fun hasAllFilesAccess(): Boolean = context.hasAllFilesAccess()
+
+    suspend fun resolveUploadFolder(folderId: Long?): File? {
+        if (hasAllFilesAccess()) {
+            val folderPath = folderId?.let { folderDao.getByIdOnce(it)?.path }
+            val dir = folderPath?.let { File(it) }
+                ?: appMusicFolder()
+            if (dir.exists() || dir.mkdirs()) return dir
+        }
+        // No all-files access → MediaStore handles placement, signalled by a null dir.
+        return null
+    }
+
+    /**
+     * The uploads that would land on a file of the same name and size in their target folder, such as
+     * the same batch dropped twice; the numbered name would save them as a second copy.
+     */
+    suspend fun duplicatesOf(folderId: Long?, candidates: List<UploadCandidate>): List<String> {
+        val dir = resolveUploadFolder(folderId) ?: appMusicFolder()
+        return withContext(Dispatchers.IO) { duplicatesIn(dir, candidates) }
+    }
+
+    internal fun duplicatesIn(dir: File, candidates: List<UploadCandidate>): List<String> =
+        candidates.filter { candidate ->
+            val existing = File(dir, File(candidate.name).name)
+            existing.isFile && existing.length() == candidate.size
+        }.map { it.name }
+
+    /** Saved path to scan, "" when MediaStore hides it, null when rejected (traversal, extension, size). */
+    suspend fun saveUploadedPart(part: PartData.FileItem, targetDir: File?): String? {
+        val safeName = File(part.originalFileName.orEmpty()).name
+        if (safeName.isBlank()) return null
+        val ext = safeName.substringAfterLast('.', "").lowercase()
+        if (ext !in ALLOWED_UPLOAD_EXTENSIONS) return null
+        // MediaStore keeps no cue sheet, and without all-files access the app could not read one back.
+        if (ext == CUE_EXTENSION && targetDir == null) return null
+
+        return withContext(Dispatchers.IO) {
+            part.provider().toInputStream().use { input ->
+                if (targetDir != null) {
+                    saveToDisk(input, targetDir, safeName)
+                } else {
+                    saveViaMediaStore(input, safeName, ext)
+                }
+            }
+        }
+    }
+
+    /**
+     * A taken name gets a number. The name is picked only once the staged file is whole, and the file is held until
+     * published, so a folder rename or delete waits for the upload.
+     */
+    internal suspend fun saveToDisk(input: InputStream, dir: File, name: String): String? {
+        if (!File(dir, name).canonicalPath.startsWith(dir.canonicalPath + File.separator)) return null
+        val staged = File(dir, "$STAGED_UPLOAD_PREFIX${UUID.randomUUID()}$PARTIAL_SUFFIX")
+        return fileMutations.of(staged) {
+            // Renamed or deleted while this waited: not the folder the upload was meant for any more.
+            if (!dir.isDirectory) return@of null
+            sweepAbandonedUploads(dir)
+            try {
+                val complete = try {
+                    staged.outputStream().use { out -> copyCapped(input, out) }
+                } catch (e: IOException) {
+                    KitsuLog.w(TAG, "Upload of $name broke off", e, category = ErrorCategory.NETWORK)
+                    false
+                }
+                if (complete) publish(staged, dir, name)?.absolutePath else null
+            } finally {
+                staged.delete()
+            }
+        }
+    }
+
+    /** Staged files a killed process left behind; one still arriving is written to far more recently. */
+    private fun sweepAbandonedUploads(dir: File) {
+        val cutoff = System.currentTimeMillis() - ABANDONED_UPLOAD_MS
+        dir.listFiles { file ->
+            file.name.startsWith(STAGED_UPLOAD_PREFIX) &&
+                file.name.endsWith(PARTIAL_SUFFIX) &&
+                file.lastModified() < cutoff
+        }?.forEach { it.delete() }
+    }
+
+    /** Picking the free name and taking it is one step, so concurrent uploads cannot collide. */
+    private fun publish(staged: File, dir: File, name: String): File? = synchronized(publishing) {
+        val target = File(dir, uniqueFileName(dir, name.substringBeforeLast('.'), name.substringAfterLast('.', "")))
+        target.takeIf { staged.renameTo(it) }
+    }
+
+    /** False when the upload cap was hit; the caller discards the partial file. */
+    private fun copyCapped(input: InputStream, out: OutputStream): Boolean {
+        val buffer = ByteArray(BUFFER_BYTES)
+        var written = 0L
+        while (true) {
+            val read = input.read(buffer)
+            if (read == -1) return true
+            written += read
+            if (written > MAX_UPLOAD_BYTES) return false
+            out.write(buffer, 0, read)
+        }
+    }
+
+    private fun saveViaMediaStore(input: InputStream, name: String, ext: String): String? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
+        val values = ContentValues().apply {
+            put(MediaStore.Audio.Media.DISPLAY_NAME, name)
+            put(MediaStore.Audio.Media.MIME_TYPE, audioMimeTypeOf(ext))
+            put(MediaStore.Audio.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MUSIC}/$APP_MUSIC_FOLDER_NAME")
+        }
+        val uri = context.insertPending(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values) { out ->
+            copyCapped(input, out)
+        } ?: return null
+        return context.pathOfContentUri(uri).orEmpty()
+    }
+
+    /** A cue track is never moved, renamed or deleted alone: its file is the whole image. */
+    suspend fun moveTrack(trackId: Long, target: FolderEntity): Boolean {
+        val src = trackDao.getTrackById(trackId)?.takeIf { it.cue == null }?.let { File(it.filePath) } ?: return false
+        val destDir = File(target.path)
+        val dest = File(destDir, src.name)
+        return fileMutations.ofAll(listOf(src, dest)) {
+            // Read again under the hold: the path may have moved while this waited for it.
+            val track = trackDao.getTrackById(trackId)?.takeIf { it.filePath == src.path } ?: return@ofAll false
+            // A file already sitting at the target is never overwritten, the move onto itself included.
+            val movable = src.exists() && destDir.isDirectory && !dest.exists()
+            if (!movable || !moveFile(src, dest)) return@ofAll false
+            relocate(trackId, dest, target.id, undo = { moveFile(dest, src) })
+            track.folderId?.let { folderDao.updateTrackCount(it, trackDao.countInFolder(it)) }
+            folderDao.updateTrackCount(target.id, trackDao.countInFolder(target.id))
+            true
+        }
+    }
+
+    /** The row follows a file already moved; a row that cannot be written puts the file back. */
+    private suspend fun relocate(trackId: Long, dest: File, folderId: Long?, undo: () -> Boolean) {
+        try {
+            trackDao.moveFile(trackId, dest, folderId)
+        } catch (e: SQLiteException) {
+            if (!undo()) {
+                KitsuLog.e(TAG, "${dest.name} moved but its row did not follow", e, category = ErrorCategory.DATABASE)
+            }
+            throw e
+        }
+    }
+
+    /** Across volumes a move is a copy; a source that will not go leaves no second copy behind. */
+    private fun moveFile(src: File, dest: File): Boolean {
+        if (src.renameTo(dest)) return true
+        return try {
+            src.copyTo(dest)
+            src.delete().also { if (!it) dest.delete() }
+        } catch (e: IOException) {
+            KitsuLog.w(TAG, "Moving ${src.name} failed", e, category = ErrorCategory.FILE_SYSTEM)
+            dest.delete()
+            false
+        }
+    }
+
+    suspend fun deleteTracks(trackIds: List<Long>): Int = trackDeletion.delete(trackIds).size
+
+    suspend fun createFolder(parentId: Long?, name: String): FolderEntity? {
+        val safeName = sanitizeFolderName(name) ?: return null
+        val parent = File(
+            parentId?.let { folderDao.getByIdOnce(it)?.path }
+                ?: Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC).absolutePath,
+        )
+        val dir = File(parent, safeName)
+        // The row's path becomes an upload target, so it must be proven inside its parent first.
+        val usable = dir.canonicalPath.startsWith(parent.canonicalPath + File.separator) &&
+            (dir.exists() || dir.mkdirs())
+        if (!usable) return null
+
+        folderDao.getByPath(dir.absolutePath)?.let { return it }
+        val entity = FolderEntity(path = dir.absolutePath, name = safeName, parentPath = dir.parent, trackCount = 0)
+        val id = folderDao.insert(entity)
+        // -1 means a scan created the row between the lookup above and here.
+        return if (id != -1L) entity.copy(id = id) else folderDao.getByPath(dir.absolutePath)
+    }
+
+    /**
+     * Renames the directory and re-roots its rows in one transaction so track ids survive. Never while a scan
+     * runs: its prune would judge the moved rows by the old paths and delete them.
+     */
+    suspend fun renameFolder(folderId: Long, newName: String): FolderRename {
+        val source = folderDao.getByIdOnce(folderId)?.let { File(it.path) } ?: return FolderRename.FAILED
+        val target = renameTargetOf(source, newName)
+        return when {
+            isInsideFolder(appMusicFolder().path, source.path) -> FolderRename.APP_FOLDER
+            target == null -> FolderRename.FAILED
+            target.path == source.path -> FolderRename.DONE
+            else -> scopeLock.unlessScanning {
+                fileMutations.ofTree(source) {
+                    if (folderMoves.move(source, target)) FolderRename.DONE else FolderRename.FAILED
+                }
+            } ?: FolderRename.SCANNING
+        }
+    }
+
+    /** The directory [source] would become, or null when it may not or cannot be renamed there. */
+    private suspend fun renameTargetOf(source: File, newName: String): File? {
+        val target = sanitizeFolderName(newName)?.let { name -> source.parentFile?.let { File(it, name) } }
+        val free = target != null &&
+            (target.path == source.path || !target.exists() && folderDao.getByPath(target.path) == null)
+        return target?.takeIf { free && source.isDirectory && isEditableFolder(source, storageRoots()) }
+    }
+
+    /**
+     * Deletes the directory with everything in it, then the rows of whatever is really gone.
+     * A delete that stops halfway keeps the rows of the surviving files.
+     */
+    suspend fun deleteFolder(folderId: Long): Boolean {
+        val folder = folderDao.getByIdOnce(folderId) ?: return false
+        val dir = File(folder.path)
+        if (!isEditableFolder(dir, storageRoots())) return false
+        return fileMutations.ofTree(dir) { deleteDirectory(folder) }
+    }
+
+    private suspend fun deleteDirectory(folder: FolderEntity): Boolean {
+        val dir = File(folder.path)
+        if (dir.exists() && !dir.deleteRecursively()) {
+            KitsuLog.w(TAG, "Folder ${dir.name} was only partly deleted", category = ErrorCategory.FILE_SYSTEM)
+        }
+        val goneTracks = trackDao.getUnder(folder.path).filterNot { File(it.filePath).exists() }
+        val goneFolders = folderDao.getUnder(folder.path).filterNot { File(it.path).exists() }
+        transactions.inTransaction {
+            goneTracks.map { it.id }.chunked(SQL_BIND_CHUNK).forEach { trackDao.deleteByIds(it) }
+            goneFolders.map { it.id }.chunked(SQL_BIND_CHUNK).forEach { folderDao.deleteByIds(it) }
+        }
+        graphWriter.onTracksRemoved()
+        return !dir.exists()
+    }
+
+    /** Each volume's root, found from the app's own directory on it: `<root>/Android/data/<pkg>/files`. */
+    private fun storageRoots(): List<File> = context.getExternalFilesDirs(null).filterNotNull().mapNotNull { dir ->
+        generateSequence(dir) { it.parentFile }.drop(APP_FILES_DEPTH).firstOrNull()
+    }
+
+    /** [newName] may carry the file's own extension or none; a dot inside a title stays. */
+    suspend fun renameTrack(trackId: Long, newName: String): Boolean {
+        val src = trackDao.getTrackById(trackId)?.takeIf { it.cue == null }?.let { File(it.filePath) } ?: return false
+        val ext = src.extension
+        val base = baseNameOf(File(newName).name, ext)
+        if (base.isBlank()) return false
+        val dest = File(src.parentFile, if (ext.isBlank()) base else "$base.$ext")
+        // Renaming to the same name is a no-op the caller should treat as success.
+        if (dest.absolutePath == src.absolutePath) return src.exists()
+        return fileMutations.ofAll(listOf(src, dest)) {
+            val track = trackDao.getTrackById(trackId)?.takeIf { it.filePath == src.path } ?: return@ofAll false
+            if (!src.exists() || dest.exists() || !src.renameTo(dest)) return@ofAll false
+            relocate(trackId, dest, track.folderId, undo = { dest.renameTo(src) })
+            true
+        }
+    }
+
+    internal companion object {
+        private const val TAG = "WifiFileOperations"
+
+        /**
+         * Strips any directory part from a name the web client sent and refuses `.` and `..`,
+         * which name a directory; `..` would move the upload target out of Music.
+         */
+        fun sanitizeFolderName(raw: String): String? =
+            File(raw.trim()).name.takeUnless { it.isBlank() || it == "." || it == ".." }
+
+        /**
+         * A volume root and the folders directly in it (Music, Download, DCIM…) are never renamed or
+         * deleted from a browser, whatever row the library holds for them.
+         */
+        fun isEditableFolder(dir: File, storageRoots: List<File>): Boolean {
+            val parent = dir.parentFile ?: return false
+            return storageRoots.none { root -> root.path == dir.path || root.path == parent.path }
+        }
+
+        /** `Android/data/<package>/files` under a volume root. */
+        private const val APP_FILES_DEPTH = 4
+
+        fun baseNameOf(name: String, extension: String): String =
+            if (extension.isNotBlank() && name.endsWith(".$extension", ignoreCase = true)) {
+                name.dropLast(extension.length + 1)
+            } else {
+                name
+            }
+
+        /** Hidden, so neither MediaStore nor a scan lists an upload still arriving. */
+        private const val STAGED_UPLOAD_PREFIX = ".kitsu-upload-"
+        private val publishing = Any()
+        private const val ABANDONED_UPLOAD_MS = 24L * 60 * 60 * 1000
+
+        private const val BUFFER_BYTES = 64 * 1024
+        private const val MAX_UPLOAD_BYTES = 2L * 1024 * 1024 * 1024
+
+        private const val CUE_EXTENSION = "cue"
+
+        /** What the library takes, so an upload never lands as a file no scan adds; the web client lists the same. */
+        private val ALLOWED_UPLOAD_EXTENSIONS = Constants.SUPPORTED_EXTENSIONS + CUE_EXTENSION
+    }
+}

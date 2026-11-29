@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The stand-in cover of the appearance previews: a sunset over water in the colours of PREVIEW_ARTWORK_COLORS. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="512dp"
+    android:height="512dp"
+    android:viewportWidth="512"
+    android:viewportHeight="512">
+    <path android:pathData="M0,0h512v512h-512z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="0"
+                android:startY="0"
+                android:endX="0"
+                android:endY="512">
+                <item android:offset="0" android:color="#FF2A1463" />
+                <item android:offset="0.55" android:color="#FFB5306E" />
+                <item android:offset="1" android:color="#FFFF8A4C" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path android:pathData="M256,300m-120,0a120,120 0,1 1,240 0a120,120 0,1 1,-240 0">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="256"
+                android:startY="180"
+                android:endX="256"
+                android:endY="420">
+                <item android:offset="0" android:color="#FFFFE3A1" />
+                <item android:offset="1" android:color="#FFFF7A59" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path
+        android:fillColor="#FF1B0E3F"
+        android:pathData="M0,340C60,322 110,352 170,340C230,328 280,352 340,340C400,328 450,350 512,338V512H0Z" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#66FFB08A"
+        android:strokeWidth="6"
+        android:strokeLineCap="round"
+        android:pathData="M176,378H336M206,410H306M232,440H280" />
+</vector>
