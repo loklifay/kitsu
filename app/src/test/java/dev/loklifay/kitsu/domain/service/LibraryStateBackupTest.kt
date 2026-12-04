@@ -435,6 +435,60 @@ class LibraryStateBackupTest {
         assertEquals(99L, stats?.lastPlayedAt)
     }
 
+    /** Two copies of a song in the old library, one file here: their counters fold, they never overwrite. */
+    @Test
+    fun `two copies landing on one track keep the larger count and the later play in either order`() = runTest {
+        val often = copyOfNightcall("/old/a/1.mp3", playCount = 100, lastPlayedAt = 10L)
+        val seldom = copyOfNightcall("/old/b/1.mp3", playCount = 2, lastPlayedAt = 50L)
+
+        for (copies in listOf(listOf(often, seldom), listOf(seldom, often))) {
+            wipe()
+            val counts = backup().restore(LibraryStateExport(tracks = copies), matcherOf(NIGHTCALL, ODD_LOOK))
+
+            val stats = database.trackStatsDao().getByTrackId(NIGHTCALL)
+            assertEquals(100, stats?.playCount)
+            assertEquals(50L, stats?.lastPlayedAt)
+            assertEquals(1, counts.tracks)
+            assertEquals(1, counts.favourites)
+        }
+    }
+
+    @Test
+    fun `two copies landing on one track never lower what the device already counted`() = runTest {
+        database.trackStatsDao().upsertAll(listOf(TrackStatsEntity(NIGHTCALL, playCount = 300, lastPlayedAt = 999L)))
+        val copies = listOf(
+            copyOfNightcall("/old/a/1.mp3", playCount = 100, lastPlayedAt = 10L),
+            copyOfNightcall("/old/b/1.mp3", playCount = 2, lastPlayedAt = 50L),
+        )
+
+        backup().restore(LibraryStateExport(tracks = copies), matcherOf(NIGHTCALL, ODD_LOOK))
+        backup().restore(LibraryStateExport(tracks = copies), matcherOf(NIGHTCALL, ODD_LOOK))
+
+        assertEquals(
+            listOf(TrackStatsEntity(NIGHTCALL, playCount = 300, lastPlayedAt = 999L)),
+            database.trackStatsDao().getAll(),
+        )
+    }
+
+    @Test
+    fun `two copies landing on one track take this device's resume point, else the first copy that has one`() =
+        runTest {
+            val copies = listOf(
+                copyOfNightcall("/old/a/1.mp3", playCount = 1, lastPlayedAt = 10L),
+                copyOfNightcall("/old/b/1.mp3", playCount = 1, lastPlayedAt = 10L, savedPosition = 40_000),
+                copyOfNightcall("/old/c/1.mp3", playCount = 1, lastPlayedAt = 10L, savedPosition = 70_000),
+            )
+
+            backup().restore(LibraryStateExport(tracks = copies), matcherOf(NIGHTCALL, ODD_LOOK))
+            assertEquals(40_000L, database.trackStatsDao().getByTrackId(NIGHTCALL)?.savedPosition)
+
+            database.trackStatsDao().upsertAll(
+                listOf(TrackStatsEntity(NIGHTCALL, playCount = 1, savedPosition = 5_000)),
+            )
+            backup().restore(LibraryStateExport(tracks = copies), matcherOf(NIGHTCALL, ODD_LOOK))
+            assertEquals(5_000L, database.trackStatsDao().getByTrackId(NIGHTCALL)?.savedPosition)
+        }
+
     @Test
     fun `importing the same file twice adds nothing the second time`() = runTest {
         database.trackStatsDao().upsertAll(listOf(TrackStatsEntity(NIGHTCALL, playCount = 1)))
@@ -615,6 +669,16 @@ class LibraryStateBackupTest {
         fileName = "$id.mp3",
         fileSize = 1024,
     )
+
+    /** Nightcall as another library held it at [oldPath]: only its file name is the same here. */
+    private fun copyOfNightcall(oldPath: String, playCount: Int, lastPlayedAt: Long, savedPosition: Long = 0) =
+        TrackStateExport(
+            track = domainTrack(NIGHTCALL).copy(filePath = oldPath).toPlaylistTrackExport(),
+            favorite = true,
+            playCount = playCount,
+            lastPlayedAt = lastPlayedAt,
+            savedPosition = savedPosition,
+        )
 
     private fun path(id: Long) = "/music/$id.mp3"
 

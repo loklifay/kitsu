@@ -197,24 +197,24 @@ class LibraryStateBackup @Inject constructor(
             }
 
             val existingStats = trackStatsDao.getAll().associateBy { it.trackId }
-            val mergedStats = mutableListOf<TrackStatsEntity>()
-            var favourites = 0
-            val hiddenIds = mutableListOf<Long>()
-            val outOfLibraryIds = mutableListOf<Long>()
+            // Keyed by local id: two copies exported from one library can land on the same track here.
+            val mergedStats = LinkedHashMap<Long, TrackStatsEntity>()
+            val favouriteIds = LinkedHashSet<Long>()
+            val hiddenIds = LinkedHashSet<Long>()
+            val outOfLibraryIds = LinkedHashSet<Long>()
             state.tracks.forEachIndexed { index, exported ->
                 val trackId = localIds[index] ?: return@forEachIndexed
-                if (exported.favorite) {
-                    trackDao.setFavorite(trackId, true)
-                    favourites++
-                }
+                if (exported.favorite) favouriteIds += trackId
                 if (exported.hidden) hiddenIds += trackId
                 if (exported.hiddenFromLibrary) outOfLibraryIds += trackId
+                val merged = mergedStats[trackId] ?: existingStats[trackId]
                 // A queue track carries no counters; an all-zero row would only fill `track_stats`.
-                if (exported.hasCounters || existingStats.containsKey(trackId)) {
-                    mergedStats += exported.mergedWith(existingStats[trackId], trackId)
+                if (exported.hasCounters || merged != null) {
+                    mergedStats[trackId] = exported.mergedWith(merged, trackId)
                 }
             }
-            trackStatsDao.upsertAll(mergedStats)
+            favouriteIds.forEach { trackDao.setFavorite(it, true) }
+            trackStatsDao.upsertAll(mergedStats.values.toList())
             lyricsOffsetDao.insertMissing(
                 state.tracks.mapIndexedNotNull { index, exported ->
                     val trackId = localIds[index] ?: return@mapIndexedNotNull null
@@ -232,9 +232,9 @@ class LibraryStateBackup @Inject constructor(
             val queueIds = restoreQueues(state.queues, localIds)
 
             LibraryStateRestoreCounts(
-                tracks = localIds.count { it != null },
+                tracks = localIds.filterNotNull().distinct().size,
                 missing = localIds.count { it == null },
-                favourites = favourites,
+                favourites = favouriteIds.size,
                 hidden = hiddenIds.size,
                 bookmarks = restoreBookmarks(state.tracks, localIds),
                 listens = restoreHistory(state.history, state.tracks, localIds),
