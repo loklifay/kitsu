@@ -1,5 +1,6 @@
 package dev.loklifay.kitsu.ui.viewmodels
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -40,13 +41,15 @@ class SearchViewModel @Inject constructor(
     private val trackRepository: TrackRepository,
     private val trackOrders: TrackOrderRepository,
     @param:ApplicationScope private val applicationScope: CoroutineScope,
+    savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
     suspend fun trackById(id: Long): Track? = trackRepository.getById(id).first()
 
-    private val _query = MutableStateFlow("")
+    // Saved with the screen's own rememberSaveable text, so both come back together after process death.
+    private val _query = savedStateHandle.getMutableStateFlow(QUERY_KEY, "")
     val query: StateFlow<String> = _query.asStateFlow()
 
-    private val _filter = MutableStateFlow(SearchFilter.ALL)
+    private val _filter = savedStateHandle.getMutableStateFlow(FILTER_KEY, SearchFilter.ALL)
     val filter: StateFlow<SearchFilter> = _filter.asStateFlow()
 
     private val _advancedFilters = MutableStateFlow(AdvancedSearchFilters())
@@ -164,5 +167,7 @@ class SearchViewModel @Inject constructor(
 
     private companion object {
         const val SEARCH_DEBOUNCE_MS = 300L
+        const val QUERY_KEY = "query"
+        const val FILTER_KEY = "filter"
     }
 }
