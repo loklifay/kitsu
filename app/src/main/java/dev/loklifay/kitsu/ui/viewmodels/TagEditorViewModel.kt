@@ -23,6 +23,7 @@ import dev.loklifay.kitsu.domain.service.TagEditorService
 import dev.loklifay.kitsu.domain.service.TrackMetadata
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -79,7 +80,12 @@ class TagEditorViewModel @Inject constructor(
     private val _events = MutableSharedFlow<TagEditorEvent>(extraBufferCapacity = 1)
     val events: SharedFlow<TagEditorEvent> = _events.asSharedFlow()
 
+    private var coverJob: Job? = null
+
+    /** A choice made by hand outranks a search still in flight. */
     fun setArtwork(edit: ArtworkEdit) {
+        coverJob?.cancel()
+        _state.update { it.copy(isFetchingCover = false) }
         _artworkEdit.value = edit
     }
 
@@ -236,19 +242,22 @@ class TagEditorViewModel @Inject constructor(
         val album = fields.album.text.toString().ifBlank { return }
         if (_state.value.isFetchingCover) return
         _state.update { it.copy(isFetchingCover = true) }
-        viewModelScope.launch {
+        val artist = fields.albumArtist.text.toString().ifBlank { fields.artist.text.toString() }
+        coverJob = viewModelScope.launch {
             val sources = preferences.scannerPreferences.first().albumArtSources
-            val artist = fields.albumArtist.text.toString().ifBlank { fields.artist.text.toString() }
             val found = withContext(ioDispatcher) {
                 // The file's release id names the album it held, not one typed over it.
                 val release = musicBrainzDao.get(trackId)?.toDomain()?.takeIf { album == _state.value.initial.album }
                 remoteArtworkService.fetchAlbumCover(album, artist.ifBlank { null }, sources, release)
             }
             _state.update { it.copy(isFetchingCover = false) }
-            if (found == null) {
-                _events.emit(TagEditorEvent.CoverNotFound)
-            } else {
-                _artworkEdit.value = ArtworkEdit.Replace(Uri.parse(found))
+            // Dropped when the album or artist was typed over while the search ran.
+            val stillAsked = fields.album.text.toString() == album &&
+                fields.albumArtist.text.toString().ifBlank { fields.artist.text.toString() } == artist
+            when {
+                !stillAsked -> Unit
+                found == null -> _events.emit(TagEditorEvent.CoverNotFound)
+                else -> _artworkEdit.value = ArtworkEdit.Replace(Uri.parse(found))
             }
         }
     }

@@ -1,0 +1,117 @@
+package dev.loklifay.kitsu.ui.viewmodels
+
+import android.net.Uri
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.lifecycle.SavedStateHandle
+import dev.loklifay.kitsu.data.datastore.ScannerPreferences
+import dev.loklifay.kitsu.data.datastore.UserPreferencesRepository
+import dev.loklifay.kitsu.data.local.dao.TrackDao
+import dev.loklifay.kitsu.data.local.entity.TrackEntity
+import dev.loklifay.kitsu.domain.service.CurrentTags
+import dev.loklifay.kitsu.domain.service.RemoteArtworkService
+import dev.loklifay.kitsu.domain.service.TagEditorService
+import dev.loklifay.kitsu.domain.service.TrackMetadataUpdate
+import io.mockk.coEvery
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.mockkStatic
+import io.mockk.unmockkStatic
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+
+/** The editor's snapshot, its undo and its cover search each answer the state they started from, not a later one. */
+@OptIn(ExperimentalCoroutinesApi::class)
+class TagEditorViewModelTest {
+
+    private val dispatcher = StandardTestDispatcher()
+    private val foundCover = CompletableDeferred<String?>()
+
+    private val tagEditorService = mockk<TagEditorService>(relaxed = true) {
+        every { currentTags(any()) } returns CurrentTags(
+            fields = TrackMetadataUpdate(title = "Song", artist = "Band", album = "Record"),
+            file = null,
+        )
+    }
+    private val trackDao = mockk<TrackDao>(relaxed = true) {
+        every { getById(1L) } returns flowOf(
+            TrackEntity(
+                id = 1L,
+                title = "Song",
+                artist = "Band",
+                duration = 180_000,
+                filePath = "/music/song.mp3",
+                fileName = "song.mp3",
+                fileSize = 1024,
+            ),
+        )
+    }
+    private val remoteArtworkService = mockk<RemoteArtworkService> {
+        coEvery { fetchAlbumCover(any(), any(), any(), any()) } coAnswers { foundCover.await() }
+    }
+    private val preferences = mockk<UserPreferencesRepository> {
+        every { scannerPreferences } returns flowOf(ScannerPreferences())
+    }
+
+    @BeforeEach
+    fun setUp() {
+        Dispatchers.setMain(dispatcher)
+        mockkStatic(Uri::class)
+        every { Uri.parse(any()) } returns mockk()
+    }
+
+    @AfterEach
+    fun tearDown() {
+        unmockkStatic(Uri::class)
+        Dispatchers.resetMain()
+    }
+
+    private fun TestScope.openEditor(): TagEditorViewModel = TagEditorViewModel(
+        tagEditorService = tagEditorService,
+        trackDao = trackDao,
+        musicBrainzDao = mockk(relaxed = true),
+        remoteArtworkService = remoteArtworkService,
+        preferences = preferences,
+        ioDispatcher = dispatcher,
+        savedStateHandle = SavedStateHandle(mapOf("trackId" to 1L)),
+    ).also { testScheduler.advanceUntilIdle() }
+
+    @Test
+    fun `a cover chosen by hand during a search outranks its late answer`() = runTest(dispatcher) {
+        val editor = openEditor()
+
+        editor.findCoverOnline()
+        testScheduler.runCurrent()
+        editor.setArtwork(ArtworkEdit.Remove)
+        foundCover.complete("/covers/found.jpg")
+        testScheduler.advanceUntilIdle()
+
+        assertEquals(ArtworkEdit.Remove, editor.artworkEdit.value)
+        assertFalse(editor.state.value.isFetchingCover)
+    }
+
+    @Test
+    fun `a cover found for an album typed over since is dropped`() = runTest(dispatcher) {
+        val editor = openEditor()
+
+        editor.findCoverOnline()
+        testScheduler.runCurrent()
+        editor.fields.album.setTextAndPlaceCursorAtEnd("Another record")
+        foundCover.complete("/covers/found.jpg")
+        testScheduler.advanceUntilIdle()
+
+        assertEquals(ArtworkEdit.Keep, editor.artworkEdit.value)
+        assertFalse(editor.state.value.isFetchingCover)
+    }
+}
