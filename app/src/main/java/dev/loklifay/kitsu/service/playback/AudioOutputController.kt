@@ -179,7 +179,10 @@ class AudioOutputController @Inject constructor(
      * An output with its profile off leaves the player's speed wheel alone.
      */
     private fun applyPlaybackSpeed(profile: DeviceProfileEntity?) {
-        if (profile == null || !profile.isActive) return
+        if (profile == null || !profile.isActive) {
+            appliedSpeed = null
+            return
+        }
         val key = profile.deviceAddress to profile.playbackSpeed
         if (key == appliedSpeed) return
         if (trackParameters.setBaseSpeed(profile.playbackSpeed / PERCENT)) appliedSpeed = key

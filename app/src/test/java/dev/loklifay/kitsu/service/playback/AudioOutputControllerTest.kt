@@ -47,6 +47,7 @@ class AudioOutputControllerTest {
     private val exoPlayer = mockk<ExoPlayer>(relaxed = true)
     private val localListener = slot<Player.Listener>()
     private val deviceCallback = slot<AudioDeviceCallback>()
+    private val activeProfile = MutableStateFlow<DeviceProfileEntity?>(null)
 
     @Before
     fun setUp() {
@@ -64,8 +65,9 @@ class AudioOutputControllerTest {
         val preferences = mockk<UserPreferencesRepository> {
             every { bluetoothPreferences } returns flowOf(prefs)
         }
+        activeProfile.value = profile
         val audioEffects = mockk<AudioEffectsService>(relaxed = true) {
-            every { activeProfile } returns MutableStateFlow(profile)
+            every { activeProfile } returns this@AudioOutputControllerTest.activeProfile
         }
         AudioOutputController(
             service = service,
@@ -174,5 +176,27 @@ class AudioOutputControllerTest {
 
         verify(exactly = 1) { trackParameters.setBaseSpeed(1.5f) }
         verify(exactly = 0) { exoPlayer.setPlaybackSpeed(any()) }
+    }
+
+    @Test
+    fun `an output that takes over again brings its speed back`() {
+        val buds = DeviceProfileEntity(name = "Buds", deviceAddress = "00:11:22:33:44:55", playbackSpeed = 150)
+        attach(profile = buds)
+
+        activeProfile.value = null
+        activeProfile.value = buds
+
+        verify(exactly = 2) { trackParameters.setBaseSpeed(1.5f) }
+    }
+
+    /** The speed wheel in the player must survive an equalizer edit on the same output. */
+    @Test
+    fun `editing another field of the active output leaves the speed alone`() {
+        val buds = DeviceProfileEntity(name = "Buds", deviceAddress = "00:11:22:33:44:55", playbackSpeed = 150)
+        attach(profile = buds)
+
+        activeProfile.value = buds.copy(eqPreset = "Rock")
+
+        verify(exactly = 1) { trackParameters.setBaseSpeed(1.5f) }
     }
 }
