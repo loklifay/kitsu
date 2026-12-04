@@ -12,6 +12,9 @@ import dev.loklifay.kitsu.service.PlaybackHost
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -57,8 +60,13 @@ class TrackPlaybackParameters @Inject constructor(
     private var job: Job? = null
     private var kept: Map<Long, PlaybackParameters> = emptyMap()
 
-    /** What played before a kept track took over; null while no kept track plays. */
-    private var baseline: PlaybackParameters? = null
+    private val baselineState = MutableStateFlow<PlaybackParameters?>(null)
+
+    /**
+     * What played before a kept track took over; null while no kept track plays. A change here moves no
+     * player, so a running crossfade watches it for the track it fades in.
+     */
+    val baseline: StateFlow<PlaybackParameters?> = baselineState.asStateFlow()
 
     private val listener = object : Player.Listener {
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = follow(mediaItem)
@@ -74,7 +82,7 @@ class TrackPlaybackParameters @Inject constructor(
                 val playing = this@TrackPlaybackParameters.host?.sessionPlayer?.currentMediaItem
                 val id = playing?.mediaId?.toLongOrNull()
                 // A track just taken off the list keeps whatever the dialog set with it, as the global speed.
-                if (id != null && id in previous && id !in kept) baseline = null
+                if (id != null && id in previous && id !in kept) baselineState.value = null
                 follow(playing)
             }
         }
@@ -85,7 +93,7 @@ class TrackPlaybackParameters @Inject constructor(
         job = null
         host?.sessionPlayer?.removeListener(listener)
         host = null
-        baseline = null
+        baselineState.value = null
     }
 
     /**
@@ -93,14 +101,14 @@ class TrackPlaybackParameters @Inject constructor(
      * else the one a kept track took over from, else [current]. A crossfade starts the next track at it.
      */
     fun effectiveFor(item: MediaItem, current: PlaybackParameters): PlaybackParameters =
-        item.mediaId.toLongOrNull()?.let(kept::get) ?: baseline ?: current
+        item.mediaId.toLongOrNull()?.let(kept::get) ?: baselineState.value ?: current
 
     /** Sets the base speed, keeping the base pitch; a kept track plays on at its own pair. False with no player. */
     fun setBaseSpeed(speed: Float): Boolean {
         val player = host?.sessionPlayer ?: return false
-        val restore = baseline
+        val restore = baselineState.value
         if (restore != null) {
-            baseline = restore.withSpeed(speed)
+            baselineState.value = restore.withSpeed(speed)
         } else {
             player.setPlaybackSpeed(speed)
         }
@@ -110,14 +118,14 @@ class TrackPlaybackParameters @Inject constructor(
     private fun follow(item: MediaItem?) {
         val player = host?.sessionPlayer ?: return
         val stored = item?.mediaId?.toLongOrNull()?.let(kept::get)
-        val restore = baseline
+        val restore = baselineState.value
         when {
             stored != null -> {
-                if (restore == null) baseline = player.playbackParameters
+                if (restore == null) baselineState.value = player.playbackParameters
                 if (player.playbackParameters != stored) player.playbackParameters = stored
             }
             restore != null -> {
-                baseline = null
+                baselineState.value = null
                 player.playbackParameters = restore
             }
         }

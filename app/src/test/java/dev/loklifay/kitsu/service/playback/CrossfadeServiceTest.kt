@@ -18,6 +18,7 @@ import io.mockk.mockk
 import io.mockk.slot
 import io.mockk.verify
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import org.junit.jupiter.api.BeforeEach
@@ -38,8 +39,10 @@ class CrossfadeServiceTest {
     private val listener = slot<Player.Listener>()
     private val playing = MediaItem.Builder().setMediaId("3").build()
     private val shuffledNext = MediaItem.Builder().setMediaId("7").build()
+    private val baseline = MutableStateFlow<PlaybackParameters?>(null)
     private val trackParameters = mockk<TrackPlaybackParameters> {
         every { effectiveFor(any(), any()) } answers { secondArg() }
+        every { baseline } returns this@CrossfadeServiceTest.baseline
     }
     private lateinit var crossfade: CrossfadeService
 
@@ -76,7 +79,6 @@ class CrossfadeServiceTest {
             silenceBoundaries = silenceBoundaries,
             volume = volume,
             trackParameters = trackParameters,
-            clock = { scope.testScheduler.currentTime },
             scope = scope,
         )
         crossfade.secondaryPlayerFactory = { secondary }
@@ -130,6 +132,60 @@ class CrossfadeServiceTest {
         startNearTheEnd()
 
         verify(exactly = 1) { secondary.playbackParameters = own }
+    }
+
+    /** The pitch dialog does not pause playback, and the handover would otherwise jump to the new pitch. */
+    @Test
+    fun `a pitch set during the fade reaches the track fading in`() {
+        startNearTheEnd()
+        val raised = PlaybackParameters(1f, 1.2f)
+        every { primary.playbackParameters } returns raised
+
+        listener.captured.onPlaybackParametersChanged(raised)
+
+        verify(exactly = 1) { secondary.playbackParameters = raised }
+    }
+
+    @Test
+    fun `a track fading in with its own pair keeps it through a speed change`() {
+        val own = PlaybackParameters(0.8f, 1f)
+        every { trackParameters.effectiveFor(shuffledNext, any()) } returns own
+        startNearTheEnd()
+        every { primary.playbackParameters } returns PlaybackParameters(1.5f, 1f)
+
+        listener.captured.onPlaybackParametersChanged(PlaybackParameters(1.5f, 1f))
+
+        verify(exactly = 0) { secondary.playbackParameters = match { it != own } }
+    }
+
+    /** An output's speed on a kept track moves only the base, which no player event reports. */
+    @Test
+    fun `a new base speed during the fade reaches the track fading in`() {
+        startNearTheEnd()
+        val base = PlaybackParameters(1.5f, 1f)
+        every { trackParameters.effectiveFor(shuffledNext, any()) } returns base
+
+        baseline.value = base
+        scope.testScheduler.runCurrent()
+
+        verify(exactly = 1) { secondary.playbackParameters = base }
+    }
+
+    @Test
+    fun `a track sped up during the fade is faded out by the time it ends`() {
+        var position = 195_000L
+        every { primary.currentPosition } answers { position }
+        startNearTheEnd()
+        every { primary.playbackParameters } returns PlaybackParameters(2f, 1f)
+        listener.captured.onPlaybackParametersChanged(PlaybackParameters(2f, 1f))
+
+        repeat(50) {
+            position += 100L
+            scope.testScheduler.advanceTimeBy(50L)
+        }
+        scope.testScheduler.advanceTimeBy(100L)
+
+        verify { primary.volume = match { it < 0.01f } }
     }
 
     @Test

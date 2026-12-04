@@ -94,4 +94,14 @@ class TrackPlaybackParametersTest {
         listener.captured.onMediaItemTransition(item(8), Player.MEDIA_ITEM_TRANSITION_REASON_AUTO)
         assertEquals(PlaybackParameters(1.5f, 1.1f), playing)
     }
+
+    @Test
+    fun `an output speed on a kept track is announced as the new base`() {
+        val parameters = attach()
+        listener.captured.onMediaItemTransition(item(7), Player.MEDIA_ITEM_TRANSITION_REASON_AUTO)
+
+        parameters.setBaseSpeed(1.5f)
+
+        assertEquals(PlaybackParameters(1.5f, 1.1f), parameters.baseline.value)
+    }
 }
