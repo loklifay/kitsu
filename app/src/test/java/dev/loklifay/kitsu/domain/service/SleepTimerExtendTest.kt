@@ -93,6 +93,22 @@ class SleepTimerExtendTest {
         verify { playbackManager.setVolume(1f) }
     }
 
+    @Test
+    fun `a new timer right after a fade-out paused still restores the volume`() {
+        val volumes = mutableListOf<Float>()
+        every { playbackManager.setVolume(capture(volumes)) } returns Unit
+        val timer = service()
+        timer.startTimer(durationMinutes = 0, action = SleepTimerAction.FADE_OUT_PAUSE, fadeOutDurationSec = 1)
+        runTimerLoop(Duration.ofMillis(1_300))
+        verify { playbackManager.pause() }
+        assertTrue(!timer.state.value.isActive)
+
+        timer.startTimer(durationMinutes = 10)
+        runTimerLoop()
+
+        assertEquals(1f, volumes.last(), 0f)
+    }
+
     /** The fade's own loop would otherwise pause at its end, minutes the user just added or not. */
     @Test
     fun `extending during a fade-out counts down again at full volume`() {

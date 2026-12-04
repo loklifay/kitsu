@@ -249,14 +249,18 @@ class SleepTimerService @Inject constructor(
         fadeOutJob = scope.launch {
             val steps = durationSec * FADE_STEPS_PER_SECOND
             val delayPerStep = 1000L / FADE_STEPS_PER_SECOND
-            for (i in steps downTo 0) {
-                val volume = i.toFloat() / steps
-                playbackManager.setVolume(volume)
-                delay(delayPerStep)
+            // A new timer in the 500 ms after the pause cancels this job; the volume must come back anyway.
+            try {
+                for (i in steps downTo 0) {
+                    val volume = i.toFloat() / steps
+                    playbackManager.setVolume(volume)
+                    delay(delayPerStep)
+                }
+                executeAction()
+                delay(500)
+            } finally {
+                playbackManager.setVolume(1f)
             }
-            executeAction()
-            delay(500)
-            playbackManager.setVolume(1f)
         }
     }
 
