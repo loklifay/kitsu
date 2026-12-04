@@ -25,10 +25,12 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /** The results on screen and the query they answer, which trails the typed one by the debounce. */
@@ -75,13 +77,14 @@ class SearchViewModel @Inject constructor(
         searchService.search(query, filter, advanced).map { SearchState(query.trim(), it) }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), SearchState())
 
-    /** Cleared history stays hidden while its undo toast is up and is deleted when that expires. */
-    private val historyHidden = MutableStateFlow(false)
+    /** When each clear still under its undo toast was made; the history up to the latest stays hidden. */
+    private val pendingClears = MutableStateFlow(emptyList<Long>())
 
-    val recentSearches: StateFlow<List<String>> =
-        combine(searchService.getRecentSearches(), historyHidden) { history, hidden ->
-            if (hidden) emptyList() else history
-        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val recentSearches: StateFlow<List<String>> = pendingClears
+        .map { clears -> clears.maxOrNull() ?: Long.MIN_VALUE }
+        .distinctUntilChanged()
+        .flatMapLatest { hiddenUpTo -> searchService.getRecentSearches(after = hiddenUpTo) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val popularArtists: StateFlow<List<Artist>> = searchService.getPopularArtists()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -116,25 +119,26 @@ class SearchViewModel @Inject constructor(
     }
 
     /**
-     * Hides the history at once and returns what settles it: `commit` deletes it for good, `undo` shows it again.
-     * Both run on the application scope; the toast may outlive this screen.
+     * Hides the history at once and returns what settles it: `commit` deletes what was searched up to now, `undo`
+     * shows it again. Both run on the application scope; the toast may outlive this screen.
      */
     fun clearHistory(): Pair<() -> Unit, () -> Unit> {
-        historyHidden.value = true
+        val clearedAt = System.currentTimeMillis()
+        pendingClears.update { it + clearedAt }
         var settled = false
         val commit = {
             if (!settled) {
                 settled = true
                 applicationScope.launch {
-                    searchService.clearSearchHistory()
-                    historyHidden.value = false
+                    searchService.clearSearchHistory(clearedAt)
+                    pendingClears.update { it - clearedAt }
                 }
             }
         }
         val undo = {
             if (!settled) {
                 settled = true
-                historyHidden.value = false
+                pendingClears.update { it - clearedAt }
             }
         }
         return commit to undo

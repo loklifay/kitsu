@@ -26,14 +26,16 @@ interface SearchHistoryDao {
     )
     suspend fun incrementFrequency(query: String, timestamp: Long = System.currentTimeMillis())
 
-    @Query("SELECT * FROM search_history ORDER BY searched_at DESC LIMIT :limit")
-    fun getRecent(limit: Int = 20): Flow<List<SearchHistoryEntity>>
+    /** The newest searches made after [after], so rows a pending clear hides do not take up the [limit]. */
+    @Query("SELECT * FROM search_history WHERE searched_at > :after ORDER BY searched_at DESC LIMIT :limit")
+    fun getRecent(after: Long = Long.MIN_VALUE, limit: Int = 20): Flow<List<SearchHistoryEntity>>
 
     @Query("DELETE FROM search_history WHERE query = :query")
     suspend fun deleteByQuery(query: String)
 
-    @Query("DELETE FROM search_history")
-    suspend fun clearAll()
+    /** Leaves what was searched after the clear, a repeated old query included: it was stamped again. */
+    @Query("DELETE FROM search_history WHERE searched_at <= :clearedAt")
+    suspend fun clearUpTo(clearedAt: Long)
 
     @Query(
         """

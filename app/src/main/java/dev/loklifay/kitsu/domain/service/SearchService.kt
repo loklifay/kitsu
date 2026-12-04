@@ -217,8 +217,8 @@ class SearchService @Inject constructor(
     /** A snippet taken from synced lyrics can start mid-tag, so drop what is left of one. */
     private fun String.stripLrcTimestamps(): String = replace(LRC_TIMESTAMP, " ").replace(WHITESPACE_RUN, " ").trim()
 
-    fun getRecentSearches(limit: Int = 20): Flow<List<String>> =
-        searchHistoryDao.getRecent(limit).map { list -> list.map { it.query } }
+    fun getRecentSearches(after: Long = Long.MIN_VALUE, limit: Int = 20): Flow<List<String>> =
+        searchHistoryDao.getRecent(after, limit).map { list -> list.map { it.query } }
 
     suspend fun saveSearch(query: String) {
         val trimmed = query.trim()
@@ -235,8 +235,8 @@ class SearchService @Inject constructor(
         searchHistoryDao.deleteByQuery(query)
     }
 
-    suspend fun clearSearchHistory() {
-        searchHistoryDao.clearAll()
+    suspend fun clearSearchHistory(clearedAt: Long) {
+        searchHistoryDao.clearUpTo(clearedAt)
     }
 
     fun getPopularArtists(limit: Int = 5): Flow<List<Artist>> = artistRepository.getTopByTrackCount(limit)

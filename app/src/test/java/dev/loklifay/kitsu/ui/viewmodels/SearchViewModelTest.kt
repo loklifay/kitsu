@@ -4,8 +4,10 @@ import androidx.lifecycle.SavedStateHandle
 import dev.loklifay.kitsu.domain.model.SearchResults
 import dev.loklifay.kitsu.domain.service.SearchFilter
 import dev.loklifay.kitsu.domain.service.SearchService
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.slot
 import io.mockk.verify
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -22,13 +24,21 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 
-/** The search field restores its own text after process death; the view model must answer that same query. */
+/**
+ * The search field restores its own text after process death, and the view model must answer that same query.
+ * A cleared history stays hidden until its last pending clear settles.
+ */
 @OptIn(ExperimentalCoroutinesApi::class)
 class SearchViewModelTest {
 
     private val dispatcher = StandardTestDispatcher()
+    private val hiddenUpTo = slot<Long>()
+    private val wholeHistory = listOf("searched before", "searched after")
     private val searchService = mockk<SearchService>(relaxed = true) {
         every { search(any(), any(), any()) } returns flowOf(SearchResults())
+        every { getRecentSearches(capture(hiddenUpTo), any()) } answers {
+            flowOf(if (hiddenUpTo.captured == Long.MIN_VALUE) wholeHistory else wholeHistory.drop(1))
+        }
     }
 
     @BeforeEach
@@ -83,5 +93,40 @@ class SearchViewModelTest {
         val next = viewModel(backgroundScope, SavedStateHandle(savedState.keys().associateWith { savedState[it] }))
         assertEquals("kavinsky", next.query.value)
         assertEquals(SearchFilter.TRACKS, next.filter.value)
+    }
+
+    @Test
+    fun `a commit deletes only what was searched up to its clear`() = runTest(dispatcher) {
+        val search = viewModel(backgroundScope)
+        backgroundScope.launch { search.recentSearches.collect {} }
+        testScheduler.runCurrent()
+
+        val (commit, _) = search.clearHistory()
+        testScheduler.runCurrent()
+        val clearedAt = hiddenUpTo.captured
+        assertEquals(listOf("searched after"), search.recentSearches.value)
+
+        commit()
+        testScheduler.runCurrent()
+
+        coVerify(exactly = 1) { searchService.clearSearchHistory(clearedAt) }
+        assertEquals(wholeHistory, search.recentSearches.value)
+    }
+
+    @Test
+    fun `the first of two clears to commit leaves the history hidden`() = runTest(dispatcher) {
+        val search = viewModel(backgroundScope)
+        backgroundScope.launch { search.recentSearches.collect {} }
+        testScheduler.runCurrent()
+        val (firstCommit, _) = search.clearHistory()
+        val (secondCommit, _) = search.clearHistory()
+
+        firstCommit()
+        testScheduler.runCurrent()
+        assertEquals(listOf("searched after"), search.recentSearches.value)
+
+        secondCommit()
+        testScheduler.runCurrent()
+        assertEquals(wholeHistory, search.recentSearches.value)
     }
 }
