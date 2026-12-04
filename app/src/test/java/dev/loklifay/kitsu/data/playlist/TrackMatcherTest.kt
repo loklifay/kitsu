@@ -147,6 +147,62 @@ class TrackMatcherTest {
     }
 
     @Test
+    fun `the same artist and title at a far-off length is not taken for certain`() {
+        val result = matcher.match(ImportedEntry(title = "Intro", artist = "Кино", durationMs = 180_000))
+
+        assertTrue(result.confidence != MatchConfidence.HIGH) { "confidence was ${result.confidence}" }
+    }
+
+    @Test
+    fun `a unique file name at a far-off length is not taken for certain`() {
+        val result = matcher.match(ImportedEntry(filePath = "/elsewhere/master.mp3", durationMs = 120_000))
+
+        assertTrue(result.confidence != MatchConfidence.HIGH) { "confidence was ${result.confidence}" }
+    }
+
+    @Test
+    fun `a length the library does not know keeps a single name match certain`() {
+        val unknown = TrackMatcher(listOf(track(1, "Штиль", "Ария", "/music/shtil.mp3", 0)))
+
+        val result = unknown.match(ImportedEntry(title = "Штиль", artist = "Ария", durationMs = 278_000))
+
+        assertEquals(1L, result.track?.id)
+        assertEquals(MatchConfidence.HIGH, result.confidence)
+    }
+
+    @Test
+    fun `the album settles two equal names of the same length`() {
+        val twoAlbums = TrackMatcher(
+            listOf(
+                track(1, "Кукушка", "Кино", "/music/a/kukushka.mp3", 400_000).copy(album = "Звезда по имени Солнце"),
+                track(2, "Кукушка", "Кино", "/music/b/kukushka.mp3", 400_000).copy(album = "Последний герой"),
+            ),
+        )
+
+        val result = twoAlbums.match(
+            ImportedEntry(title = "Кукушка", artist = "Кино", album = "последний герой", durationMs = 400_000),
+        )
+
+        assertEquals(2L, result.track?.id)
+        assertEquals(MatchConfidence.HIGH, result.confidence)
+    }
+
+    @Test
+    fun `equal names nothing else tells apart are left for the user with the other as an alternative`() {
+        val twoAlbums = TrackMatcher(
+            listOf(
+                track(1, "Кукушка", "Кино", "/music/a/kukushka.mp3", 400_000).copy(album = "Звезда по имени Солнце"),
+                track(2, "Кукушка", "Кино", "/music/b/kukushka.mp3", 400_000).copy(album = "Последний герой"),
+            ),
+        )
+
+        val result = twoAlbums.match(ImportedEntry(title = "Кукушка", artist = "Кино", durationMs = 400_000))
+
+        assertEquals(MatchConfidence.MEDIUM, result.confidence)
+        assertEquals(setOf(1L, 2L), (listOfNotNull(result.track) + result.alternatives).map { it.id }.toSet())
+    }
+
+    @Test
     fun `a track that is simply absent is reported as unmatched`() {
         val result = matcher.match(ImportedEntry(title = "Creep", artist = "Radiohead"))
 

@@ -50,7 +50,7 @@ class TrackMatcher(library: List<Track>) {
     fun match(entry: ImportedEntry): ImportMatch {
         exactPathMatch(entry)?.let { return ImportMatch(entry, it, MatchConfidence.HIGH) }
         fileNameMatch(entry)?.let { return ImportMatch(entry, it, MatchConfidence.HIGH) }
-        metadataMatch(entry)?.let { return ImportMatch(entry, it, MatchConfidence.HIGH) }
+        metadataMatch(entry)?.let { return it }
         return scoredMatch(entry)
     }
 
@@ -76,15 +76,45 @@ class TrackMatcher(library: List<Track>) {
     /** A unique file name is as good as a path; an ambiguous one is left to the metadata passes. */
     private fun fileNameMatch(entry: ImportedEntry): Track? {
         val name = entry.filePath?.fileNameOf()?.takeIf { it.isNotBlank() } ?: return null
-        return byFileName[name]?.filter { it.isCueTrackOf(entry) }?.singleOrNull()
+        return byFileName[name]?.filter { it.isCueTrackOf(entry) }?.singleOrNull()?.takeIf { it.canBe(entry) }
     }
 
-    private fun metadataMatch(entry: ImportedEntry): Track? {
+    /**
+     * Equal names are settled by the album, then by a length within [CLOSE_DURATION_MS]; names alone that still
+     * fit several tracks are left for the user to confirm.
+     */
+    private fun metadataMatch(entry: ImportedEntry): ImportMatch? {
         val title = entry.title?.foldForMatching()?.takeIf { it.isNotEmpty() } ?: return null
         val artist = entry.artist?.foldForMatching()?.takeIf { it.isNotEmpty() } ?: return null
-        val candidates = byArtistTitle["$artist|$title"] ?: return null
-        return candidates.closestByDuration(entry.durationMs)
+        val candidates = byArtistTitle["$artist|$title"].orEmpty().filter { it.canBe(entry) }
+        return if (candidates.isEmpty()) null else settle(entry, candidates)
     }
+
+    private fun settle(entry: ImportedEntry, candidates: List<Track>): ImportMatch {
+        val album = entry.album?.foldForMatching()?.takeIf { it.isNotEmpty() }
+        val sameAlbum = candidates.filter { album != null && it.album?.foldForMatching() == album }
+        val narrowed = sameAlbum.ifEmpty { candidates }
+        val settled = narrowed.singleOrNull() ?: narrowed.singleOrNull { it.isCloseTo(entry.durationMs) }
+        if (settled != null) return ImportMatch(entry, settled, MatchConfidence.HIGH)
+
+        val ranked = narrowed.sortedBy { it.distanceFrom(entry.durationMs) } + (candidates - narrowed.toSet())
+        return ImportMatch(
+            entry = entry,
+            track = ranked.first(),
+            confidence = MatchConfidence.MEDIUM,
+            alternatives = ranked.drop(1).take(MAX_ALTERNATIVES),
+        )
+    }
+
+    /** A length known on both sides and [WRONG_DURATION_MS] apart is another recording, whatever the names say. */
+    private fun Track.canBe(entry: ImportedEntry): Boolean = distanceFrom(entry.durationMs) < WRONG_DURATION_MS
+
+    private fun Track.isCloseTo(expectedMs: Long?): Boolean =
+        expectedMs != null && expectedMs > 0 && duration > 0 && distanceFrom(expectedMs) <= CLOSE_DURATION_MS
+
+    /** Zero when either length is unknown: no evidence either way. */
+    private fun Track.distanceFrom(expectedMs: Long?): Long =
+        if (expectedMs == null || expectedMs <= 0 || duration <= 0) 0L else abs(duration - expectedMs)
 
     private fun scoredMatch(entry: ImportedEntry): ImportMatch {
         val titleTokens = entry.title?.foldForMatching()?.tokens().orEmpty()
@@ -142,12 +172,6 @@ class TrackMatcher(library: List<Track>) {
         abs(expectedMs - actualMs) <= CLOSE_DURATION_MS -> DURATION_BONUS
         abs(expectedMs - actualMs) >= WRONG_DURATION_MS -> DURATION_PENALTY
         else -> 1f
-    }
-
-    private fun List<Track>.closestByDuration(expectedMs: Long?): Track? = when {
-        isEmpty() -> null
-        expectedMs == null || expectedMs <= 0 -> first()
-        else -> minByOrNull { abs(it.duration - expectedMs) }
     }
 
     private fun String.tokens(): Set<String> = split(' ').filter { it.isNotEmpty() }.toSet()

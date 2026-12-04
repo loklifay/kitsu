@@ -38,6 +38,7 @@ import java.io.File
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -460,6 +461,23 @@ class LibraryStateBackupTest {
         assertEquals(0, counts.tracks)
         assertEquals(1, counts.missing)
         assertTrue(database.trackStatsDao().getAll().isEmpty())
+    }
+
+    @Test
+    fun `a track that shares only its names with one here at another length is counted as missing`() = runTest {
+        val shortEdit = PlaylistTrackExport(
+            filePath = "/old/nightcall-edit.mp3",
+            title = "Nightcall",
+            artist = "Kavinsky",
+            durationMs = 30_000,
+        )
+        val exported = LibraryStateExport(tracks = listOf(TrackStateExport(shortEdit, playCount = 5)))
+
+        val counts = backup().restore(exported, matcherOf(NIGHTCALL, ODD_LOOK))
+
+        assertEquals(0, counts.tracks)
+        assertEquals(1, counts.missing)
+        assertNull(database.trackStatsDao().getByTrackId(NIGHTCALL))
     }
 
     @Test
