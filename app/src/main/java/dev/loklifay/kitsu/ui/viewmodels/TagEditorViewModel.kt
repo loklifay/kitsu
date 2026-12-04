@@ -47,9 +47,12 @@ sealed interface ArtworkEdit {
 /** The fields the editor suggests values for, out of what the library already holds. */
 enum class SuggestedField { ARTIST, ALBUM, ALBUM_ARTIST, GENRE, COMPOSER, LYRICIST, CONDUCTOR, ORCHESTRA, WORK }
 
+/** The fields and the pending ids as they stood before one fill, which is what undoing that fill returns to. */
+data class FillSnapshot(val values: TagValues, val musicBrainz: MusicBrainzIds?)
+
 sealed interface TagEditorEvent {
     /** Something filled the fields in; [previous] is what undo puts back. */
-    data class Filled(val fields: Int, val previous: TagValues) : TagEditorEvent
+    data class Filled(val fields: Int, val previous: FillSnapshot) : TagEditorEvent
 
     data object NothingFound : TagEditorEvent
 
@@ -183,7 +186,7 @@ class TagEditorViewModel @Inject constructor(
             }
             _state.update { it.copy(isLookingUp = false) }
             when (result) {
-                is MusicBrainzLookup.Matched -> reportFill(fill(result.metadata))
+                is MusicBrainzLookup.Matched -> fillAndReport(result.metadata)
                 is MusicBrainzLookup.Choices -> _state.update { it.copy(choices = result.options) }
                 null -> _events.emit(TagEditorEvent.NothingFound)
             }
@@ -192,36 +195,34 @@ class TagEditorViewModel @Inject constructor(
 
     fun pickChoice(option: TrackMetadata) {
         _state.update { it.copy(choices = emptyList()) }
-        reportFill(fill(option))
+        fillAndReport(option)
     }
 
     fun dismissChoices() = _state.update { it.copy(choices = emptyList()) }
 
-    private fun reportFill(filled: Int) {
-        _events.tryEmit(if (filled > 0) TagEditorEvent.Filled(filled, lastBeforeFill) else TagEditorEvent.NothingFound)
+    private fun fillAndReport(found: TrackMetadata) {
+        val before = FillSnapshot(fields.values(), _state.value.musicBrainz)
+        val filled = fill(found)
+        _events.tryEmit(if (filled > 0) TagEditorEvent.Filled(filled, before) else TagEditorEvent.NothingFound)
     }
 
     fun parseFromFilename() {
         if (_state.value.isCueTrack) return
         val parsed = tagEditorService.parseFromFilename(_state.value.fileName)
-        reportFill(fill(TrackMetadata(title = parsed.title, artist = parsed.artist, trackNumber = parsed.trackNumber)))
+        fillAndReport(TrackMetadata(title = parsed.title, artist = parsed.artist, trackNumber = parsed.trackNumber))
     }
 
     /** Puts back what a fill replaced, the ids it found included. */
-    fun restore(values: TagValues) {
-        fields.restore(values)
-        _state.update { it.copy(musicBrainz = musicBrainzBeforeFill) }
+    fun restore(snapshot: FillSnapshot) {
+        fields.restore(snapshot.values)
+        _state.update { it.copy(musicBrainz = snapshot.musicBrainz) }
     }
 
     fun dropMusicBrainz() = _state.update { it.copy(musicBrainz = null) }
 
-    private var lastBeforeFill = TagValues()
-    private var musicBrainzBeforeFill: MusicBrainzIds? = null
-
     /** Writes what [found] knows into the fields; the count is of the fields that actually changed. */
     private fun fill(found: TrackMetadata): Int {
         val before = fields.values()
-        lastBeforeFill = before
         val after = before.copy(
             title = found.title ?: before.title,
             artist = found.artist ?: before.artist,
@@ -230,7 +231,6 @@ class TagEditorViewModel @Inject constructor(
             trackNumber = found.trackNumber?.takeUnless { _state.value.isCueTrack }?.toString() ?: before.trackNumber,
         )
         fields.restore(after)
-        musicBrainzBeforeFill = _state.value.musicBrainz
         // A cue track's tags go into its sheet, which has no place for ids.
         val ids = found.musicBrainz?.takeUnless { _state.value.isCueTrack }
         if (ids != null) _state.update { it.copy(musicBrainz = ids) }
