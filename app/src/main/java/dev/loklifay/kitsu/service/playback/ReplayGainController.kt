@@ -24,6 +24,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -45,6 +46,7 @@ class ReplayGainController @Inject constructor(
 
     private var player: ExoPlayer? = null
     private var settingsJob: Job? = null
+    private var revisionJob: Job? = null
     private var volumeJob: Job? = null
     private val window = Timeline.Window()
 
@@ -82,10 +84,15 @@ class ReplayGainController @Inject constructor(
                     refresh()
                 }
         }
+        // The processors follow the revision themselves; only the volume path has to ask again.
+        revisionJob = scope.launch {
+            state.revision.drop(1).collect { if (outputMode == OutputMode.BATTERY) refresh() }
+        }
     }
 
     override fun detach() {
         settingsJob?.cancel()
+        revisionJob?.cancel()
         volumeJob?.cancel()
         player?.removeListener(listener)
         player = null

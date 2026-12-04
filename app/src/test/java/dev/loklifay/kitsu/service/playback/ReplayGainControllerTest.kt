@@ -42,6 +42,7 @@ class ReplayGainControllerTest {
     private val player = mockk<ExoPlayer>(relaxed = true)
     private val volume = PlaybackVolume().apply { bind(player) }
     private var appliedSettings = ReplayGainSettings()
+    private val revision = MutableStateFlow(0)
 
     /** −6 dB, a factor of about 0.5. */
     private val tags = ReplayGainValues(trackGainDb = -6.0206f, trackPeak = 0.9f)
@@ -54,6 +55,7 @@ class ReplayGainControllerTest {
         every { state.settings = any() } answers { appliedSettings = firstArg() }
         every { state.settings } answers { appliedSettings }
         every { state.albumContext } returns emptySet()
+        every { state.revision } returns revision
         every { state.request(any(), any()) } returns CompletableFuture.completedFuture(tags)
         every { state.await(any(), any()) } returns tags
         every { player.currentTimeline } returns SinglePeriodTimeline(
@@ -106,5 +108,16 @@ class ReplayGainControllerTest {
         scope.testScheduler.advanceUntilIdle()
 
         verify(exactly = 0) { player.volume = less(1f) }
+    }
+
+    @Test
+    fun `a new measurement of the playing track reaches an offloaded output's volume`() {
+        attach(OutputMode.BATTERY)
+        every { state.await(any(), any()) } returns ReplayGainValues(trackGainDb = -12.0412f, trackPeak = 0.9f)
+
+        revision.value++
+        scope.testScheduler.advanceUntilIdle()
+
+        verify { player.volume = range(0.24f, 0.26f) }
     }
 }
