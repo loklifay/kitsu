@@ -1,6 +1,7 @@
 package dev.loklifay.kitsu.ui.screens.tageditor
 
 import android.app.Activity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.PickVisualMediaRequest
@@ -157,6 +158,8 @@ fun TagEditorScreen(
         onLeave = onNavigateBack,
         onSave = viewModel::save,
     )
+    // The write already took its snapshot: nothing typed or left behind now could reach the file.
+    BackHandler(enabled = state.isSaving) {}
 
     val currentOnNavigateBack by rememberUpdatedState(onNavigateBack)
     LaunchedEffect(state.saveResult) {
@@ -218,7 +221,7 @@ fun TagEditorScreen(
             TopAppBar(
                 title = { Text(stringResource(R.string.tag_editor_title)) },
                 navigationIcon = {
-                    IconButton(onClick = leave) {
+                    IconButton(onClick = leave, enabled = !state.isSaving) {
                         Icon(
                             lucide(Lucide.drawable.lucide_ic_arrow_left),
                             contentDescription = stringResource(R.string.action_back),
@@ -229,7 +232,12 @@ fun TagEditorScreen(
         },
         bottomBar = {
             if (!state.isLoading && !state.isMissing) {
-                SaveButton(changes = changeCount, saving = state.isSaving, onClick = viewModel::save)
+                SaveButton(
+                    changes = changeCount,
+                    saving = state.isSaving,
+                    waiting = state.isFillPending,
+                    onClick = viewModel::save,
+                )
             }
         },
     ) { paddingValues ->
@@ -253,6 +261,7 @@ fun TagEditorScreen(
                 CircularProgressIndicator()
             }
             else -> {
+                val editable = !state.isSaving
                 val header: @Composable ColumnScope.() -> Unit = {
                     FileHeader(
                         artwork = when (val edit = artworkEdit) {
@@ -267,6 +276,7 @@ fun TagEditorScreen(
                             state.fileSize.takeIf { it > 0 }?.let(fileFacts::fileSize),
                         ),
                         busy = state.isFetchingCover,
+                        enabled = editable,
                         onChangeArtwork = { showCoverMenu = true }.takeUnless { state.isCueTrack },
                     )
                     if (state.isCueTrack) {
@@ -276,23 +286,28 @@ fun TagEditorScreen(
                     }
                     Tools(
                         lookingUp = state.isLookingUp,
+                        enabled = editable,
                         musicBrainzEnabled = integrations.musicbrainzEnabled,
                         onAutoTag = viewModel::autoTag,
                         onFromFileName = viewModel::parseFromFilename.takeUnless { state.isCueTrack },
                     )
-                    state.musicBrainz?.let { ids -> MusicBrainzIdsNote(ids, onDrop = viewModel::dropMusicBrainz) }
+                    state.musicBrainz?.let { ids ->
+                        MusicBrainzIdsNote(ids, enabled = editable, onDrop = viewModel::dropMusicBrainz)
+                    }
                 }
                 val form: @Composable ColumnScope.() -> Unit = {
                     TagForm(
                         fields = fields,
                         suggest = viewModel::suggestions,
                         trackNumberEditable = !state.isCueTrack,
+                        enabled = editable,
                     )
                     ExtendedTagForm(
                         fields = fields,
                         suggest = viewModel::suggestions,
                         composerOnly = state.isCueTrack,
                         initiallyOpen = state.initial.extended.isNotEmpty(),
+                        enabled = editable,
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                 }
@@ -355,10 +370,10 @@ private fun EditorColumn(modifier: Modifier = Modifier, content: @Composable Col
 
 /** "Save (N)": enabled only once something changed, and N says how many tags will be written. */
 @Composable
-private fun SaveButton(changes: Int, saving: Boolean, onClick: () -> Unit) {
+private fun SaveButton(changes: Int, saving: Boolean, waiting: Boolean, onClick: () -> Unit) {
     Button(
         onClick = onClick,
-        enabled = !saving && changes > 0,
+        enabled = !saving && !waiting && changes > 0,
         modifier = Modifier
             .fillMaxWidth()
             .navigationBarsPadding()
@@ -392,6 +407,7 @@ private fun FileHeader(
     fileName: String,
     facts: List<String>,
     busy: Boolean,
+    enabled: Boolean,
     onChangeArtwork: (() -> Unit)?,
 ) {
     Surface(
@@ -410,6 +426,7 @@ private fun FileHeader(
                             Modifier
                         } else {
                             Modifier.clickable(
+                                enabled = enabled,
                                 onClickLabel = stringResource(R.string.tag_editor_change_cover),
                                 onClick = onChangeArtwork,
                             )
@@ -475,6 +492,7 @@ private fun FileHeader(
 @Composable
 private fun Tools(
     lookingUp: Boolean,
+    enabled: Boolean,
     musicBrainzEnabled: Boolean,
     onAutoTag: () -> Unit,
     onFromFileName: (() -> Unit)?,
@@ -485,6 +503,7 @@ private fun Tools(
             icon = lucide(Lucide.drawable.lucide_ic_sparkles),
             label = stringResource(R.string.tag_editor_auto_tag),
             busy = lookingUp,
+            enabled = enabled,
             onClick = if (musicBrainzEnabled) onAutoTag else ({ ToastManager.info(offHint) }),
             modifier = Modifier
                 .weight(1f)
@@ -494,6 +513,7 @@ private fun Tools(
             ToolButton(
                 icon = lucide(Lucide.drawable.lucide_ic_file_text),
                 label = stringResource(R.string.tag_editor_from_filename),
+                enabled = enabled,
                 onClick = onFromFileName,
                 modifier = Modifier.weight(1f),
             )
@@ -547,7 +567,7 @@ private fun MusicBrainzChoicesSheet(
 
 /** The ids a confident auto-tag match will write, with a way to keep them out of the file. */
 @Composable
-private fun MusicBrainzIdsNote(ids: MusicBrainzIds, onDrop: () -> Unit) {
+private fun MusicBrainzIdsNote(ids: MusicBrainzIds, enabled: Boolean, onDrop: () -> Unit) {
     val parts = listOfNotNull(
         R.string.file_info_mb_recording.takeIf { ids.recordingId != null },
         R.string.file_info_mb_artist.takeIf { ids.artistIds.isNotEmpty() },
@@ -575,7 +595,7 @@ private fun MusicBrainzIdsNote(ids: MusicBrainzIds, onDrop: () -> Unit) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.weight(1f),
             )
-            IconButton(onClick = onDrop) {
+            IconButton(onClick = onDrop, enabled = enabled) {
                 Icon(
                     lucide(Lucide.drawable.lucide_ic_x),
                     contentDescription = stringResource(R.string.tag_editor_mbid_drop),
@@ -590,13 +610,14 @@ private fun MusicBrainzIdsNote(ids: MusicBrainzIds, onDrop: () -> Unit) {
 private fun ToolButton(
     icon: ImageVector,
     label: String,
+    enabled: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     busy: Boolean = false,
 ) {
     FilledTonalButton(
         onClick = onClick,
-        enabled = !busy,
+        enabled = enabled && !busy,
         colors = ButtonDefaults.filledTonalButtonColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         ),
@@ -617,12 +638,14 @@ private fun ColumnScope.TagForm(
     fields: TagFields,
     suggest: suspend (SuggestedField, String) -> List<String>,
     trackNumberEditable: Boolean,
+    enabled: Boolean,
 ) {
     FieldGroup {
         TagField(
             label = stringResource(R.string.tag_editor_title_label),
             state = fields.title,
             icon = Lucide.drawable.lucide_ic_type,
+            enabled = enabled,
         )
         TagField(
             label = stringResource(R.string.tag_editor_artist),
@@ -630,6 +653,7 @@ private fun ColumnScope.TagForm(
             icon = Lucide.drawable.lucide_ic_user_round,
             suggestions = SuggestedField.ARTIST,
             suggest = suggest,
+            enabled = enabled,
         )
     }
 
@@ -640,6 +664,7 @@ private fun ColumnScope.TagForm(
             icon = Lucide.drawable.lucide_ic_disc_3,
             suggestions = SuggestedField.ALBUM,
             suggest = suggest,
+            enabled = enabled,
         )
         TagField(
             label = stringResource(R.string.tag_editor_album_artist),
@@ -647,6 +672,7 @@ private fun ColumnScope.TagForm(
             icon = Lucide.drawable.lucide_ic_users_round,
             suggestions = SuggestedField.ALBUM_ARTIST,
             suggest = suggest,
+            enabled = enabled,
         )
         TagField(
             label = stringResource(R.string.tag_editor_genre),
@@ -654,6 +680,7 @@ private fun ColumnScope.TagForm(
             icon = Lucide.drawable.lucide_ic_guitar,
             suggestions = SuggestedField.GENRE,
             suggest = suggest,
+            enabled = enabled,
         )
     }
 
@@ -662,19 +689,21 @@ private fun ColumnScope.TagForm(
             label = stringResource(R.string.tag_editor_year),
             placeholder = stringResource(R.string.tag_editor_year_placeholder),
             state = fields.year,
+            enabled = enabled,
             modifier = Modifier.weight(1f),
         )
         NumberField(
             label = stringResource(R.string.tag_editor_track_num),
             placeholder = stringResource(R.string.tag_editor_number_placeholder),
             state = fields.trackNumber,
-            enabled = trackNumberEditable,
+            enabled = enabled && trackNumberEditable,
             modifier = Modifier.weight(1f),
         )
         NumberField(
             label = stringResource(R.string.tag_editor_disc_num),
             placeholder = stringResource(R.string.tag_editor_number_placeholder),
             state = fields.discNumber,
+            enabled = enabled,
             modifier = Modifier.weight(1f),
         )
     }
@@ -690,6 +719,7 @@ private fun ExtendedTagForm(
     suggest: suspend (SuggestedField, String) -> List<String>,
     composerOnly: Boolean,
     initiallyOpen: Boolean,
+    enabled: Boolean,
 ) {
     var open by rememberSaveable { mutableStateOf(initiallyOpen) }
     val filled by remember { derivedStateOf { fields.extended.values.count { it.text.isNotBlank() } } }
@@ -721,17 +751,17 @@ private fun ExtendedTagForm(
     AnimatedVisibility(visible = open) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             FieldGroup {
-                ExtendedField(ExtendedTag.COMPOSER, fields, SuggestedField.COMPOSER, suggest)
+                ExtendedField(ExtendedTag.COMPOSER, fields, enabled, SuggestedField.COMPOSER, suggest)
                 if (!composerOnly) {
-                    ExtendedField(ExtendedTag.LYRICIST, fields, SuggestedField.LYRICIST, suggest)
-                    ExtendedField(ExtendedTag.CONDUCTOR, fields, SuggestedField.CONDUCTOR, suggest)
-                    ExtendedField(ExtendedTag.ORCHESTRA, fields, SuggestedField.ORCHESTRA, suggest)
+                    ExtendedField(ExtendedTag.LYRICIST, fields, enabled, SuggestedField.LYRICIST, suggest)
+                    ExtendedField(ExtendedTag.CONDUCTOR, fields, enabled, SuggestedField.CONDUCTOR, suggest)
+                    ExtendedField(ExtendedTag.ORCHESTRA, fields, enabled, SuggestedField.ORCHESTRA, suggest)
                 }
             }
             if (!composerOnly) {
                 FieldGroup {
-                    ExtendedField(ExtendedTag.WORK, fields, SuggestedField.WORK, suggest)
-                    ExtendedField(ExtendedTag.MOVEMENT, fields)
+                    ExtendedField(ExtendedTag.WORK, fields, enabled, SuggestedField.WORK, suggest)
+                    ExtendedField(ExtendedTag.MOVEMENT, fields, enabled)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(ExtendedTag.MOVEMENT_NUMBER, ExtendedTag.MOVEMENT_COUNT, ExtendedTag.BPM).forEach { tag ->
@@ -739,13 +769,14 @@ private fun ExtendedTagForm(
                             label = stringResource(tag.labelRes),
                             placeholder = stringResource(R.string.tag_editor_number_placeholder),
                             state = fields.extended.getValue(tag),
+                            enabled = enabled,
                             modifier = Modifier.weight(1f),
                         )
                     }
                 }
                 GroupLabel(stringResource(R.string.tag_editor_sort_group))
                 FieldGroup {
-                    SORT_TAGS.forEach { tag -> ExtendedField(tag, fields) }
+                    SORT_TAGS.forEach { tag -> ExtendedField(tag, fields, enabled) }
                 }
             }
         }
@@ -756,6 +787,7 @@ private fun ExtendedTagForm(
 private fun ExtendedField(
     tag: ExtendedTag,
     fields: TagFields,
+    enabled: Boolean,
     suggestions: SuggestedField? = null,
     suggest: (suspend (SuggestedField, String) -> List<String>)? = null,
 ) {
@@ -763,6 +795,7 @@ private fun ExtendedField(
         label = stringResource(tag.labelRes),
         state = fields.extended.getValue(tag),
         icon = tag.icon,
+        enabled = enabled,
         suggestions = suggestions,
         suggest = suggest,
     )
@@ -790,6 +823,7 @@ private fun TagField(
     label: String,
     state: TextFieldState,
     @DrawableRes icon: Int,
+    enabled: Boolean,
     suggestions: SuggestedField? = null,
     suggest: (suspend (SuggestedField, String) -> List<String>)? = null,
 ) {
@@ -813,12 +847,13 @@ private fun TagField(
             state = state,
             label = label,
             leadingIcon = lucide(icon),
+            enabled = enabled,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
             modifier = Modifier
                 .fillMaxWidth()
                 .onFocusChanged { focused = it.isFocused },
         )
-        AnimatedVisibility(visible = offered.isNotEmpty()) {
+        AnimatedVisibility(visible = enabled && offered.isNotEmpty()) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()

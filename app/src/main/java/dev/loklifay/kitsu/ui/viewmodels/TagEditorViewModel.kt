@@ -140,7 +140,8 @@ class TagEditorViewModel @Inject constructor(
 
     fun save() {
         val current = _state.value
-        if (current.trackId == 0L || current.isSaving) return
+        // A lookup still running would fill the form after its snapshot was written.
+        if (current.trackId == 0L || current.isSaving || current.isFillPending) return
 
         _state.update { it.copy(isSaving = true, saveResult = null) }
 
@@ -356,4 +357,6 @@ data class TagEditorState(
     /** Ids a confident auto-tag match or a picked option brought, written with the next save unless dropped. */
     val musicBrainz: MusicBrainzIds? = null,
     val saveResult: TagEditResult? = null,
-)
+) {
+    val isFillPending: Boolean get() = isLookingUp || isFetchingCover
+}

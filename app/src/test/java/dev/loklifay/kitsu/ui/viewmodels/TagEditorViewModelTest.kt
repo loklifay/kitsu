@@ -181,4 +181,32 @@ class TagEditorViewModelTest {
         assertEquals("Record", editor.fields.album.text.toString())
         savedIds(null)
     }
+
+    @Test
+    fun `a save waits for a cover search still running`() = runTest(dispatcher) {
+        val editor = openEditor()
+        editor.fields.title.setTextAndPlaceCursorAtEnd("Edited")
+
+        editor.findCoverOnline()
+        testScheduler.runCurrent()
+        editor.save()
+        testScheduler.runCurrent()
+
+        assertFalse(editor.state.value.isSaving)
+        coVerify(exactly = 0) { tagEditorService.updateMetadata(any(), any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `a save waits for a lookup still running`() = runTest(dispatcher) {
+        val editor = openEditor()
+        editor.fields.title.setTextAndPlaceCursorAtEnd("Edited")
+
+        editor.autoTag()
+        testScheduler.runCurrent()
+        editor.save()
+        testScheduler.runCurrent()
+
+        assertFalse(editor.state.value.isSaving)
+        coVerify(exactly = 0) { tagEditorService.updateMetadata(any(), any(), any(), any(), any()) }
+    }
 }
