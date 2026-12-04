@@ -220,9 +220,11 @@ class SleepTimerService @Inject constructor(
                 .map(finished)
                 .distinctUntilChanged()
                 .collect { transitions ->
-                    if (transitions == seen) return@collect
+                    // Several tracks can finish between two published states.
+                    val counted = (transitions - seen).coerceAtLeast(0)
                     seen = transitions
-                    val remaining = _state.value.tracksRemaining - 1
+                    if (counted == 0) return@collect
+                    val remaining = _state.value.tracksRemaining - counted
                     _state.update { it.copy(tracksRemaining = remaining) }
                     updateNotification(_state.value)
                     if (remaining <= 0) {

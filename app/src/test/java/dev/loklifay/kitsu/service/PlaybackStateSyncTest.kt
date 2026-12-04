@@ -219,6 +219,21 @@ class PlaybackStateSyncTest {
         assertNull(sync.queueNeighbours.value.next)
     }
 
+    /** "Stop after N tracks" would read a reset to zero and back as tracks played. */
+    @Test
+    fun `the track counters survive losing the session`() {
+        val listener = slot<Player.Listener>()
+        every { browser.addListener(capture(listener)) } returns Unit
+        sync.onConnected()
+        listener.captured.onMediaItemTransition(item(2), Player.MEDIA_ITEM_TRANSITION_REASON_AUTO)
+        listener.captured.onPlaybackStateChanged(Player.STATE_ENDED)
+
+        sync.onDisconnected()
+
+        assertEquals(1, sync.playbackState.value.trackTransitions)
+        assertEquals(1, sync.playbackState.value.queueEnds)
+    }
+
     /**
      * A drag renumbers the timeline but keeps size and current index, so without a version the states
      * compare equal and the flow never emits.

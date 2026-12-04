@@ -64,11 +64,14 @@ class PlaybackStateSync(
         sync()
     }
 
-    /** The queue lives in the service, so once the controller is gone the UI must show nothing. */
+    /**
+     * The queue lives in the service, so once the controller is gone the UI must show nothing. The track
+     * counters stay: "stop after N tracks" reads their growth across a reconnect.
+     */
     fun onDisconnected() {
         positionUpdateJob?.cancel()
         positionUpdateJob = null
-        _playbackState.value = PlaybackState()
+        _playbackState.value = PlaybackState(trackTransitions = trackTransitions, queueEnds = queueEnds)
         _queueNeighbours.value = QueueNeighbours()
     }
 
