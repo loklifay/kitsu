@@ -224,6 +224,47 @@ class CrossfadeServiceTest {
     }
 
     @Test
+    fun `turning on repeat-one during the fade fades into the repeat instead`() {
+        startNearTheEnd()
+        every { primary.repeatMode } returns Player.REPEAT_MODE_ONE
+        every { timeline.getNextWindowIndex(2, Player.REPEAT_MODE_ONE, true) } returns 2
+
+        listener.captured.onRepeatModeChanged(Player.REPEAT_MODE_ONE)
+        scope.testScheduler.runCurrent()
+
+        verify(exactly = 1) { secondary.release() }
+        verify(exactly = 1) { secondary.setMediaItem(playing, 0L) }
+    }
+
+    @Test
+    fun `turning shuffle off during the fade fades into the track next in queue order`() {
+        val inOrder = MediaItem.Builder().setMediaId("4").build()
+        startNearTheEnd()
+        every { primary.shuffleModeEnabled } returns false
+        every { timeline.getNextWindowIndex(2, Player.REPEAT_MODE_OFF, false) } returns 3
+        every { primary.getMediaItemAt(3) } returns inOrder
+
+        listener.captured.onShuffleModeEnabledChanged(false)
+        scope.testScheduler.runCurrent()
+
+        verify(exactly = 1) { secondary.release() }
+        verify(exactly = 1) { secondary.setMediaItem(inOrder, 0L) }
+    }
+
+    @Test
+    fun `a mode change that keeps the incoming track leaves the fade running`() {
+        startNearTheEnd()
+        every { primary.repeatMode } returns Player.REPEAT_MODE_ALL
+        every { timeline.getNextWindowIndex(2, Player.REPEAT_MODE_ALL, true) } returns 7
+
+        listener.captured.onRepeatModeChanged(Player.REPEAT_MODE_ALL)
+        scope.testScheduler.runCurrent()
+
+        verify(exactly = 0) { secondary.release() }
+        verify(exactly = 1) { secondary.prepare() }
+    }
+
+    @Test
     fun `an album playing in order is not faded in the album-aware modes`() {
         playAlbumInOrder()
 

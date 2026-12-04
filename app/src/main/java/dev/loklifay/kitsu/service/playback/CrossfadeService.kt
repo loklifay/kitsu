@@ -93,6 +93,17 @@ class CrossfadeService @Inject constructor(
             scheduleTrigger()
         }
 
+        // Both can change which track comes next; a fade into the new one takes what is left of the track.
+        override fun onRepeatModeChanged(repeatMode: Int) {
+            if (!fadeStillLeadsToTarget()) cancelCrossfade()
+            scheduleTrigger()
+        }
+
+        override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
+            if (!fadeStillLeadsToTarget()) cancelCrossfade()
+            scheduleTrigger()
+        }
+
         // The duration is unknown until the track is prepared.
         override fun onPlaybackStateChanged(playbackState: Int) = scheduleTrigger()
 
