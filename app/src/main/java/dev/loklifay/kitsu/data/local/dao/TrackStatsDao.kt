@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import dev.loklifay.kitsu.data.local.entity.TrackStatsEntity
 import dev.loklifay.kitsu.data.local.entity.TrackWithStats
 import kotlinx.coroutines.flow.Flow
@@ -38,25 +39,34 @@ interface TrackStatsDao {
     @Query("SELECT * FROM track_stats WHERE track_id = :trackId")
     fun observeByTrackId(trackId: Long): Flow<TrackStatsEntity?>
 
+    @Transaction
+    suspend fun incrementPlayCount(trackId: Long, timestamp: Long = System.currentTimeMillis()) {
+        ensureRow(trackId)
+        addPlay(trackId, timestamp)
+    }
+
+    @Transaction
+    suspend fun updateSavedPosition(trackId: Long, positionMs: Long) {
+        ensureRow(trackId)
+        setSavedPosition(trackId, positionMs)
+    }
+
+    /** `ON CONFLICT ... DO UPDATE` needs SQLite 3.24; API 26-29 ship 3.18-3.22, so the upserts insert, then update. */
     @Query(
         """
-        INSERT INTO track_stats (track_id, play_count, last_played_at, saved_position)
-        VALUES (:trackId, 1, :timestamp, 0)
-        ON CONFLICT(track_id) DO UPDATE SET
-            play_count = play_count + 1,
-            last_played_at = :timestamp
+        INSERT OR IGNORE INTO track_stats (track_id, play_count, last_played_at, saved_position)
+        VALUES (:trackId, 0, NULL, 0)
     """,
     )
-    suspend fun incrementPlayCount(trackId: Long, timestamp: Long = System.currentTimeMillis())
+    suspend fun ensureRow(trackId: Long)
 
     @Query(
-        """
-        INSERT INTO track_stats (track_id, play_count, last_played_at, saved_position)
-        VALUES (:trackId, 0, NULL, :positionMs)
-        ON CONFLICT(track_id) DO UPDATE SET saved_position = :positionMs
-    """,
+        "UPDATE track_stats SET play_count = play_count + 1, last_played_at = :timestamp WHERE track_id = :trackId",
     )
-    suspend fun updateSavedPosition(trackId: Long, positionMs: Long)
+    suspend fun addPlay(trackId: Long, timestamp: Long)
+
+    @Query("UPDATE track_stats SET saved_position = :positionMs WHERE track_id = :trackId")
+    suspend fun setSavedPosition(trackId: Long, positionMs: Long)
 
     @Query("UPDATE track_stats SET saved_position = 0 WHERE track_id = :trackId")
     suspend fun clearSavedPosition(trackId: Long)
