@@ -26,6 +26,7 @@ import io.mockk.mockk
 import io.mockk.slot
 import io.mockk.verify
 import java.io.File
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -215,6 +216,49 @@ class LyricsUserOffsetTest {
         assertNull(stored[TRACK.id])
         assertEquals(LyricsSource.ONLINE, viewModel.lyricsSource.value)
         assertEquals("Первая", viewModel.lyricsLines.value.first().text)
+    }
+
+    @Test
+    fun `another writer's change read back after a skip leaves the next track's lines alone`() = runTest(dispatcher) {
+        val viewModel = loaded(storedOffsetMs = null)
+        val readBack = CompletableDeferred<Unit>()
+        coEvery { userLyricsDao.find(TRACK.id) } coAnswers {
+            readBack.await()
+            stored[TRACK.id]
+        }
+
+        userLyrics.save(TRACK.id, parser.parseLrc("[00:11.00]Чужое"))
+        testScheduler.advanceUntilIdle()
+        playback.value = PlaybackState(currentTrack = NEXT_TRACK)
+        testScheduler.advanceUntilIdle()
+        readBack.complete(Unit)
+        testScheduler.advanceUntilIdle()
+
+        assertEquals("Первая", viewModel.lyricsLines.value.first().text)
+        assertEquals(LyricsSource.ONLINE, viewModel.lyricsSource.value)
+    }
+
+    @Test
+    fun `a clear read back after a skip does not reload the track it was made on`() = runTest(dispatcher) {
+        stored[TRACK.id] = UserLyricsEntity(TRACK.id, "[00:11.00] Своё", timed = true, savedAt = 0L)
+        stored[NEXT_TRACK.id] = UserLyricsEntity(NEXT_TRACK.id, "[00:12.00] Следующая", timed = true, savedAt = 0L)
+        val viewModel = loaded(storedOffsetMs = null)
+        val readBack = CompletableDeferred<Unit>()
+        coEvery { userLyricsDao.find(TRACK.id) } coAnswers {
+            readBack.await()
+            stored[TRACK.id]
+        }
+
+        userLyrics.clear(TRACK.id)
+        testScheduler.advanceUntilIdle()
+        playback.value = PlaybackState(currentTrack = NEXT_TRACK)
+        testScheduler.advanceUntilIdle()
+        readBack.complete(Unit)
+        testScheduler.advanceUntilIdle()
+
+        assertEquals("Следующая", viewModel.lyricsLines.value.single().text)
+        assertEquals(LyricsSource.USER, viewModel.lyricsSource.value)
+        coVerify(exactly = 0) { lyricsService.fetchLyrics(any(), any(), any(), any()) }
     }
 
     @Test

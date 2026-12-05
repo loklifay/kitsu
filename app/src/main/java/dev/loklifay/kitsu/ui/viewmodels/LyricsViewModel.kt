@@ -250,8 +250,10 @@ class LyricsViewModel @Inject constructor(
         // Another writer (a trim, an undo, a revert) changed the user's version of the loaded track.
         viewModelScope.launch {
             userLyrics.changes.collect { trackId ->
-                val track = loadedTrack?.takeIf { it.id == trackId } ?: return@collect
+                if (loadedTrack?.id != trackId) return@collect
                 val stored = userLyrics.lines(trackId)
+                // The read suspends; a skip during it loads another track.
+                val track = loadedTrack?.takeIf { it.id == trackId } ?: return@collect
                 when {
                     stored != null && (stored != _lyricsLines.value || _lyricsSource.value != LyricsSource.USER) -> {
                         _lyricsLines.value = stored
