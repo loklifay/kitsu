@@ -576,8 +576,9 @@ class LibraryStateBackupTest {
 
         database.lyricsOffsetDao().clear(NIGHTCALL)
         database.lyricsOffsetDao().save(ODD_LOOK, 500)
-        backup().restore(exported, matcherOf(NIGHTCALL, ODD_LOOK))
+        val counts = backup().restore(exported, matcherOf(NIGHTCALL, ODD_LOOK))
 
+        assertEquals(setOf(NIGHTCALL), counts.lyricsTrackIds)
         assertEquals(1_200L, database.lyricsOffsetDao().offsetOf(NIGHTCALL))
         assertEquals(500L, database.lyricsOffsetDao().offsetOf(ODD_LOOK))
         assertTrue(database.trackStatsDao().getAll().isEmpty())
@@ -591,8 +592,9 @@ class LibraryStateBackupTest {
 
         database.userLyricsDao().clear(NIGHTCALL)
         database.userLyricsDao().save(ODD_LOOK, "Новый", timed = false, savedAt = 1L)
-        backup().restore(exported, matcherOf(NIGHTCALL, ODD_LOOK))
+        val counts = backup().restore(exported, matcherOf(NIGHTCALL, ODD_LOOK))
 
+        assertEquals(setOf(NIGHTCALL), counts.lyricsTrackIds)
         assertEquals("[00:10.00] Мой текст", database.userLyricsDao().find(NIGHTCALL)?.lyrics)
         assertEquals(true, database.userLyricsDao().find(NIGHTCALL)?.timed)
         // Kept as it was, so a newer .lrc on the new phone is still told apart from the user's version.

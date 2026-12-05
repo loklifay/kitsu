@@ -30,7 +30,7 @@ interface UserLyricsDao {
     @Query("SELECT * FROM track_lyrics")
     suspend fun getAll(): List<UserLyricsEntity>
 
-    /** A restore never replaces a version already made on this device. */
+    /** A restore never replaces a version already made on this device; -1 for each row kept out. */
     @Insert(onConflict = OnConflictStrategy.IGNORE)
-    suspend fun insertMissing(rows: List<UserLyricsEntity>)
+    suspend fun insertMissing(rows: List<UserLyricsEntity>): List<Long>
 }

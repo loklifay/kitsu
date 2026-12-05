@@ -256,9 +256,10 @@ class LyricsViewModel @Inject constructor(
     val trackDurationMs: Long get() = loadedTrack?.duration ?: 0L
 
     init {
-        // Another writer (a trim, an undo, a revert) changed the user's version of the loaded track.
+        // Another writer (a trim, an undo, a revert, a backup import) changed the user's version of the loaded track.
         viewModelScope.launch {
-            userLyrics.changes.collect { trackId ->
+            userLyrics.changes.collect { change ->
+                val trackId = change.trackId
                 if (loadedTrack?.id != trackId) return@collect
                 val stored = userLyrics.lines(trackId)
                 // The read suspends; a skip during it loads another track.
@@ -269,13 +270,15 @@ class LyricsViewModel @Inject constructor(
                     _lyricsSource.value == LyricsSource.USER
                 }
                 when {
-                    !outdated -> Unit
+                    !outdated && !change.restored -> Unit
                     // The editor keeps its draft; the panel catches up once it closes.
                     _editState.value.isOpen -> reloadPending = true
+                    !outdated -> timing.load(trackId)
                     stored != null -> {
                         _lyricsLines.value = stored
                         _lyricsSource.value = LyricsSource.USER
                         _newerLrc.value = false
+                        if (change.restored) timing.load(trackId)
                     }
                     else -> loadLyricsForTrack(track)
                 }

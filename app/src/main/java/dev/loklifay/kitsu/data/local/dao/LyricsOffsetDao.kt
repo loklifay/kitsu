@@ -32,7 +32,7 @@ interface LyricsOffsetDao {
     @Query("SELECT * FROM lyrics_offsets")
     suspend fun getAll(): List<LyricsOffsetEntity>
 
-    /** A restore never overrides an offset already set on this device: that one was set by ear here. */
+    /** A restore never overrides an offset already set on this device; -1 for each row kept out. */
     @Insert(onConflict = OnConflictStrategy.IGNORE)
-    suspend fun insertMissing(offsets: List<LyricsOffsetEntity>)
+    suspend fun insertMissing(offsets: List<LyricsOffsetEntity>): List<Long>
 }

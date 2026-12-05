@@ -203,7 +203,7 @@ class NowPlayingPublisher @Inject constructor(
             val resolver = lyricsResolver.get()
             val lines = merge(
                 flowOf(track.id),
-                userLyrics.changes.filter { it == track.id },
+                userLyrics.changes.filter { it.trackId == track.id },
                 resolver.cachedAnswerChanges(track),
             )
                 .mapLatest { withContext(ioDispatcher) { resolver.resolveOffline(track)?.lines.orEmpty() } }

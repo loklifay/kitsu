@@ -39,6 +39,10 @@ class SettingsBackupRestoreTest {
     }
     private val playlistRepository = mockk<PlaylistRepository>(relaxed = true)
     private val playlistCovers = mockk<PlaylistCoverService>(relaxed = true)
+    private val libraryStateBackup = mockk<LibraryStateBackup>(relaxed = true) {
+        coEvery { restore(any(), any()) } returns LibraryStateRestoreCounts()
+    }
+    private val userLyrics = mockk<UserLyrics>(relaxed = true)
 
     /** What the import last handed the store. */
     private var written: Preferences? = null
@@ -48,12 +52,11 @@ class SettingsBackupRestoreTest {
         playlistDao,
         trackRepository,
         playlistRepository,
-        mockk<LibraryStateBackup>(relaxed = true) {
-            coEvery { restore(any(), any()) } returns LibraryStateRestoreCounts()
-        },
+        libraryStateBackup,
         ImmediateTransactions,
         mockk(relaxed = true),
         playlistCovers,
+        userLyrics,
     )
 
     @Test
@@ -231,6 +234,7 @@ class SettingsBackupRestoreTest {
             ImmediateTransactions,
             mockk(relaxed = true),
             playlistCovers,
+            userLyrics,
         )
         val json = """
             {"version":3,"appId":"dev.loklifay.kitsu","playlists":[],"exportTimestamp":0,
@@ -239,6 +243,19 @@ class SettingsBackupRestoreTest {
 
         assertInstanceOf(ImportResult.Error::class.java, failing.importFromStream(json.byteInputStream()))
         coVerify(exactly = 0) { dataStore.updateData(any()) }
+        coVerify(exactly = 0) { userLyrics.announce(any()) }
+    }
+
+    /** The import writes the lyrics tables directly, so a panel showing one of those tracks learns of it here. */
+    @Test
+    fun `own lyrics a backup brought in are announced once the import is in`() = runTest {
+        coEvery { libraryStateBackup.restore(any(), any()) } returns
+            LibraryStateRestoreCounts(lyricsTrackIds = setOf(1L))
+        val json = """{"version":3,"appId":"dev.loklifay.kitsu","playlists":[],"exportTimestamp":0,"preferences":{}}"""
+
+        service.importFromStream(json.byteInputStream())
+
+        coVerify { userLyrics.announce(setOf(1L)) }
     }
 
     /** The smart playlists' rows are derived: the next scan fills them, and the import itself went through. */

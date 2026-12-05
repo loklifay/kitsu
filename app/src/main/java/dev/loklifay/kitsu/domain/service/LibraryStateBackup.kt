@@ -215,18 +215,7 @@ class LibraryStateBackup @Inject constructor(
             }
             favouriteIds.forEach { trackDao.setFavorite(it, true) }
             trackStatsDao.upsertAll(mergedStats.values.toList())
-            lyricsOffsetDao.insertMissing(
-                state.tracks.mapIndexedNotNull { index, exported ->
-                    val trackId = localIds[index] ?: return@mapIndexedNotNull null
-                    LyricsOffsetEntity(trackId, exported.lyricsOffsetMs).takeIf { exported.lyricsOffsetMs != 0L }
-                },
-            )
-            userLyricsDao.insertMissing(
-                state.tracks.mapIndexedNotNull { index, exported ->
-                    val trackId = localIds[index] ?: return@mapIndexedNotNull null
-                    exported.lyrics?.let { UserLyricsEntity(trackId, it, exported.lyricsTimed, exported.lyricsSavedAt) }
-                },
-            )
+            val lyricsTrackIds = restoreLyrics(state.tracks, localIds)
             graphWriter.setHidden(hiddenIds, hidden = true)
             outOfLibraryIds.chunked(SQL_BIND_CHUNK).forEach { trackDao.setHiddenFromLibrary(it, true) }
             val queueIds = restoreQueues(state.queues, localIds)
@@ -242,8 +231,29 @@ class LibraryStateBackup @Inject constructor(
                 queues = queueIds.count { it.created },
                 activeQueueId = state.activeQueue?.let(queueIds::getOrNull)?.id,
                 trackParameters = carriedTrackParameters(state.tracks, localIds),
+                lyricsTrackIds = lyricsTrackIds,
             )
         }
+
+    /** Own lyrics and offsets for tracks that have none here; the tracks that got either. */
+    private suspend fun restoreLyrics(tracks: List<TrackStateExport>, localIds: List<Long?>): Set<Long> {
+        val offsets = tracks.mapIndexedNotNull { index, exported ->
+            val trackId = localIds[index] ?: return@mapIndexedNotNull null
+            LyricsOffsetEntity(trackId, exported.lyricsOffsetMs).takeIf { exported.lyricsOffsetMs != 0L }
+        }
+        val ownLyrics = tracks.mapIndexedNotNull { index, exported ->
+            val trackId = localIds[index] ?: return@mapIndexedNotNull null
+            exported.lyrics?.let { UserLyricsEntity(trackId, it, exported.lyricsTimed, exported.lyricsSavedAt) }
+        }
+        val inserted = LinkedHashSet<Long>()
+        lyricsOffsetDao.insertMissing(offsets).forEachIndexed { index, rowId ->
+            if (rowId != IGNORED_ROW) inserted += offsets[index].trackId
+        }
+        userLyricsDao.insertMissing(ownLyrics).forEachIndexed { index, rowId ->
+            if (rowId != IGNORED_ROW) inserted += ownLyrics[index].trackId
+        }
+        return inserted
+    }
 
     /**
      * Per-track speed and pitch, only gathered here: they live in DataStore, which a rolled-back transaction
@@ -406,6 +416,9 @@ class LibraryStateBackup @Inject constructor(
     private companion object {
         /** SQLite takes a bounded number of bound variables per statement. */
         const val WRITE_CHUNK = 200
+
+        /** The row id Room returns for a row `OnConflictStrategy.IGNORE` kept out. */
+        const val IGNORED_ROW = -1L
     }
 }
 
@@ -443,6 +456,8 @@ data class LibraryStateRestoreCounts(
     val activeQueueId: Long? = null,
     /** Speed and pitch carried for tracks found here, still to be stored with the settings. */
     val trackParameters: Map<Long, PlaybackParameters> = emptyMap(),
+    /** Tracks that got their own lyrics or a lyrics offset here, to announce once the transaction commits. */
+    val lyricsTrackIds: Set<Long> = emptySet(),
 )
 
 /** Adds the [carried] track parameters; one already set on this device wins. */

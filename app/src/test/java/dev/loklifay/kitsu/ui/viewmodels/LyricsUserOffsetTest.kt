@@ -315,6 +315,32 @@ class LyricsUserOffsetTest {
     }
 
     @Test
+    fun `own lyrics and an offset a backup brought in reach the loaded panel`() = runTest(dispatcher) {
+        val viewModel = loaded(storedOffsetMs = null)
+        stored[TRACK.id] = UserLyricsEntity(TRACK.id, "[00:11.00] Из копии", timed = true, savedAt = 0L)
+        coEvery { offsets.offsetOf(TRACK.id) } returns 900L
+
+        userLyrics.announce(listOf(TRACK.id))
+        testScheduler.advanceUntilIdle()
+
+        assertEquals("Из копии", viewModel.lyricsLines.value.single().text)
+        assertEquals(LyricsSource.USER, viewModel.lyricsSource.value)
+        assertEquals(900L, viewModel.timing.offsetMs.value)
+    }
+
+    @Test
+    fun `an offset alone a backup brought in moves the loaded panel's clock`() = runTest(dispatcher) {
+        val viewModel = loaded(storedOffsetMs = null)
+        coEvery { offsets.offsetOf(TRACK.id) } returns 900L
+
+        userLyrics.announce(listOf(TRACK.id))
+        testScheduler.advanceUntilIdle()
+
+        assertEquals(LyricsSource.ONLINE, viewModel.lyricsSource.value)
+        assertEquals(900L, viewModel.timing.offsetMs.value)
+    }
+
+    @Test
     fun `an empty own version shows as the user's, with no lines`() = runTest(dispatcher) {
         stored[TRACK.id] = UserLyricsEntity(TRACK.id, "", timed = true, savedAt = 0L)
 

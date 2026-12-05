@@ -21,8 +21,8 @@ class UserLyrics @Inject constructor(
     @param:IoDispatcher private val ioDispatcher: CoroutineDispatcher,
 ) {
 
-    private val _changes = MutableSharedFlow<Long>(extraBufferCapacity = CHANGE_BUFFER)
-    val changes: SharedFlow<Long> = _changes.asSharedFlow()
+    private val _changes = MutableSharedFlow<UserLyricsChange>(extraBufferCapacity = CHANGE_BUFFER)
+    val changes: SharedFlow<UserLyricsChange> = _changes.asSharedFlow()
 
     /** Null when the track has no version of its own; an empty version hides every other source. */
     suspend fun lines(trackId: Long): List<LyricsLine>? =
@@ -37,7 +37,7 @@ class UserLyrics @Inject constructor(
             val text = if (timed) parser.generateLrc(lines) else parser.editableText(lines)
             dao.save(trackId, text, timed, clock.nowMs())
         }
-        _changes.emit(trackId)
+        _changes.emit(UserLyricsChange(trackId))
     }
 
     /** The user chose their version over what came after it: it counts as saved now. */
@@ -54,12 +54,17 @@ class UserLyrics @Inject constructor(
                 dao.save(trackId, previous.lyrics, previous.timed, previous.savedAt)
             }
         }
-        _changes.emit(trackId)
+        _changes.emit(UserLyricsChange(trackId))
     }
 
     suspend fun clear(trackId: Long) {
         withContext(ioDispatcher) { dao.clear(trackId) }
-        _changes.emit(trackId)
+        _changes.emit(UserLyricsChange(trackId))
+    }
+
+    /** For rows a backup import wrote straight to the tables, once its transaction has committed. */
+    suspend fun announce(restoredTrackIds: Collection<Long>) {
+        restoredTrackIds.forEach { _changes.emit(UserLyricsChange(it, restored = true)) }
     }
 
     private fun linesOf(stored: UserLyricsEntity): List<LyricsLine> =
@@ -69,3 +74,6 @@ class UserLyrics @Inject constructor(
         const val CHANGE_BUFFER = 8
     }
 }
+
+/** [restored]: a backup import wrote the track's own lyrics or its lyrics offset. */
+data class UserLyricsChange(val trackId: Long, val restored: Boolean = false)

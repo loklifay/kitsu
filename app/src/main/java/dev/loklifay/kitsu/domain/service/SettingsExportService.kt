@@ -46,6 +46,7 @@ class SettingsExportService @Inject constructor(
     private val transactions: TransactionRunner,
     private val playbackManager: PlaybackManager,
     private val playlistCovers: PlaylistCoverService,
+    private val userLyrics: UserLyrics,
 ) {
     // Not pretty-printed: the listening history runs to tens of thousands of entries.
     private val json = Json { ignoreUnknownKeys = true }
@@ -138,6 +139,7 @@ class SettingsExportService @Inject constructor(
             }
             // Cover files are written after the transaction, not inside it.
             restored.covers.forEach { (playlistId, cover) -> restoreCover(playlistId, cover) }
+            userLyrics.announce(state.lyricsTrackIds)
             val settingsStored = try {
                 dataStore.updateData { prefs ->
                     prefs.toMutablePreferences().apply {

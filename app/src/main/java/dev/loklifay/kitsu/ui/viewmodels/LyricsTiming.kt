@@ -61,8 +61,10 @@ class LyricsTiming(
         _held.value = null
     }
 
+    /** Applied only while [trackId] is still the loaded track. */
     suspend fun load(trackId: Long) {
-        _offsetMs.value = offsets.offsetOf(trackId) ?: 0L
+        val stored = offsets.offsetOf(trackId) ?: 0L
+        if (trackId() == trackId) _offsetMs.value = stored
     }
 
     /** Stored for the track and applied the next time it plays. */
