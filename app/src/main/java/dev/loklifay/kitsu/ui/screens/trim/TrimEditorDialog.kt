@@ -346,7 +346,7 @@ private fun SaveBar(state: TrimEditorState, onSave: () -> Unit, onShare: () -> U
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        val enabled = !state.busy && state.keptMs > 0
+        val enabled = !state.busy && state.ready && state.keptMs > 0
         Button(onClick = onSave, enabled = enabled, modifier = Modifier.weight(1f).height(BUTTON_HEIGHT)) {
             when {
                 state.saving -> {

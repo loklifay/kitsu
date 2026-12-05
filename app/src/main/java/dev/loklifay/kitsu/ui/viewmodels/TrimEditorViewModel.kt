@@ -57,6 +57,9 @@ data class TrimEditorState(
 ) {
     val busy: Boolean get() = saving || sharing
 
+    /** The opened file's version and engine are known; until then [lossless] and [mode] are only defaults. */
+    val ready: Boolean get() = sourceVersion != null
+
     /** Anything moved away from the whole file: what leaving without saving would lose. */
     val edited: Boolean get() = startMs > 0 || endMs < durationMs || cuts.isNotEmpty()
 
@@ -112,6 +115,7 @@ class TrimEditorViewModel @Inject constructor(
     val preview = TrimPreview(context, viewModelScope, playbackManager::pause) { _state.value }
 
     private var detailJob: Job? = null
+    private var supportJob: Job? = null
 
     private val history = TrimHistory()
 
@@ -122,14 +126,15 @@ class TrimEditorViewModel @Inject constructor(
         preview.stop()
         history.clear()
         _state.value = TrimEditorState(track = track, durationMs = track.duration, endMs = track.duration)
-        viewModelScope.launch {
+        supportJob?.cancel()
+        supportJob = viewModelScope.launch {
             val support = audioTrimmer.supportFor(track.filePath)
             val lossless = support.lossless
             _state.update {
                 it.copy(
                     lossless = lossless,
                     mode = if (lossless) it.mode else TrimMode.COPY,
-                    sourceVersion = support.version.takeIf { _ -> it.track?.id == track.id },
+                    sourceVersion = support.version,
                 )
             }
         }
@@ -267,7 +272,7 @@ class TrimEditorViewModel @Inject constructor(
     fun save() {
         val state = _state.value
         val track = state.track ?: return
-        if (state.busy) return
+        if (state.busy || !state.ready) return
         preview.stop()
         _state.update { it.copy(saving = true) }
         viewModelScope.launch {
@@ -295,7 +300,7 @@ class TrimEditorViewModel @Inject constructor(
     fun share() {
         val state = _state.value
         val track = state.track ?: return
-        if (state.busy) return
+        if (state.busy || !state.ready) return
         preview.stop()
         _state.update { it.copy(sharing = true) }
         viewModelScope.launch {
@@ -320,6 +325,7 @@ class TrimEditorViewModel @Inject constructor(
     fun close() {
         preview.release()
         detailJob?.cancel()
+        supportJob?.cancel()
         _detailedPeaks.value = null
     }
 
