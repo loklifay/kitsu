@@ -12,8 +12,12 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.ResponseBody.Companion.toResponseBody
@@ -88,6 +92,50 @@ class ScrobbleQueueFlushTest {
         coVerify(exactly = 1) { queue.delete(1) }
     }
 
+    @Test
+    fun `turning ListenBrainz off stops a pass after the request in flight and keeps the rest`() = runBlocking {
+        val (reached, release) = holdFirstListen()
+        scrobbler()
+        withTimeout(TIMEOUT_MS) { reached.await() }
+
+        integration.value = integration.value.copy(listenbrainzEnabled = false)
+        delay(SETTLE_MS)
+        release.complete(Unit)
+        delay(SETTLE_MS)
+
+        coVerify(exactly = 1) { api.submitListen(any(), any()) }
+        assertEquals(QUEUED.toInt() - 1, pending.size)
+    }
+
+    @Test
+    fun `a new token takes over a pass after the request in flight`() = runBlocking {
+        val (reached, release) = holdFirstListen()
+        scrobbler()
+        withTimeout(TIMEOUT_MS) { reached.await() }
+
+        integration.value = integration.value.copy(listenbrainzToken = "b")
+        delay(SETTLE_MS)
+        release.complete(Unit)
+
+        coVerify(timeout = TIMEOUT_MS, exactly = QUEUED.toInt() - 1) { api.submitListen("Token b", any()) }
+        coVerify(exactly = 1) { api.submitListen("Token a", any()) }
+    }
+
+    /** Holds the first listen sent with token "a" until the second deferred completes. */
+    private fun holdFirstListen(): Pair<CompletableDeferred<Unit>, CompletableDeferred<Unit>> {
+        val reached = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val calls = AtomicInteger()
+        coEvery { api.submitListen("Token a", any()) } coAnswers {
+            if (calls.getAndIncrement() == 0) {
+                reached.complete(Unit)
+                release.await()
+            }
+            mockk(relaxed = true)
+        }
+        return reached to release
+    }
+
     /** A 429 asking to come back at once keeps the test off the backoff's minutes. */
     private fun busy() = HttpException(
         Response.error<Unit>(
@@ -105,6 +153,7 @@ class ScrobbleQueueFlushTest {
     private companion object {
         const val QUEUED = 120L
         const val TIMEOUT_MS = 5_000L
+        const val SETTLE_MS = 300L
         const val UNAUTHORIZED = 401
         const val TOO_MANY_REQUESTS = 429
         const val TRANSIENT_FAILURES = 10

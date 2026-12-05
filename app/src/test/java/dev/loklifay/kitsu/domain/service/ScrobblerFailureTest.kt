@@ -119,8 +119,40 @@ class ScrobblerFailureTest {
     }
 
     @Test
-    fun `a listen heard after a reset is still submitted`() = runBlocking {
+    fun `a reset stops a pass the network started and sends nothing more with the old token`() = runBlocking {
+        connection.value = NetworkState(isConnected = false)
+        delay(SETTLE_MS)
+        repeat(QUEUED) { index ->
+            pending += ScrobbleQueueEntity(
+                id = ids.incrementAndGet(),
+                title = "Track $index",
+                artist = "Kavinsky",
+                timestamp = index.toLong(),
+            )
+        }
+        val sending = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        coEvery { api.submitListen(any(), match { it.isListen() }) } coAnswers {
+            sending.complete(Unit)
+            release.await()
+            mockk(relaxed = true)
+        }
+        connection.value = NetworkState(isConnected = true)
+        withTimeout(TIMEOUT_MS) { sending.await() }
+
         scrobbler.forgetPending()
+        release.complete(Unit)
+        delay(SETTLE_MS * 2)
+
+        coVerify(exactly = 1) { api.submitListen(any(), match { it.isListen() }) }
+    }
+
+    @Test
+    fun `a listen heard once ListenBrainz is set up again after a reset is submitted`() = runBlocking {
+        scrobbler.forgetPending()
+        integration.value = IntegrationPreferences()
+        delay(SETTLE_MS)
+        integration.value = IntegrationPreferences(listenbrainzEnabled = true, listenbrainzToken = "token")
 
         scrobbler.onTrackStarted(track)
         scrobbler.onTrackHeard()
@@ -135,6 +167,7 @@ class ScrobblerFailureTest {
     private companion object {
         const val TIMEOUT_MS = 5_000L
         const val SETTLE_MS = 300L
+        const val QUEUED = 3
         const val HTTP_UNAUTHORIZED = 401
     }
 }

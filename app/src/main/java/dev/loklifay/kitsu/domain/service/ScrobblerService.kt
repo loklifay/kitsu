@@ -18,31 +18,32 @@ import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.SendChannel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.dropWhile
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import retrofit2.HttpException
 
 /**
  * ListenBrainz submissions. [onTrackHeard] comes from `ListeningTimer` (a wall clock would count
- * pauses); a submission that could not reach the server waits in a queue until the network returns.
+ * pauses); every listen is queued first and sent from the queue by one sender per enabled token.
  */
-@OptIn(ExperimentalCoroutinesApi::class)
 @Singleton
 class ScrobblerService @Inject constructor(
     private val listenBrainzApi: ListenBrainzApi,
@@ -53,33 +54,64 @@ class ScrobblerService @Inject constructor(
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    /**
-     * Every request in flight and the pending retry. A full reset cancels them so a late answer cannot
-     * write its listen into the fresh queue.
-     */
-    private var submissions = submissionScope()
+    /** The token the sender last saw, null while ListenBrainz is off. */
+    @Volatile
+    private var lastToken: String? = null
+
+    /** Wakes the current token's sender; a sender that is gone or waiting on a refused token ignores it. */
+    @Volatile
+    private var wakeSender: SendChannel<Unit>? = null
+
+    /** The sender, every request and every queue write; a full reset cancels it and starts another. */
+    @Volatile
+    private var owner = ownerScope(resumeAfter = null)
 
     private var currentTrack: Track? = null
     private var trackStartTime: Long = 0L
 
-    /** One pass over the queue at a time, whoever asks: the network, a new token, a scheduled retry. */
-    private val flushing = Mutex()
+    /**
+     * Starts the sender. Each change of the token or the switch ends the previous token's sender after the
+     * request it has in flight, so no listen goes out twice; [resumeAfter] is not served until it changes.
+     */
+    private fun ownerScope(resumeAfter: String?): CoroutineScope {
+        val owner = CoroutineScope(scope.coroutineContext + SupervisorJob(scope.coroutineContext.job))
+        val ownerJob = owner.coroutineContext.job
+        owner.launch {
+            prefsRepo.integrationPreferences
+                .map { prefs -> prefs.listenbrainzToken.takeIf { prefs.listenbrainzEnabled && it.isNotEmpty() } }
+                .distinctUntilChanged()
+                .dropWhile { it == resumeAfter }
+                .collectLatest { token ->
+                    lastToken = token
+                    if (token != null) sendWhileCurrent(token, ownerJob)
+                }
+        }
+        return owner
+    }
 
-    /** The retry a failed pass asked for; a later pass replaces it. */
-    private var retry: Job? = null
+    /** Sends the queue at the start, after each new listen and whenever the network returns. */
+    private suspend fun sendWhileCurrent(token: String, ownerJob: Job) = coroutineScope {
+        val wakeUps = Channel<Unit>(Channel.CONFLATED)
+        wakeUps.trySend(Unit)
+        wakeSender = wakeUps
+        launch { connectivity().filter { it }.collect { wakeUps.trySend(Unit) } }
 
-    /** Doubles with each consecutive failure up to [MAX_RETRY_DELAY_MS]. */
-    private var retryDelayMs = FIRST_RETRY_DELAY_MS
-
-    init {
-        // Flushes when connectivity returns or the token changes; nothing is watched while ListenBrainz is off.
-        prefsRepo.integrationPreferences
-            .map { prefs -> prefs.listenbrainzToken.takeIf { prefs.listenbrainzEnabled && it.isNotEmpty() } }
-            .distinctUntilChanged()
-            .flatMapLatest { token -> if (token != null) connectivity() else emptyFlow() }
-            .filter { it }
-            .onEach { flushQueue() }
-            .launchIn(scope)
+        var retryDelayMs = FIRST_RETRY_DELAY_MS
+        var wait: Long? = null
+        while (true) {
+            if (wait == null) wakeUps.receive() else withTimeoutOrNull(wait) { wakeUps.receive() }
+            wait = when (val outcome = sendQueue(token, ownerJob)) {
+                Outcome.Sent, Outcome.ListenRejected -> {
+                    retryDelayMs = FIRST_RETRY_DELAY_MS
+                    null
+                }
+                // A refused token is not tried again; a new token or the switch starts the next sender.
+                Outcome.TokenRejected -> awaitCancellation()
+                is Outcome.RetryLater -> (outcome.afterMs ?: retryDelayMs).also {
+                    retryDelayMs = (retryDelayMs * 2).coerceAtMost(MAX_RETRY_DELAY_MS)
+                }
+            }
+        }
     }
 
     /** Connectivity only; metering is irrelevant here. */
@@ -95,7 +127,7 @@ class ScrobblerService @Inject constructor(
         currentTrack = track
         trackStartTime = System.currentTimeMillis()
 
-        submissions.launch { sendNowPlaying(track) }
+        owner.launch { sendNowPlaying(track) }
     }
 
     /** The track this service is holding was heard long enough to count; submit it once. */
@@ -105,23 +137,22 @@ class ScrobblerService @Inject constructor(
         if (startedAt == 0L) return
         currentTrack = null
         trackStartTime = 0L
-        submissions.launch {
-            if (enqueue(track, startedAt / MILLIS_PER_SECOND)) flushQueue()
+        owner.launch {
+            if (enqueue(track, startedAt / MILLIS_PER_SECOND)) wakeSender?.trySend(Unit)
         }
     }
 
-    /** Cancels and waits out what is in flight, and forgets the track being heard; for a full reset. */
+    /**
+     * Cancels and waits out every request and queue write, and forgets the track being heard; for a full
+     * reset. The token in use is not served again until the settings change it.
+     */
     suspend fun forgetPending() {
         currentTrack = null
         trackStartTime = 0L
-        val running = submissions
-        submissions = submissionScope()
-        retry = null
-        retryDelayMs = FIRST_RETRY_DELAY_MS
+        val running = owner
+        owner = ownerScope(resumeAfter = lastToken)
         running.coroutineContext.job.cancelAndJoin()
     }
-
-    private fun submissionScope() = CoroutineScope(scope.coroutineContext + SupervisorJob(scope.coroutineContext.job))
 
     fun onPlaybackStopped() {
         currentTrack = null
@@ -146,55 +177,37 @@ class ScrobblerService @Inject constructor(
     }
 
     /**
-     * Sends the whole queue, a page at a time. A rejected token keeps it for when the token is fixed; an
-     * unreachable or busy server stops the pass and schedules another, later each time it fails again.
+     * Sends the whole queue, a page at a time; [Outcome.Sent] once it is empty. A rejected token keeps it for
+     * when the token is fixed; an unreachable or busy server stops the pass until the next one.
      */
-    private suspend fun flushQueue() = flushing.withLock {
-        val prefs = prefsRepo.integrationPreferences.first()
-        if (!prefs.listenbrainzEnabled || prefs.listenbrainzToken.isEmpty()) return@withLock
-
+    private suspend fun sendQueue(token: String, ownerJob: Job): Outcome {
         while (true) {
             val page = scrobbleQueueDao.getPending()
-            if (page.isEmpty()) break
-            if (!sendPage(page, prefs.listenbrainzToken)) return@withLock
-        }
-        retryDelayMs = FIRST_RETRY_DELAY_MS
-    }
-
-    /** False when the pass has to stop: the token is refused, or the server is to be asked again later. */
-    private suspend fun sendPage(page: List<ScrobbleQueueEntity>, token: String): Boolean {
-        for (entry in page) {
-            val outcome = attempt {
-                submitListen(
-                    token = token,
-                    artist = entry.artist,
-                    track = entry.title,
-                    album = entry.album,
-                    info = entry.additionalInfo(),
-                    timestamp = entry.timestamp,
-                )
-            }
-            when (outcome) {
-                Outcome.Sent, Outcome.ListenRejected -> scrobbleQueueDao.delete(entry.id)
-                is Outcome.RetryLater -> {
-                    scheduleRetry(outcome.afterMs)
-                    return false
+            if (page.isEmpty()) return Outcome.Sent
+            for (entry in page) {
+                currentCoroutineContext().ensureActive()
+                // Under the owner: a token change waits for this answer, only a reset cuts it short.
+                when (val outcome = withContext(ownerJob) { send(entry, token) }) {
+                    Outcome.Sent, Outcome.ListenRejected -> Unit
+                    is Outcome.RetryLater, Outcome.TokenRejected -> return outcome
                 }
-                Outcome.TokenRejected -> return false
             }
         }
-        return true
     }
 
-    /** [afterMs] is what the server asked for (`Retry-After`), when it said. */
-    private fun scheduleRetry(afterMs: Long?) {
-        val wait = afterMs ?: retryDelayMs
-        retryDelayMs = (retryDelayMs * 2).coerceAtMost(MAX_RETRY_DELAY_MS)
-        retry?.cancel()
-        retry = submissions.launch {
-            delay(wait)
-            flushQueue()
+    private suspend fun send(entry: ScrobbleQueueEntity, token: String): Outcome {
+        val outcome = attempt {
+            submitListen(
+                token = token,
+                artist = entry.artist,
+                track = entry.title,
+                album = entry.album,
+                info = entry.additionalInfo(),
+                timestamp = entry.timestamp,
+            )
         }
+        if (outcome == Outcome.Sent || outcome == Outcome.ListenRejected) scrobbleQueueDao.delete(entry.id)
+        return outcome
     }
 
     /** Not queued: a stale listen is no longer "now playing". */
