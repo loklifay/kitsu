@@ -5,7 +5,7 @@ import androidx.room.Entity
 import androidx.room.PrimaryKey
 
 /**
- * Offline ListenBrainz listens, kept until connectivity returns.
+ * ListenBrainz listens the server has not accepted yet.
  */
 @Entity(tableName = "scrobble_queue")
 data class ScrobbleQueueEntity(

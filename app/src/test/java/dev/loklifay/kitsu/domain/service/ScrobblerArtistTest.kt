@@ -29,10 +29,11 @@ class ScrobblerArtistTest {
             flowOf(IntegrationPreferences(listenbrainzEnabled = true, listenbrainzToken = "token"))
     }
     private val network = mockk<NetworkService> { every { observeNetworkState() } returns emptyFlow() }
+    private val queue = mockk<ScrobbleQueueDao>(relaxed = true)
 
     private val scrobbler = ScrobblerService(
         listenBrainzApi = api,
-        scrobbleQueueDao = mockk<ScrobbleQueueDao>(relaxed = true),
+        scrobbleQueueDao = queue,
         musicBrainzDao = mockk<TrackMusicBrainzDao>().also { coEvery { it.get(any()) } returns null },
         prefsRepo = prefs,
         networkService = network,
@@ -61,6 +62,7 @@ class ScrobblerArtistTest {
         // the verification already sees the call.
         coVerify(timeout = TIMEOUT_MS, exactly = 1) { api.submitListen(any(), capture(submitted)) }
         assertEquals("Kavinsky", submitted.captured.payload.first().trackMetadata.artistName)
+        coVerify(exactly = 0) { queue.insert(any()) }
     }
 }
 

@@ -15,6 +15,8 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
 import java.io.IOException
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flowOf
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -27,7 +29,15 @@ import org.junit.jupiter.api.Test
 class ScrobblerMusicBrainzTest {
 
     private val api = mockk<ListenBrainzApi>(relaxed = true)
-    private val queue = mockk<ScrobbleQueueDao>(relaxed = true)
+    private val pending = CopyOnWriteArrayList<ScrobbleQueueEntity>()
+    private val queueIds = AtomicLong()
+    private val queue = mockk<ScrobbleQueueDao> {
+        coEvery { insert(any()) } answers {
+            pending += firstArg<ScrobbleQueueEntity>().copy(id = queueIds.incrementAndGet())
+        }
+        coEvery { getPending(any()) } answers { pending.take(firstArg()) }
+        coEvery { delete(any()) } answers { pending.removeAll { it.id == firstArg<Long>() } }
+    }
     private val prefs = mockk<UserPreferencesRepository> {
         every { integrationPreferences } returns
             flowOf(IntegrationPreferences(listenbrainzEnabled = true, listenbrainzToken = "token"))

@@ -4,6 +4,7 @@ import dev.loklifay.kitsu.data.datastore.IntegrationPreferences
 import dev.loklifay.kitsu.data.datastore.UserPreferencesRepository
 import dev.loklifay.kitsu.data.local.dao.ScrobbleQueueDao
 import dev.loklifay.kitsu.data.local.dao.TrackMusicBrainzDao
+import dev.loklifay.kitsu.data.local.entity.ScrobbleQueueEntity
 import dev.loklifay.kitsu.data.remote.api.ListenBrainzApi
 import dev.loklifay.kitsu.data.remote.api.ListenBrainzSubmission
 import dev.loklifay.kitsu.domain.model.Track
@@ -12,30 +13,41 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import java.io.IOException
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.emptyFlow
-import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import okhttp3.ResponseBody.Companion.toResponseBody
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 import retrofit2.HttpException
 import retrofit2.Response
 
 /**
- * Only a listen that could not reach the server waits in the queue. One the server refused (a
- * revoked token above all) would fail the same way on every retry until the queue dropped it.
+ * Every listen is queued before it is sent and leaves the queue only once the server has answered for
+ * it: an unreachable server and a refused token both keep it for later.
  */
 class ScrobblerFailureTest {
 
     private val api = mockk<ListenBrainzApi>(relaxed = true)
-    private val queue = mockk<ScrobbleQueueDao>(relaxed = true)
-    private val prefs = mockk<UserPreferencesRepository> {
-        every { integrationPreferences } returns
-            flowOf(IntegrationPreferences(listenbrainzEnabled = true, listenbrainzToken = "token"))
+    private val pending = CopyOnWriteArrayList<ScrobbleQueueEntity>()
+    private val ids = AtomicLong()
+    private val queue = mockk<ScrobbleQueueDao> {
+        coEvery { insert(any()) } answers {
+            pending += firstArg<ScrobbleQueueEntity>().copy(id = ids.incrementAndGet())
+        }
+        coEvery { getPending(any()) } answers { pending.take(firstArg()) }
+        coEvery { delete(any()) } answers { pending.removeAll { it.id == firstArg<Long>() } }
     }
-    private val network = mockk<NetworkService> { every { observeNetworkState() } returns emptyFlow() }
+    private val integration = MutableStateFlow(
+        IntegrationPreferences(listenbrainzEnabled = true, listenbrainzToken = "token"),
+    )
+    private val prefs = mockk<UserPreferencesRepository> { every { integrationPreferences } returns integration }
+    private val connection = MutableStateFlow(NetworkState(isConnected = true))
+    private val network = mockk<NetworkService> { every { observeNetworkState() } returns connection }
 
     private val scrobbler = ScrobblerService(
         listenBrainzApi = api,
@@ -56,31 +68,38 @@ class ScrobblerFailureTest {
     )
 
     @Test
-    fun `a listen that could not reach the server is queued`() {
+    fun `a listen that could not reach the server stays queued`() {
         coEvery { api.submitListen(any(), match { it.isListen() }) } throws IOException("offline")
 
         scrobbler.onTrackStarted(track)
         scrobbler.onTrackHeard()
 
-        coVerify(timeout = TIMEOUT_MS, exactly = 1) { queue.insert(any()) }
+        coVerify(timeout = TIMEOUT_MS, exactly = 1) { api.submitListen(any(), match { it.isListen() }) }
+        Thread.sleep(SETTLE_MS)
+        assertEquals(listOf("Nightcall"), pending.map { it.title })
     }
 
     @Test
-    fun `a listen refused for its token is not queued`() {
-        coEvery { api.submitListen(any(), match { it.isListen() }) } throws unauthorized()
+    fun `a listen refused for its token waits for the next token`() {
+        coEvery { api.submitListen("Token token", match { it.isListen() }) } throws unauthorized()
 
         scrobbler.onTrackStarted(track)
         scrobbler.onTrackHeard()
-
-        coVerify(timeout = TIMEOUT_MS, exactly = 2) { api.submitListen(any(), any()) }
-        // A queued listen would be inserted right after the refused call returns.
+        coVerify(timeout = TIMEOUT_MS, exactly = 1) { api.submitListen("Token token", match { it.isListen() }) }
         Thread.sleep(SETTLE_MS)
-        coVerify(exactly = 0) { queue.insert(any()) }
+        assertEquals(1, pending.size)
+
+        integration.value = integration.value.copy(listenbrainzToken = "fresh")
+
+        coVerify(timeout = TIMEOUT_MS, exactly = 1) { api.submitListen("Token fresh", match { it.isListen() }) }
+        Thread.sleep(SETTLE_MS)
+        assertEquals(emptyList<ScrobbleQueueEntity>(), pending)
+        coVerify(exactly = 1) { api.submitListen("Token token", match { it.isListen() }) }
     }
 
     /** A full reset empties the database; a request still in flight must not write its listen back after it. */
     @Test
-    fun `a listen still in flight at a reset is not queued once it fails`() = runBlocking {
+    fun `a listen still in flight at a reset is not written back once it fails`() = runBlocking {
         val sending = CompletableDeferred<Unit>()
         coEvery { api.submitListen(any(), match { it.isListen() }) } coAnswers {
             sending.complete(Unit)
@@ -92,9 +111,11 @@ class ScrobblerFailureTest {
         withTimeout(TIMEOUT_MS) { sending.await() }
 
         scrobbler.forgetPending()
+        pending.clear()
         delay(SETTLE_MS * 2)
 
-        coVerify(exactly = 0) { queue.insert(any()) }
+        assertEquals(emptyList<ScrobbleQueueEntity>(), pending)
+        coVerify(exactly = 1) { queue.insert(any()) }
     }
 
     @Test

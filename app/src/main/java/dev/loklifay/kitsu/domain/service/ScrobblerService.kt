@@ -105,7 +105,9 @@ class ScrobblerService @Inject constructor(
         if (startedAt == 0L) return
         currentTrack = null
         trackStartTime = 0L
-        submissions.launch { scrobbleTrack(track, startedAt / MILLIS_PER_SECOND) }
+        submissions.launch {
+            if (enqueue(track, startedAt / MILLIS_PER_SECOND)) flushQueue()
+        }
     }
 
     /** Cancels and waits out what is in flight, and forgets the track being heard; for a full reset. */
@@ -221,39 +223,28 @@ class ScrobblerService @Inject constructor(
         }
     }
 
-    private suspend fun scrobbleTrack(track: Track, timestamp: Long) {
+    /** Written before any attempt to send it, so no failure loses the listen; false while ListenBrainz is off. */
+    private suspend fun enqueue(track: Track, timestamp: Long): Boolean {
         val prefs = prefsRepo.integrationPreferences.first()
-        if (!prefs.listenbrainzEnabled || prefs.listenbrainzToken.isEmpty()) return
+        if (!prefs.listenbrainzEnabled || prefs.listenbrainzToken.isEmpty()) return false
 
         val info = additionalInfoOf(track)
-        val outcome = attempt {
-            submitListen(
-                token = prefs.listenbrainzToken,
+        scrobbleQueueDao.insert(
+            ScrobbleQueueEntity(
+                title = track.title,
                 artist = track.artist,
-                track = track.title,
                 album = track.album,
-                info = info,
+                durationSeconds = (track.duration / MILLIS_PER_SECOND).toInt(),
                 timestamp = timestamp,
-            )
-        }
-        if (outcome is Outcome.RetryLater) {
-            scrobbleQueueDao.insert(
-                ScrobbleQueueEntity(
-                    title = track.title,
-                    artist = track.artist,
-                    album = track.album,
-                    durationSeconds = (track.duration / MILLIS_PER_SECOND).toInt(),
-                    timestamp = timestamp,
-                    recordingMbid = info.recordingMbid,
-                    releaseMbid = info.releaseMbid,
-                    releaseGroupMbid = info.releaseGroupMbid,
-                    trackMbid = info.trackMbid,
-                    artistMbids = info.artistMbids?.joinToString(MBID_SEPARATOR),
-                    workMbids = info.workMbids?.joinToString(MBID_SEPARATOR),
-                ),
-            )
-            if (retry?.isActive != true) scheduleRetry(outcome.afterMs)
-        }
+                recordingMbid = info.recordingMbid,
+                releaseMbid = info.releaseMbid,
+                releaseGroupMbid = info.releaseGroupMbid,
+                trackMbid = info.trackMbid,
+                artistMbids = info.artistMbids?.joinToString(MBID_SEPARATOR),
+                workMbids = info.workMbids?.joinToString(MBID_SEPARATOR),
+            ),
+        )
+        return true
     }
 
     /** What the library knows of [track] beyond its names; a stream or an external file has no ids. */
