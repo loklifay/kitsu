@@ -148,8 +148,6 @@ class ScrobblerService @Inject constructor(
      * unreachable or busy server stops the pass and schedules another, later each time it fails again.
      */
     private suspend fun flushQueue() = flushing.withLock {
-        scrobbleQueueDao.deleteFailed()
-
         val prefs = prefsRepo.integrationPreferences.first()
         if (!prefs.listenbrainzEnabled || prefs.listenbrainzToken.isEmpty()) return@withLock
 
@@ -177,7 +175,6 @@ class ScrobblerService @Inject constructor(
             when (outcome) {
                 Outcome.Sent, Outcome.ListenRejected -> scrobbleQueueDao.delete(entry.id)
                 is Outcome.RetryLater -> {
-                    scrobbleQueueDao.incrementRetry(entry.id)
                     scheduleRetry(outcome.afterMs)
                     return false
                 }

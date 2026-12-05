@@ -6,13 +6,18 @@ import dev.loklifay.kitsu.data.local.dao.ScrobbleQueueDao
 import dev.loklifay.kitsu.data.local.dao.TrackMusicBrainzDao
 import dev.loklifay.kitsu.data.local.entity.ScrobbleQueueEntity
 import dev.loklifay.kitsu.data.remote.api.ListenBrainzApi
+import dev.loklifay.kitsu.data.remote.api.ListenBrainzSubmission
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
+import okhttp3.Protocol
+import okhttp3.Request
 import okhttp3.ResponseBody.Companion.toResponseBody
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 import retrofit2.HttpException
 import retrofit2.Response
@@ -66,9 +71,42 @@ class ScrobbleQueueFlushTest {
         coVerify(timeout = TIMEOUT_MS, exactly = QUEUED.toInt()) { api.submitListen("Token b", any()) }
     }
 
+    @Test
+    fun `a listen stays queued through any number of transient failures`() {
+        val attempts = AtomicInteger()
+        val sent = mutableListOf<ListenBrainzSubmission>()
+        coEvery { api.submitListen("Token a", capture(sent)) } answers {
+            if (attempts.incrementAndGet() <= TRANSIENT_FAILURES) throw busy()
+            mockk(relaxed = true)
+        }
+        scrobbler()
+
+        coVerify(timeout = TIMEOUT_MS, exactly = TRANSIENT_FAILURES + QUEUED.toInt()) {
+            api.submitListen("Token a", any())
+        }
+        assertEquals("Track 1", sent[TRANSIENT_FAILURES].payload.single().trackMetadata.trackName)
+        coVerify(exactly = 1) { queue.delete(1) }
+    }
+
+    /** A 429 asking to come back at once keeps the test off the backoff's minutes. */
+    private fun busy() = HttpException(
+        Response.error<Unit>(
+            "".toResponseBody(),
+            okhttp3.Response.Builder()
+                .request(Request.Builder().url("https://api.listenbrainz.org/1/submit-listens").build())
+                .protocol(Protocol.HTTP_1_1)
+                .code(TOO_MANY_REQUESTS)
+                .message("Too Many Requests")
+                .header("Retry-After", "0")
+                .build(),
+        ),
+    )
+
     private companion object {
         const val QUEUED = 120L
         const val TIMEOUT_MS = 5_000L
         const val UNAUTHORIZED = 401
+        const val TOO_MANY_REQUESTS = 429
+        const val TRANSIENT_FAILURES = 10
     }
 }

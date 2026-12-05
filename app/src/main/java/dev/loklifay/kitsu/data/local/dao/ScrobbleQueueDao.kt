@@ -16,10 +16,4 @@ interface ScrobbleQueueDao {
 
     @Query("DELETE FROM scrobble_queue WHERE id = :id")
     suspend fun delete(id: Long)
-
-    @Query("UPDATE scrobble_queue SET retry_count = retry_count + 1 WHERE id = :id")
-    suspend fun incrementRetry(id: Long)
-
-    @Query("DELETE FROM scrobble_queue WHERE retry_count >= :maxRetries")
-    suspend fun deleteFailed(maxRetries: Int = 10)
 }

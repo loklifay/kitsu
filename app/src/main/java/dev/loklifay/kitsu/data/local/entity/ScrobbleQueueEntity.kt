@@ -27,6 +27,7 @@ data class ScrobbleQueueEntity(
     @ColumnInfo(name = "timestamp")
     val timestamp: Long,
 
+    /** Not read: a listen stays queued however many times sending it failed. */
     @ColumnInfo(name = "retry_count")
     val retryCount: Int = 0,
 
