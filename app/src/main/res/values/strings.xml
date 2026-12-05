@@ -1657,6 +1657,7 @@
     <string name="playlist_default_name">Playlist</string>
     <string name="playlist_convert_failed">Could not convert the playlist</string>
     <string name="playlist_export_failed">Could not export the playlist</string>
+    <string name="playlist_export_missing">The playlist no longer exists, nothing was exported</string>
     <string name="unit_kilobytes">KB</string>
     <string name="unit_bytes">B</string>
     <string name="queue_move_up">Move up</string>

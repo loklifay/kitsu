@@ -9,6 +9,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
@@ -52,19 +53,14 @@ fun PlaylistMenuHost(
     var duplicating by remember { mutableStateOf<Playlist?>(null) }
     var converting by remember { mutableStateOf<Playlist?>(null) }
     var exportChoice by remember { mutableStateOf<Playlist?>(null) }
-    var exporting by remember { mutableStateOf<Pair<Playlist, PlaylistFormat>?>(null) }
+    // Saved: the process may die while the system file picker is in front. The launcher names the format.
+    var exportingId by rememberSaveable { mutableStateOf<Long?>(null) }
 
     val exportLaunchers = PlaylistFormat.entries.associateWith { format ->
         rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(format.mimeType)) { uri: Uri? ->
-            val target = exporting
-            exporting = null
-            if (uri == null || target == null) return@rememberLauncherForActivityResult
-            val (playlist, chosen) = target
-            if (playlist.isSmart) {
-                viewModel.withTracks(playlist) { tracks -> viewModel.exportTracks(tracks, uri, chosen) }
-            } else {
-                viewModel.exportPlaylist(playlist.id, uri, chosen)
-            }
+            val playlistId = exportingId
+            exportingId = null
+            if (uri != null && playlistId != null) viewModel.exportById(playlistId, uri, format)
         }
     }
 
@@ -187,7 +183,7 @@ fun PlaylistMenuHost(
     exportChoice?.let { playlist ->
         PlaylistExportFormatSheet(
             onSelect = { format ->
-                exporting = playlist to format
+                exportingId = playlist.id
                 exportLaunchers.getValue(format).launch("${playlist.name}.${format.extension}")
             },
             onDismiss = { exportChoice = null },

@@ -420,15 +420,22 @@ class PlaylistViewModel @Inject constructor(
         }
     }
 
-    fun exportPlaylist(playlistId: Long, uri: Uri, format: PlaylistFormat) =
-        export { exportService.exportPlaylist(playlistId, uri, format) }
-
-    fun exportTracks(tracks: List<Track>, uri: Uri, format: PlaylistFormat) =
-        export { exportService.exportTracks(tracks, uri, format) }
-
-    private fun export(write: suspend () -> Unit) {
+    /** Reads the playlist as it is now: the request may come back after the process was restarted. */
+    fun exportById(playlistId: Long, uri: Uri, format: PlaylistFormat) {
         viewModelScope.launch {
-            val written = userFile("PlaylistViewModel", "Playlist export", write) != null
+            val playlist = playlistRepository.getById(playlistId).first()
+            if (playlist == null) {
+                _events.emit(PlaylistEvent.Error(R.string.playlist_export_missing))
+                return@launch
+            }
+            val smartTracks = if (playlist.isSmart) resolveTracks(playlist) else null
+            val written = userFile("PlaylistViewModel", "Playlist export") {
+                if (smartTracks != null) {
+                    exportService.exportTracks(smartTracks, uri, format)
+                } else {
+                    exportService.exportPlaylist(playlist.id, uri, format)
+                }
+            } != null
             _events.emit(
                 if (written) PlaylistEvent.ExportSuccess else PlaylistEvent.Error(R.string.playlist_export_failed),
             )

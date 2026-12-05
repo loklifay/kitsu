@@ -1695,6 +1695,7 @@
     <string name="playlist_default_name">Плейлист</string>
     <string name="playlist_convert_failed">Не удалось преобразовать плейлист</string>
     <string name="playlist_export_failed">Не удалось экспортировать плейлист</string>
+    <string name="playlist_export_missing">Плейлиста больше нет, экспорт не выполнен</string>
     <string name="unit_kilobytes">КБ</string>
     <string name="unit_bytes">Б</string>
     <string name="queue_move_up">Переместить вверх</string>
