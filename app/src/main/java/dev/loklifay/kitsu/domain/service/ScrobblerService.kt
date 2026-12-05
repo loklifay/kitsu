@@ -30,7 +30,6 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.dropWhile
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -54,37 +53,29 @@ class ScrobblerService @Inject constructor(
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    /** The token the sender last saw, null while ListenBrainz is off. */
-    @Volatile
-    private var lastToken: String? = null
-
     /** Wakes the current token's sender; a sender that is gone or waiting on a refused token ignores it. */
     @Volatile
     private var wakeSender: SendChannel<Unit>? = null
 
-    /** The sender, every request and every queue write; a full reset cancels it and starts another. */
+    /** The sender, every request and every queue write; [stoppedFor] cancels it and starts another. */
     @Volatile
-    private var owner = ownerScope(resumeAfter = null)
+    private var owner = ownerScope()
 
     private var currentTrack: Track? = null
     private var trackStartTime: Long = 0L
 
     /**
      * Starts the sender. Each change of the token or the switch ends the previous token's sender after the
-     * request it has in flight, so no listen goes out twice; [resumeAfter] is not served until it changes.
+     * request it has in flight, so no listen goes out twice.
      */
-    private fun ownerScope(resumeAfter: String?): CoroutineScope {
+    private fun ownerScope(): CoroutineScope {
         val owner = CoroutineScope(scope.coroutineContext + SupervisorJob(scope.coroutineContext.job))
         val ownerJob = owner.coroutineContext.job
         owner.launch {
             prefsRepo.integrationPreferences
                 .map { prefs -> prefs.listenbrainzToken.takeIf { prefs.listenbrainzEnabled && it.isNotEmpty() } }
                 .distinctUntilChanged()
-                .dropWhile { it == resumeAfter }
-                .collectLatest { token ->
-                    lastToken = token
-                    if (token != null) sendWhileCurrent(token, ownerJob)
-                }
+                .collectLatest { token -> if (token != null) sendWhileCurrent(token, ownerJob) }
         }
         return owner
     }
@@ -143,15 +134,18 @@ class ScrobblerService @Inject constructor(
     }
 
     /**
-     * Cancels and waits out every request and queue write, and forgets the track being heard; for a full
-     * reset. The token in use is not served again until the settings change it.
+     * Runs [block] with every request and queue write cancelled and waited out, for a full reset; a listen
+     * heard meanwhile is dropped, as the reset drops the queue. The sender starts again afterwards.
      */
-    suspend fun forgetPending() {
+    suspend fun <T> stoppedFor(block: suspend () -> T): T {
         currentTrack = null
         trackStartTime = 0L
-        val running = owner
-        owner = ownerScope(resumeAfter = lastToken)
-        running.coroutineContext.job.cancelAndJoin()
+        owner.coroutineContext.job.cancelAndJoin()
+        try {
+            return block()
+        } finally {
+            owner = ownerScope()
+        }
     }
 
     fun onPlaybackStopped() {

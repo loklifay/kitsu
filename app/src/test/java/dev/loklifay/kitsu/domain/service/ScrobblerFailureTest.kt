@@ -22,6 +22,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Test
 import retrofit2.HttpException
 import retrofit2.Response
@@ -110,8 +111,7 @@ class ScrobblerFailureTest {
         scrobbler.onTrackHeard()
         withTimeout(TIMEOUT_MS) { sending.await() }
 
-        scrobbler.forgetPending()
-        pending.clear()
+        scrobbler.stoppedFor { pending.clear() }
         delay(SETTLE_MS * 2)
 
         assertEquals(emptyList<ScrobbleQueueEntity>(), pending)
@@ -119,7 +119,7 @@ class ScrobblerFailureTest {
     }
 
     @Test
-    fun `a reset stops a pass the network started and sends nothing more with the old token`() = runBlocking {
+    fun `a reset stops a pass the network started and sends nothing until the wipe is done`() = runBlocking {
         connection.value = NetworkState(isConnected = false)
         delay(SETTLE_MS)
         repeat(QUEUED) { index ->
@@ -140,19 +140,32 @@ class ScrobblerFailureTest {
         connection.value = NetworkState(isConnected = true)
         withTimeout(TIMEOUT_MS) { sending.await() }
 
-        scrobbler.forgetPending()
-        release.complete(Unit)
+        scrobbler.stoppedFor {
+            release.complete(Unit)
+            delay(SETTLE_MS * 2)
+            coVerify(exactly = 1) { api.submitListen(any(), match { it.isListen() }) }
+            pending.clear()
+        }
         delay(SETTLE_MS * 2)
 
         coVerify(exactly = 1) { api.submitListen(any(), match { it.isListen() }) }
     }
 
     @Test
-    fun `a listen heard once ListenBrainz is set up again after a reset is submitted`() = runBlocking {
-        scrobbler.forgetPending()
-        integration.value = IntegrationPreferences()
-        delay(SETTLE_MS)
-        integration.value = IntegrationPreferences(listenbrainzEnabled = true, listenbrainzToken = "token")
+    fun `a listen heard after a reset is still submitted`() = runBlocking {
+        scrobbler.stoppedFor { pending.clear() }
+
+        scrobbler.onTrackStarted(track)
+        scrobbler.onTrackHeard()
+
+        coVerify(timeout = TIMEOUT_MS, exactly = 1) { api.submitListen(any(), match { it.isListen() }) }
+    }
+
+    @Test
+    fun `a reset that fails midway leaves the sender running`() {
+        assertThrows(IOException::class.java) {
+            runBlocking { scrobbler.stoppedFor { throw IOException("disk full") } }
+        }
 
         scrobbler.onTrackStarted(track)
         scrobbler.onTrackHeard()

@@ -52,19 +52,20 @@ class AppDataReset @Inject constructor(
             playbackManager.stopAndClear()
         }
         wifiTransfer.stopServer()
-        scrobbler.forgetPending()
-        stopBackgroundWork()
-        // Waits for file rewrites in flight and blocks new ones until the rows are gone.
-        fileMutations.ofTree(File(File.separator)) {
-            withContext(Dispatchers.IO) {
-                database.clearAllTables()
-                preferences.clearAllPreferences()
-                artworkCache.deleteAll()
-                remoteArtwork.clearDownloaded()
-                playlistCovers.deleteAll()
-                waveforms.clearCache()
-                externalMedia.clearCache()
-                errorLogging.clearLogs()
+        scrobbler.stoppedFor {
+            stopBackgroundWork()
+            // Waits for file rewrites in flight and blocks new ones until the rows are gone.
+            fileMutations.ofTree(File(File.separator)) {
+                withContext(Dispatchers.IO) {
+                    database.clearAllTables()
+                    preferences.clearAllPreferences()
+                    artworkCache.deleteAll()
+                    remoteArtwork.clearDownloaded()
+                    playlistCovers.deleteAll()
+                    waveforms.clearCache()
+                    externalMedia.clearCache()
+                    errorLogging.clearLogs()
+                }
             }
         }
         widgets.clear()
