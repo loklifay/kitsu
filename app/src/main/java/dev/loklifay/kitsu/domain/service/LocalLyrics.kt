@@ -6,8 +6,10 @@ import dev.loklifay.kitsu.domain.service.tags.AudioTags
 import dev.loklifay.kitsu.util.KitsuLog
 import dev.loklifay.kitsu.util.readCapped
 import dev.loklifay.kitsu.util.writeAtomically
+import dev.loklifay.kitsu.util.writeIfAbsent
 import java.io.File
 import java.io.IOException
+import java.io.OutputStream
 import javax.inject.Inject
 import javax.inject.Singleton
 import org.jaudiotagger.tag.FieldKey
@@ -55,22 +57,35 @@ class LocalLyrics @Inject constructor(private val fileMutations: FileMutations) 
      * Only synced text is saved: an `.lrc` without timestamps reads as empty.
      * An existing file is replaced whole or not at all, under its hold, so a folder rename waits.
      */
+    suspend fun writeSidecar(audioPath: String, lrc: String): String? = withSidecarHold(audioPath) { canonical ->
+        val lrcFile = sidecar(audioPath) ?: canonical
+        lrcFile.takeIf { writeAtomically(it) { out -> out.writeLrc(lrc) } }
+    }
+
+    /** Saves [lrc] only where no `.lrc` of any case exists yet: a file the user put there is never replaced. */
+    suspend fun writeSidecarIfAbsent(audioPath: String, lrc: String): String? =
+        withSidecarHold(audioPath) { canonical ->
+            canonical.takeIf { sidecar(audioPath) == null && writeIfAbsent(it) { out -> out.writeLrc(lrc) } }
+        }
+
+    /** Held on the lower-case name, so writers serialise whatever case the existing `.lrc` has. */
     @Suppress("TooGenericExceptionCaught") // scoped storage refuses most track folders
-    suspend fun writeSidecar(audioPath: String, lrc: String): String? {
+    private suspend fun withSidecarHold(audioPath: String, write: (canonical: File) -> File?): String? {
         val audioFile = File(audioPath)
-        val lrcFile = sidecar(audioPath) ?: File(audioFile.parentFile, "${audioFile.nameWithoutExtension}.lrc")
-        return fileMutations.of(lrcFile) {
+        val canonical = File(audioFile.parentFile, "${audioFile.nameWithoutExtension}.lrc")
+        return fileMutations.of(canonical) {
             try {
-                val written = writeAtomically(lrcFile) { out ->
-                    out.write(lrc.toByteArray())
-                    true
-                }
-                if (written) lrcFile.absolutePath else null
+                write(canonical)?.absolutePath
             } catch (e: Exception) {
                 KitsuLog.w(TAG, "Writing the .lrc next to $audioPath failed", e, ErrorCategory.FILE_SYSTEM)
                 null
             }
         }
+    }
+
+    private fun OutputStream.writeLrc(lrc: String): Boolean {
+        write(lrc.toByteArray())
+        return true
     }
 
     private companion object {

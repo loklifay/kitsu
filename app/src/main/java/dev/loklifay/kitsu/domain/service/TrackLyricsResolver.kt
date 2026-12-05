@@ -98,14 +98,14 @@ class TrackLyricsResolver @Inject constructor(
         val lines = synced.ifEmpty { result.plainLyrics?.let(parser::parsePlainText).orEmpty() }
         val savedPath = result.syncedLyrics
             ?.takeIf { synced.isNotEmpty() && savesLrcBeside(track) }
-            ?.let { localLyrics.writeSidecar(track.filePath, it) }
+            ?.let { localLyrics.writeSidecarIfAbsent(track.filePath, it) }
         return ResolvedLyrics(lines, LyricsOrigin.ONLINE, savedPath)
     }
 
     /** An `.lrc` the user put there, even one without timestamps, is theirs and is never overwritten. */
     private suspend fun savesLrcBeside(track: Track): Boolean = track.isLocalFile &&
-        localLyrics.sidecar(track.filePath) == null &&
-        preferences.lyricsPreferences.first().saveLrcFiles
+        preferences.lyricsPreferences.first().saveLrcFiles &&
+        localLyrics.sidecar(track.filePath) == null
 
     /**
      * A stream or an opened document has no folder to look in or write to, and a cue track has no file

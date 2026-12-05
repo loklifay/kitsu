@@ -13,6 +13,8 @@ import dev.loklifay.kitsu.domain.service.tags.AudioTags
 import java.io.File
 import java.io.IOException
 import java.io.OutputStream
+import java.nio.file.FileAlreadyExistsException
+import java.nio.file.Files
 
 fun audioMimeTypeOf(extension: String): String = when (extension.lowercase()) {
     "mp3" -> "audio/mpeg"
@@ -82,11 +84,30 @@ fun uniqueFileName(folder: File, base: String, extension: String): String =
  * Writes [target] through a `.part` sibling renamed into place; a failed write leaves nothing behind.
  * False when [write] returned false or the rename failed.
  */
-inline fun writeAtomically(target: File, write: (OutputStream) -> Boolean): Boolean {
+inline fun writeAtomically(target: File, write: (OutputStream) -> Boolean): Boolean =
+    writeThroughPartial(target, write) { partial -> partial.renameTo(target) }
+
+/** Like [writeAtomically], but false and [target] untouched when a file already holds its name. */
+inline fun writeIfAbsent(target: File, write: (OutputStream) -> Boolean): Boolean =
+    writeThroughPartial(target, write) { partial ->
+        try {
+            Files.move(partial.toPath(), target.toPath())
+            true
+        } catch (_: FileAlreadyExistsException) {
+            false
+        }
+    }
+
+@PublishedApi
+internal inline fun writeThroughPartial(
+    target: File,
+    write: (OutputStream) -> Boolean,
+    publish: (partial: File) -> Boolean,
+): Boolean {
     val partial = File(target.parentFile, "${target.name}$PARTIAL_SUFFIX")
     var done = false
     try {
-        done = partial.outputStream().use(write) && partial.renameTo(target)
+        done = partial.outputStream().use(write) && publish(partial)
     } finally {
         if (!done) partial.delete()
     }
