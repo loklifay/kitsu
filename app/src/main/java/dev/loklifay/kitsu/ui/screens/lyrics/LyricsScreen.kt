@@ -108,13 +108,16 @@ fun LyricsScreen(
     val artworkColors by playerViewModel.artworkColors.collectAsStateWithLifecycle()
     val lyricsLines by lyricsViewModel.lyricsLines.collectAsStateWithLifecycle()
     val editState by lyricsViewModel.editState.collectAsStateWithLifecycle()
+    val shownTrack by lyricsViewModel.shownTrack.collectAsStateWithLifecycle()
+    // The editor stays on the track it was opened for when playback moves on.
+    val editedTrack = shownTrack ?: uiState.currentTrack
     val ambient = appearance.drawsAmbientBackground
     val accentColor = artworkColors.playerAccent(MaterialTheme.colorScheme.primary)
     val leave by rememberUpdatedState(onNavigateBack)
 
     LyricsEvents(events = lyricsViewModel.events, onUndo = lyricsViewModel::restore)
 
-    // Every way out (save, cancel, last sync tap, picked result, track change) ends the editor's mode;
+    // Every way out (save, cancel, last sync tap, picked result) ends the editor's mode;
     // this is the only place that then leaves, so the route is popped once.
     LaunchedEffect(editState.isOpen) {
         if (!editState.isOpen) leave()
@@ -129,7 +132,7 @@ fun LyricsScreen(
 
     LyricsBackdrop(
         ambient = ambient,
-        artworkUri = uiState.currentTrack?.artworkUri,
+        artworkUri = editedTrack?.artworkUri,
         artworkColors = artworkColors,
         isPlaying = uiState.isPlaying,
         appearance = appearance,
@@ -153,7 +156,7 @@ fun LyricsScreen(
                 title = {
                     AppBarTitle(
                         title = stringResource(editorTitle(editState)),
-                        subtitle = uiState.currentTrack?.title ?: "—",
+                        subtitle = editedTrack?.title ?: "—",
                     )
                 },
                 navigationIcon = {
@@ -232,6 +235,7 @@ fun LyricsScreen(
                         LyricsSyncDisplay(
                             lines = lyricsLines,
                             progress = progress,
+                            frozen = uiState.currentTrack?.id != editedTrack?.id,
                             accentColor = accentColor,
                             onTap = lyricsViewModel.sync::tap,
                             onPick = lyricsViewModel.sync::pick,

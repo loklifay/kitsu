@@ -18,12 +18,14 @@ class LyricsSyncTest {
     private val parser = LyricsParserService()
     private val lines = MutableStateFlow<List<LyricsLine>>(emptyList())
     private var positionMs = 0L
+    private var playsSyncedTrack = true
     private val seeks = mutableListOf<Long>()
     private var finished: Pair<List<LyricsLine>, Boolean>? = null
     private val sync = LyricsSync(
         lines = lines,
         livePositionMs = { positionMs },
         seekTo = { seeks += it },
+        playsSyncedTrack = { playsSyncedTrack },
         finish = { result, everyLine -> finished = result to everyLine },
     )
 
@@ -51,6 +53,27 @@ class LyricsSyncTest {
         val (result, everyLine) = requireNotNull(finished)
         assertEquals(listOf(10_000L, 22_000L, 32_000L), result.map { it.timestampMs })
         assertFalse(everyLine)
+    }
+
+    @Test
+    fun `while another track plays the taps stay and nothing moves, but the sync can still finish`() {
+        lines.value = parser.parseLrc("[00:10.00]Раз\n[00:20.00]Два\n[00:30.00]Три")
+        sync.begin(offsetMs = 0)
+        positionMs = 11_000
+        sync.tap()
+        playsSyncedTrack = false
+        positionMs = 50_000
+
+        sync.tap()
+        sync.pick(2)
+        sync.lineBack()
+        sync.rewind()
+
+        assertEquals(listOf(11_000L, 20_000L, 30_000L), lines.value.map { it.timestampMs })
+        assertEquals(SyncProgress(lineIndex = 1, tapped = setOf(0), wasTimed = true), sync.progress.value)
+        assertTrue(seeks.isEmpty())
+        sync.finishEarly()
+        assertEquals(listOf(11_000L, 21_000L, 31_000L), finished?.first?.map { it.timestampMs })
     }
 
     @Test

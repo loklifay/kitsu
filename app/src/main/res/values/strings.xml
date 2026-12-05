@@ -871,6 +871,7 @@
     <string name="lyrics_search_failed">Search failed — check the connection</string>
     <string name="lyrics_sync_hint">Tap the button as a line begins; tap a line to go to it</string>
     <string name="lyrics_sync_line">Line %1$d / %2$d</string>
+    <string name="lyrics_sync_other_track">The track changed — go back to it to keep syncing</string>
 
     <!-- Statistics -->
     <string name="stats_title">Statistics</string>

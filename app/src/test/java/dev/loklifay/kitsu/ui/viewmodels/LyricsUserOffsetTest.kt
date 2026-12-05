@@ -262,6 +262,59 @@ class LyricsUserOffsetTest {
     }
 
     @Test
+    fun `typed text survives a skip and is saved for the track the editor was opened on`() = runTest(dispatcher) {
+        val viewModel = loaded(storedOffsetMs = null)
+        viewModel.openEditor(LyricsEditorMode.EDIT)
+        viewModel.editText = "Новое"
+
+        playback.value = PlaybackState(currentTrack = NEXT_TRACK)
+        testScheduler.advanceUntilIdle()
+
+        assertEquals("Новое", viewModel.editText)
+        assertTrue(viewModel.editState.value.isEditing)
+        assertEquals(TRACK, viewModel.shownTrack.value)
+        viewModel.saveEditedLyrics()
+        testScheduler.advanceUntilIdle()
+        assertEquals("Новое", stored[TRACK.id]?.lyrics)
+        assertNull(stored[NEXT_TRACK.id])
+        assertEquals(NEXT_TRACK, viewModel.shownTrack.value)
+        assertEquals(LyricsSource.ONLINE, viewModel.lyricsSource.value)
+    }
+
+    @Test
+    fun `a change made elsewhere while the editor is open reaches the panel once it closes`() = runTest(dispatcher) {
+        stored[TRACK.id] = UserLyricsEntity(TRACK.id, "[00:11.00] Своё", timed = true, savedAt = 0L)
+        val viewModel = loaded(storedOffsetMs = null)
+        viewModel.openEditor(LyricsEditorMode.EDIT)
+
+        userLyrics.clear(TRACK.id)
+        testScheduler.advanceUntilIdle()
+
+        assertTrue(viewModel.editState.value.isEditing)
+        assertEquals(LyricsSource.USER, viewModel.lyricsSource.value)
+        viewModel.closeEditor()
+        testScheduler.advanceUntilIdle()
+        assertEquals(LyricsSource.ONLINE, viewModel.lyricsSource.value)
+        assertEquals("Первая", viewModel.lyricsLines.value.first().text)
+    }
+
+    @Test
+    fun `sync taps survive a skip`() = runTest(dispatcher) {
+        val viewModel = loaded(storedOffsetMs = null)
+        viewModel.openEditor(LyricsEditorMode.SYNC)
+        viewModel.sync.tap()
+
+        playback.value = PlaybackState(currentTrack = NEXT_TRACK)
+        every { playbackManager.livePosition() } returns
+            LivePosition(mediaId = "2", positionMs = POSITION_MS, isPlaying = true)
+        testScheduler.advanceUntilIdle()
+
+        assertTrue(viewModel.editState.value.isSyncing)
+        assertTrue(viewModel.sync.hasTaps)
+        assertEquals(POSITION_MS, viewModel.lyricsLines.value.first().timestampMs)
+    }
+
+    @Test
     fun `an empty own version shows as the user's, with no lines`() = runTest(dispatcher) {
         stored[TRACK.id] = UserLyricsEntity(TRACK.id, "", timed = true, savedAt = 0L)
 

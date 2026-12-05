@@ -42,11 +42,15 @@ import dev.loklifay.kitsu.ui.theme.currentMotion
 import dev.loklifay.kitsu.ui.viewmodels.SyncProgress
 import java.util.Locale
 
-/** A tap on a line moves the pointer there and plays from just before it. */
+/**
+ * A tap on a line moves the pointer there and plays from just before it.
+ * [frozen]: another track plays, so the taps are kept but nothing can be timed.
+ */
 @Composable
 internal fun LyricsSyncDisplay(
     lines: List<LyricsLine>,
     progress: SyncProgress,
+    frozen: Boolean,
     accentColor: Color,
     onTap: () -> Unit,
     onPick: (Int) -> Unit,
@@ -75,9 +79,9 @@ internal fun LyricsSyncDisplay(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(
-            text = stringResource(R.string.lyrics_sync_hint),
+            text = stringResource(if (frozen) R.string.lyrics_sync_other_track else R.string.lyrics_sync_hint),
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = if (frozen) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
         )
         if (pointer >= 0) {
@@ -114,8 +118,8 @@ internal fun LyricsSyncDisplay(
             modifier = Modifier
                 .size(TAP_BUTTON_SIZE)
                 .clip(CircleShape)
-                .background(accentColor)
-                .clickable(role = Role.Button, onClick = onTap),
+                .background(if (frozen) accentColor.copy(alpha = DISABLED_ALPHA) else accentColor)
+                .clickable(enabled = !frozen, role = Role.Button, onClick = onTap),
             contentAlignment = Alignment.Center,
         ) {
             Text(
@@ -130,13 +134,13 @@ internal fun LyricsSyncDisplay(
             SyncStepButton(
                 icon = Lucide.drawable.lucide_ic_undo_2,
                 label = stringResource(R.string.lyrics_sync_line_back),
-                enabled = progress.lineIndex > 0,
+                enabled = !frozen && progress.lineIndex > 0,
                 onClick = onLineBack,
             )
             SyncStepButton(
                 icon = Lucide.drawable.lucide_ic_rewind,
                 label = stringResource(R.string.lyrics_sync_rewind),
-                enabled = true,
+                enabled = !frozen,
                 onClick = onRewind,
             )
             if (progress.wasTimed) {

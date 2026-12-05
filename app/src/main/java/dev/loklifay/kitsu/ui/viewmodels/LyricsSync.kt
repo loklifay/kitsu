@@ -21,11 +21,13 @@ data class SyncProgress(val lineIndex: Int = 0, val tapped: Set<Int> = emptySet(
 /**
  * Tap sync on the lines [LyricsViewModel] shows; the offset is folded in at the start so every time is an audio time.
  * A sync ended early keeps the untapped lines after the last tapped one. [finish] also learns if every line was tapped.
+ * While another track plays ([playsSyncedTrack] is false) taps, steps and seeks do nothing.
  */
 class LyricsSync(
     private val lines: MutableStateFlow<List<LyricsLine>>,
     private val livePositionMs: () -> Long,
     private val seekTo: (Long) -> Unit,
+    private val playsSyncedTrack: () -> Boolean,
     private val finish: (lines: List<LyricsLine>, complete: Boolean) -> Unit,
 ) {
 
@@ -55,6 +57,7 @@ class LyricsSync(
 
     /** Stamps the line under the pointer with the playback position at the tap. */
     fun tap() {
+        if (!playsSyncedTrack()) return
         val index = _progress.value.lineIndex
         val current = lines.value.toMutableList()
         val line = current.getOrNull(index) ?: return
@@ -72,16 +75,19 @@ class LyricsSync(
     }
 
     fun lineBack() {
+        if (!playsSyncedTrack()) return
         _progress.update { it.copy(lineIndex = (it.lineIndex - 1).coerceAtLeast(0)) }
     }
 
     /** Rewinds playback a little, for a line that went by before the tap. */
     fun rewind() {
+        if (!playsSyncedTrack()) return
         seekTo((livePositionMs() - REWIND_MS).coerceAtLeast(0L))
     }
 
     /** Puts the pointer on [index] and, where the line has a time, plays from a little before it. */
     fun pick(index: Int) {
+        if (!playsSyncedTrack()) return
         val line = lines.value.getOrNull(index) ?: return
         _progress.update { it.copy(lineIndex = index) }
         if (line.timestampMs > 0L) seekTo((line.timestampMs - LEAD_IN_MS).coerceAtLeast(0L))

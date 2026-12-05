@@ -206,9 +206,17 @@ class LyricsViewModel @Inject constructor(
      */
     val positionMs: StateFlow<Long> = playbackManager.positionMs
 
-    /** The track the shown lines belong to; a lookup finishing after a skip must not overwrite them. */
-    private var loadedTrack: Track? = null
+    /**
+     * The track the shown lines belong to; a lookup finishing after a skip must not overwrite them.
+     * An open editor stays on it after a skip, and the panel follows playback once the editor closes.
+     */
+    private val _loadedTrack = MutableStateFlow<Track?>(null)
+    val shownTrack: StateFlow<Track?> = _loadedTrack.asStateFlow()
+    private val loadedTrack: Track? get() = _loadedTrack.value
     private var hasLoaded = false
+
+    /** A change to the loaded track's own version arrived while the editor was open. */
+    private var reloadPending = false
     private var lyricsJob: Job? = null
     private var searchJob: Job? = null
 
@@ -230,6 +238,7 @@ class LyricsViewModel @Inject constructor(
         lines = _lyricsLines,
         livePositionMs = timing::livePositionMs,
         seekTo = playbackManager::seekTo,
+        playsSyncedTrack = ::playsLoadedTrack,
         finish = { lines, everyLine ->
             commitUserLines(lines)
             // The taps were timed against the audio itself, so nothing is left to move.
@@ -254,13 +263,21 @@ class LyricsViewModel @Inject constructor(
                 val stored = userLyrics.lines(trackId)
                 // The read suspends; a skip during it loads another track.
                 val track = loadedTrack?.takeIf { it.id == trackId } ?: return@collect
+                val outdated = if (stored != null) {
+                    stored != _lyricsLines.value || _lyricsSource.value != LyricsSource.USER
+                } else {
+                    _lyricsSource.value == LyricsSource.USER
+                }
                 when {
-                    stored != null && (stored != _lyricsLines.value || _lyricsSource.value != LyricsSource.USER) -> {
+                    !outdated -> Unit
+                    // The editor keeps its draft; the panel catches up once it closes.
+                    _editState.value.isOpen -> reloadPending = true
+                    stored != null -> {
                         _lyricsLines.value = stored
                         _lyricsSource.value = LyricsSource.USER
                         _newerLrc.value = false
                     }
-                    stored == null && _lyricsSource.value == LyricsSource.USER -> loadLyricsForTrack(track)
+                    else -> loadLyricsForTrack(track)
                 }
             }
         }
@@ -273,12 +290,13 @@ class LyricsViewModel @Inject constructor(
                 .distinctUntilChanged()
                 .collectLatest { watched ->
                     if (!watched) return@collectLatest
-                    playbackState
-                        .distinctUntilChangedBy { it.currentTrack?.id }
-                        .collect { state ->
-                            if (!hasLoaded || state.currentTrack?.id != loadedTrack?.id) {
-                                loadLyricsForTrack(state.currentTrack)
-                            }
+                    combine(
+                        playbackState.distinctUntilChangedBy { it.currentTrack?.id },
+                        _editState.map { it.isOpen }.distinctUntilChanged(),
+                    ) { state, editorOpen -> state.currentTrack to editorOpen }
+                        .collect { (track, editorOpen) ->
+                            if (editorOpen) return@collect
+                            if (!hasLoaded || reloadPending || track?.id != loadedTrack?.id) loadLyricsForTrack(track)
                         }
                 }
         }
@@ -569,19 +587,16 @@ class LyricsViewModel @Inject constructor(
     /** Whatever the resolver finds first: the user's own version, the file's `.lrc`, its tags, then LRCLIB. */
     @Suppress("TooGenericExceptionCaught") // an unreadable file or provider leaves the screen empty
     private fun loadLyricsForTrack(track: Track?) {
-        if (_editState.value.isSyncing) sync.abandon()
-        loadedTrack = track
+        _loadedTrack.value = track
         _canExportLrc.value = track?.ownsFile == true
         hasLoaded = true
+        reloadPending = false
         _lyricsLines.value = emptyList()
         _currentLineIndex.value = -1
         timing.forget()
         _lyricsSource.value = LyricsSource.NONE
         _canPublish.value = false
-        editText = ""
-        originalEditText = ""
         _newerLrc.value = false
-        _editState.value = LyricsEditState()
         if (track == null || track.filePath.isEmpty()) {
             lyricsJob?.cancel()
             _isLoading.value = false
@@ -624,6 +639,13 @@ class LyricsViewModel @Inject constructor(
         _lyricsSource.value = if (lines.isEmpty()) LyricsSource.NONE else LyricsSource.ONLINE
         _currentLineIndex.value = -1
         _canPublish.value = false
+    }
+
+    /** Whether the position belongs to the loaded track, which an open editor keeps after a skip. */
+    private fun playsLoadedTrack(): Boolean {
+        val live = playbackManager.livePosition()
+        val playingId = if (live != null) live.mediaId?.toLongOrNull() else playbackState.value.currentTrack?.id
+        return playingId != null && playingId == loadedTrack?.id
     }
 
     private fun snapshot(): LyricsSnapshot = LyricsSnapshot(

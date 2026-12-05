@@ -841,6 +841,7 @@
     <string name="lyrics_search_failed">Не удалось выполнить поиск — проверьте подключение</string>
     <string name="lyrics_sync_hint">Нажмите кнопку, когда начинается строка; тап по строке — перейти к ней</string>
     <string name="lyrics_sync_line">Строка %1$d / %2$d</string>
+    <string name="lyrics_sync_other_track">Трек сменился — вернитесь к нему, чтобы продолжить синхронизацию</string>
 
     <!-- Statistics -->
     <string name="stats_title">Статистика</string>
