@@ -214,6 +214,9 @@ class PlaylistViewModel @Inject constructor(
     )
     val events = _events.asSharedFlow()
 
+    /** One playlist as stored, null once it is deleted. */
+    fun playlist(playlistId: Long): Flow<Playlist?> = playlistRepository.getById(playlistId)
+
     fun loadPlaylist(playlistId: Long) {
         selectedPlaylistId.value = playlistId
     }

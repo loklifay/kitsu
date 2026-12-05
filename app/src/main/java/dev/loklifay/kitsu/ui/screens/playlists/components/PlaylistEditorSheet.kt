@@ -43,7 +43,6 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.composables.icons.lucide.R as Lucide
 import dev.loklifay.kitsu.R
-import dev.loklifay.kitsu.domain.model.CollectionIcon
 import dev.loklifay.kitsu.domain.model.Playlist
 import dev.loklifay.kitsu.ui.components.common.DialogAction
 import dev.loklifay.kitsu.ui.components.common.DialogActionRow
@@ -54,7 +53,6 @@ import dev.loklifay.kitsu.ui.components.common.lucide
 import dev.loklifay.kitsu.ui.theme.KitsuRadius
 
 /** Create/edit sheet for a regular playlist; [onOpenCoverPicker] matters only while editing. */
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PlaylistEditorSheet(
@@ -64,12 +62,9 @@ fun PlaylistEditorSheet(
     onConfirm: (name: String, description: String?, coverSource: Uri?, icon: String) -> Unit,
     existing: Playlist? = null,
     onOpenCoverPicker: (() -> Unit)? = null,
+    draft: PlaylistDraft = remember { PlaylistDraft.of(existing) },
 ) {
-    var name by remember { mutableStateOf(existing?.name.orEmpty()) }
-    var description by remember { mutableStateOf(existing?.description.orEmpty()) }
-    var showDescription by remember { mutableStateOf(!existing?.description.isNullOrBlank()) }
     var pickedCover by remember { mutableStateOf<Uri?>(null) }
-    var icon by remember { mutableStateOf(CollectionIcon.forPlaylist(existing?.icon.orEmpty(), isSmart = false)) }
     val focusRequester = remember { FocusRequester() }
 
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
@@ -93,7 +88,7 @@ fun PlaylistEditorSheet(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 CoverTile(
                     coverUri = pickedCover?.toString() ?: existing?.coverUri,
-                    seed = name.ifBlank { existing?.name.orEmpty() },
+                    seed = draft.name.ifBlank { existing?.name.orEmpty() },
                     onClick = {
                         if (onOpenCoverPicker != null) {
                             onOpenCoverPicker()
@@ -108,8 +103,8 @@ fun PlaylistEditorSheet(
                 Spacer(modifier = Modifier.size(16.dp))
 
                 KitsuTextField(
-                    value = name,
-                    onValueChange = { name = it },
+                    value = draft.name,
+                    onValueChange = { draft.name = it },
                     label = stringResource(R.string.playlist_name),
                     modifier = Modifier
                         .weight(1f)
@@ -121,10 +116,10 @@ fun PlaylistEditorSheet(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            AnimatedVisibility(visible = showDescription) {
+            AnimatedVisibility(visible = draft.showDescription) {
                 KitsuTextField(
-                    value = description,
-                    onValueChange = { description = it },
+                    value = draft.description,
+                    onValueChange = { draft.description = it },
                     label = stringResource(R.string.playlist_description),
                     singleLine = false,
                     minLines = 2,
@@ -133,8 +128,8 @@ fun PlaylistEditorSheet(
                 )
             }
 
-            if (!showDescription) {
-                TextButton(onClick = { showDescription = true }) {
+            if (!draft.showDescription) {
+                TextButton(onClick = { draft.showDescription = true }) {
                     Icon(
                         lucide(Lucide.drawable.lucide_ic_notebook_text),
                         contentDescription = null,
@@ -147,13 +142,13 @@ fun PlaylistEditorSheet(
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            PlaylistIconPicker(selected = icon, onSelect = { icon = it })
+            PlaylistIconPicker(selected = draft.icon, onSelect = { draft.icon = it })
 
             Spacer(modifier = Modifier.height(20.dp))
 
             DialogActionRow(
-                confirm = DialogAction(label = confirmText, enabled = name.isNotBlank()) {
-                    onConfirm(name.trim(), description.trim().ifEmpty { null }, pickedCover, icon.key)
+                confirm = DialogAction(label = confirmText, enabled = draft.name.isNotBlank()) {
+                    onConfirm(draft.name.trim(), draft.description.trim().ifEmpty { null }, pickedCover, draft.icon.key)
                 },
                 dismiss = DialogAction(stringResource(R.string.action_cancel), onClick = onDismiss),
             )
