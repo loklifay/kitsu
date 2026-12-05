@@ -12,10 +12,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -25,6 +27,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import dev.loklifay.kitsu.R
+import dev.loklifay.kitsu.domain.model.Track
 import dev.loklifay.kitsu.ui.components.common.DialogAction
 import dev.loklifay.kitsu.ui.components.common.KitsuDialog
 import dev.loklifay.kitsu.ui.components.common.KitsuSwitch
@@ -43,6 +46,46 @@ fun semitonesOfPitch(pitch: Float): Int =
     if (pitch <= 0f) 0 else (SEMITONES_PER_OCTAVE * ln(pitch.toDouble()) / ln(2.0)).roundToInt()
 
 fun speedText(percent: Int): String = (percent / PERCENT).toString().removeSuffix(".0")
+
+/** Whose pair the dialog edits: a library track by id, anything else by where it plays from. */
+data class SpeedDialogOwner(val trackId: Long?, val filePath: String?) {
+    companion object {
+        fun of(track: Track?) = SpeedDialogOwner(track?.id?.takeIf { it > 0 }, track?.filePath)
+    }
+}
+
+/**
+ * The dialog for the item it was opened on: once another plays it closes, since its values and its
+ * "remember for this track" were read from the one before.
+ */
+@Composable
+fun PlaybackSpeedHost(
+    owner: SpeedDialogOwner,
+    playing: SpeedDialogOwner,
+    speed: Float,
+    pitch: Float,
+    keptTrackIds: Set<Long>,
+    onApply: (speed: Float, pitch: Float, keepForTrackId: Long?, currentTrackId: Long?) -> Unit,
+    onClose: () -> Unit,
+    onTick: () -> Unit = {},
+) {
+    val close by rememberUpdatedState(onClose)
+    LaunchedEffect(playing) { if (playing != owner) close() }
+    if (playing != owner) return
+    val trackId = owner.trackId
+    PlaybackSpeedDialog(
+        initialSpeedPercent = (speed * PERCENT).roundToInt(),
+        initialSemitones = semitonesOfPitch(pitch),
+        initiallyRemembered = trackId != null && trackId in keptTrackIds,
+        canRemember = trackId != null,
+        onConfirm = { percent, semitones, keep ->
+            onClose()
+            onApply(percent / PERCENT, pitchOfSemitones(semitones), trackId?.takeIf { keep }, trackId)
+        },
+        onDismiss = onClose,
+        onTick = onTick,
+    )
+}
 
 /** With [canRemember] the speed/pitch pair can be kept for one track; other tracks play at the global speed. */
 @Composable

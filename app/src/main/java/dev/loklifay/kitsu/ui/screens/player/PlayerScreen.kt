@@ -123,7 +123,7 @@ import dev.loklifay.kitsu.ui.screens.player.components.CarouselSlots
 import dev.loklifay.kitsu.ui.screens.player.components.CastButton
 import dev.loklifay.kitsu.ui.screens.player.components.FullscreenArtwork
 import dev.loklifay.kitsu.ui.screens.player.components.FullscreenArtworkBackground
-import dev.loklifay.kitsu.ui.screens.player.components.PlaybackSpeedDialog
+import dev.loklifay.kitsu.ui.screens.player.components.PlaybackSpeedHost
 import dev.loklifay.kitsu.ui.screens.player.components.PlayerActionBar
 import dev.loklifay.kitsu.ui.screens.player.components.PlayerBackground
 import dev.loklifay.kitsu.ui.screens.player.components.PlayerBarEditorSheet
@@ -132,6 +132,7 @@ import dev.loklifay.kitsu.ui.screens.player.components.PlayerProgressBar
 import dev.loklifay.kitsu.ui.screens.player.components.PlayerSourceHeader
 import dev.loklifay.kitsu.ui.screens.player.components.PlayerTrackInfo
 import dev.loklifay.kitsu.ui.screens.player.components.SleepTimerSheet
+import dev.loklifay.kitsu.ui.screens.player.components.SpeedDialogOwner
 import dev.loklifay.kitsu.ui.screens.player.components.TapSeek
 import dev.loklifay.kitsu.ui.screens.player.components.TrackCarousel
 import dev.loklifay.kitsu.ui.screens.player.components.VisualizerHost
@@ -141,11 +142,9 @@ import dev.loklifay.kitsu.ui.screens.player.components.ambientBackgroundSupporte
 import dev.loklifay.kitsu.ui.screens.player.components.hazeStyle
 import dev.loklifay.kitsu.ui.screens.player.components.icon
 import dev.loklifay.kitsu.ui.screens.player.components.labelRes
-import dev.loklifay.kitsu.ui.screens.player.components.pitchOfSemitones
 import dev.loklifay.kitsu.ui.screens.player.components.playerAccent
 import dev.loklifay.kitsu.ui.screens.player.components.progressColors
 import dev.loklifay.kitsu.ui.screens.player.components.rememberBassLevel
-import dev.loklifay.kitsu.ui.screens.player.components.semitonesOfPitch
 import dev.loklifay.kitsu.ui.screens.player.components.speedText
 import dev.loklifay.kitsu.ui.screens.player.components.trackOrigin
 import dev.loklifay.kitsu.ui.screens.player.components.visualizerAccent
@@ -255,7 +254,7 @@ fun PlayerScreen(
     var showSleepTimerSheet by remember { mutableStateOf(false) }
     var showBookmarksSheet by remember { mutableStateOf(false) }
     var showTrackContextMenu by remember { mutableStateOf(false) }
-    var showSpeedPicker by remember { mutableStateOf(false) }
+    var speedPickerFor by remember { mutableStateOf<SpeedDialogOwner?>(null) }
     var showBarEditor by remember { mutableStateOf(false) }
     var showMoreSheet by remember { mutableStateOf(false) }
     val speedBadge = if (playbackState.playbackSpeed == 1f) {
@@ -427,7 +426,7 @@ fun PlayerScreen(
         showBookmarksSheet ||
         showTrackContextMenu ||
         showBarEditor ||
-        showSpeedPicker ||
+        speedPickerFor != null ||
         showMoreSheet
     val dialogOpen = trackDialogs.isOpen ||
         fullscreenArtUri != null
@@ -526,7 +525,7 @@ fun PlayerScreen(
             PlayerBarAction.QUEUE -> queueScope.launch { settleQueue(open = true) }
             PlayerBarAction.SLEEP_TIMER -> showSleepTimerSheet = true
             PlayerBarAction.BOOKMARKS -> showBookmarksSheet = true
-            PlayerBarAction.SPEED -> showSpeedPicker = true
+            PlayerBarAction.SPEED -> speedPickerFor = SpeedDialogOwner.of(track)
             PlayerBarAction.ADD_TO_PLAYLIST -> trackDialogs.playlistPicker = track
             PlayerBarAction.EQUALIZER -> onNavigateToEqualizer()
             PlayerBarAction.SHARE -> track?.let { shareTrack(context, it) }
@@ -1127,23 +1126,15 @@ fun PlayerScreen(
         playerViewModel = playerViewModel,
     )
 
-    if (showSpeedPicker) {
-        val trackId = track?.id?.takeIf { it > 0 }
-        PlaybackSpeedDialog(
-            initialSpeedPercent = (playbackState.playbackSpeed * PERCENT).roundToInt(),
-            initialSemitones = semitonesOfPitch(playbackState.playbackPitch),
-            initiallyRemembered = trackId != null && trackId in keptParameterTrackIds,
-            canRemember = trackId != null,
-            onConfirm = { percent, semitones, keep ->
-                showSpeedPicker = false
-                playerViewModel.applyPlaybackParameters(
-                    speed = percent / PERCENT,
-                    pitch = pitchOfSemitones(semitones),
-                    keepForTrackId = trackId?.takeIf { keep },
-                    currentTrackId = trackId,
-                )
-            },
-            onDismiss = { showSpeedPicker = false },
+    speedPickerFor?.let { owner ->
+        PlaybackSpeedHost(
+            owner = owner,
+            playing = SpeedDialogOwner.of(track),
+            speed = playbackState.playbackSpeed,
+            pitch = playbackState.playbackPitch,
+            keptTrackIds = keptParameterTrackIds,
+            onApply = playerViewModel::applyPlaybackParameters,
+            onClose = { speedPickerFor = null },
             onTick = settingsViewModel::tick,
         )
     }
