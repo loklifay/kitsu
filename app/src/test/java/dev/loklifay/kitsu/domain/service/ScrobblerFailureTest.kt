@@ -18,10 +18,12 @@ import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Test
 import retrofit2.HttpException
@@ -96,6 +98,48 @@ class ScrobblerFailureTest {
         Thread.sleep(SETTLE_MS)
         assertEquals(emptyList<ScrobbleQueueEntity>(), pending)
         coVerify(exactly = 1) { api.submitListen("Token token", match { it.isListen() }) }
+    }
+
+    @Test
+    fun `a refused token is reported until a new token replaces it`() = runBlocking {
+        coEvery { api.submitListen("Token token", match { it.isListen() }) } throws unauthorized()
+
+        scrobbler.onTrackStarted(track)
+        scrobbler.onTrackHeard()
+        withTimeout(TIMEOUT_MS) { scrobbler.tokenRejected.first { it } }
+
+        integration.value = integration.value.copy(listenbrainzToken = "fresh")
+
+        withTimeout(TIMEOUT_MS) { scrobbler.tokenRejected.first { !it } }
+        coVerify(timeout = TIMEOUT_MS, exactly = 1) { api.submitListen("Token fresh", match { it.isListen() }) }
+    }
+
+    @Test
+    fun `turning ListenBrainz off clears a refused token`() = runBlocking {
+        coEvery { api.submitListen(any(), match { it.isListen() }) } throws unauthorized()
+        scrobbler.onTrackStarted(track)
+        scrobbler.onTrackHeard()
+        withTimeout(TIMEOUT_MS) { scrobbler.tokenRejected.first { it } }
+
+        integration.value = integration.value.copy(listenbrainzEnabled = false)
+
+        withTimeout(TIMEOUT_MS) { scrobbler.tokenRejected.first { !it } }
+        coVerify(exactly = 1) { api.submitListen(any(), match { it.isListen() }) }
+    }
+
+    @Test
+    fun `a reset clears a refused token before it wipes the queue`() = runBlocking {
+        coEvery { api.submitListen(any(), match { it.isListen() }) } throws unauthorized()
+        scrobbler.onTrackStarted(track)
+        scrobbler.onTrackHeard()
+        withTimeout(TIMEOUT_MS) { scrobbler.tokenRejected.first { it } }
+
+        val rejectedDuringReset = scrobbler.stoppedFor {
+            pending.clear()
+            scrobbler.tokenRejected.value
+        }
+
+        assertFalse(rejectedDuringReset)
     }
 
     /** A full reset empties the database; a request still in flight must not write its listen back after it. */

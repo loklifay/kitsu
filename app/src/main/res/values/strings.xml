@@ -687,6 +687,11 @@
     <string name="integrations_listenbrainz_unreachable">Could not reach ListenBrainz — check the connection</string>
     <string name="integrations_listenbrainz_on_connected">On · connected</string>
     <string name="integrations_listenbrainz_on_no_token">On · no token yet</string>
+    <string name="integrations_listenbrainz_on_token_rejected">On · token rejected</string>
+    <plurals name="integrations_listenbrainz_token_rejected_queue">
+        <item quantity="one">The server rejected the token. %d listen is waiting in the queue — enter a new token</item>
+        <item quantity="other">The server rejected the token. %d listens are waiting in the queue — enter a new token</item>
+    </plurals>
 
     <!-- Performance Settings -->
     <string name="perf_energy">Energy</string>

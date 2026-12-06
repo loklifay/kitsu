@@ -15,6 +15,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -54,6 +55,7 @@ val INTEGRATION_SETTINGS = settingsIndex(
 fun IntegrationsSettingsScreen(onNavigateBack: () -> Unit = {}, viewModel: IntegrationsViewModel = hiltViewModel()) {
     val integrations by viewModel.preferences.collectAsStateWithLifecycle()
     val tokenCheck by viewModel.listenBrainzCheck.collectAsStateWithLifecycle()
+    val rejectedListens by viewModel.listenBrainzRejectedQueue.collectAsStateWithLifecycle()
     val lyrics by viewModel.lyricsPreferences.collectAsStateWithLifecycle()
     val lyricsFetch by viewModel.lyricsFetchState.collectAsStateWithLifecycle()
 
@@ -111,8 +113,10 @@ fun IntegrationsSettingsScreen(onNavigateBack: () -> Unit = {}, viewModel: Integ
         item {
             SettingsSection(title = stringResource(R.string.integrations_services)) {
                 val connected = integrations.listenbrainzToken.isNotEmpty()
+                val rejectedQueue = rejectedListens
                 val summary = when {
                     !integrations.listenbrainzEnabled -> stringResource(R.string.integrations_listenbrainz_desc)
+                    rejectedQueue != null -> stringResource(R.string.integrations_listenbrainz_on_token_rejected)
                     connected -> stringResource(R.string.integrations_listenbrainz_on_connected)
                     else -> stringResource(R.string.integrations_listenbrainz_on_no_token)
                 }
@@ -129,17 +133,21 @@ fun IntegrationsSettingsScreen(onNavigateBack: () -> Unit = {}, viewModel: Integ
                         SettingsTile(
                             title = loginTitle,
                             icon = lucide(
-                                if (connected) {
-                                    Lucide.drawable.lucide_ic_circle_check
-                                } else {
-                                    Lucide.drawable.lucide_ic_log_in
+                                when {
+                                    rejectedQueue != null -> Lucide.drawable.lucide_ic_circle_alert
+                                    connected -> Lucide.drawable.lucide_ic_circle_check
+                                    else -> Lucide.drawable.lucide_ic_log_in
                                 },
                             ),
-                            accentIcon = connected,
-                            subtitle = if (connected) {
-                                stringResource(R.string.integrations_listenbrainz_token_replace)
-                            } else {
-                                stringResource(R.string.integrations_token_required)
+                            accentIcon = connected && rejectedQueue == null,
+                            subtitle = when {
+                                rejectedQueue != null -> pluralStringResource(
+                                    R.plurals.integrations_listenbrainz_token_rejected_queue,
+                                    rejectedQueue,
+                                    rejectedQueue,
+                                )
+                                connected -> stringResource(R.string.integrations_listenbrainz_token_replace)
+                                else -> stringResource(R.string.integrations_token_required)
                             },
                             onClick = { showListenBrainzTokenDialog = true },
                         )

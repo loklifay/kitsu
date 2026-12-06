@@ -16,11 +16,14 @@ import dev.loklifay.kitsu.domain.service.LibraryPassProgress
 import dev.loklifay.kitsu.domain.service.ScrobblerService
 import dev.loklifay.kitsu.domain.service.TokenValidation
 import javax.inject.Inject
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -43,6 +46,13 @@ class IntegrationsViewModel @Inject constructor(
     /** Progress of the library-wide lyrics download (see [LyricsFetchWorker]). */
     val lyricsFetchState: StateFlow<LibraryPassProgress.State> =
         libraryFetchProgress.state(LibraryPassProgress.Kind.LYRICS)
+
+    /** Listens held back by a token the server refused; null while the token is not refused. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val listenBrainzRejectedQueue: StateFlow<Int?> =
+        scrobblerService.tokenRejected
+            .flatMapLatest { rejected -> if (rejected) scrobblerService.queuedListens() else flowOf(null) }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     private val _listenBrainzCheck = MutableStateFlow<TokenCheck>(TokenCheck.Idle)
     val listenBrainzCheck: StateFlow<TokenCheck> = _listenBrainzCheck.asStateFlow()

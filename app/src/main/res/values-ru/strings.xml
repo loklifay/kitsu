@@ -664,6 +664,13 @@
     <string name="integrations_listenbrainz_unreachable">ListenBrainz недоступен — проверьте подключение</string>
     <string name="integrations_listenbrainz_on_connected">Вкл · подключено</string>
     <string name="integrations_listenbrainz_on_no_token">Вкл · нужен токен</string>
+    <string name="integrations_listenbrainz_on_token_rejected">Вкл · токен отклонён</string>
+    <plurals name="integrations_listenbrainz_token_rejected_queue">
+        <item quantity="one">Сервер отклонил токен. В очереди ждёт %d прослушивание — введите новый токен</item>
+        <item quantity="few">Сервер отклонил токен. В очереди ждут %d прослушивания — введите новый токен</item>
+        <item quantity="many">Сервер отклонил токен. В очереди ждут %d прослушиваний — введите новый токен</item>
+        <item quantity="other">Сервер отклонил токен. В очереди ждут %d прослушивания — введите новый токен</item>
+    </plurals>
 
     <!-- Performance Settings -->
     <string name="perf_energy">Энергосбережение</string>

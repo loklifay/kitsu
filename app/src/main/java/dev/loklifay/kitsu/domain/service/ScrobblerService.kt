@@ -28,6 +28,9 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
@@ -53,6 +56,11 @@ class ScrobblerService @Inject constructor(
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    private val _tokenRejected = MutableStateFlow(false)
+
+    /** The server refused the current token; kept in memory, so a restart shows it again at the first send. */
+    val tokenRejected: StateFlow<Boolean> = _tokenRejected.asStateFlow()
+
     /** Wakes the current token's sender; a sender that is gone or waiting on a refused token ignores it. */
     @Volatile
     private var wakeSender: SendChannel<Unit>? = null
@@ -75,7 +83,11 @@ class ScrobblerService @Inject constructor(
             prefsRepo.integrationPreferences
                 .map { prefs -> prefs.listenbrainzToken.takeIf { prefs.listenbrainzEnabled && it.isNotEmpty() } }
                 .distinctUntilChanged()
-                .collectLatest { token -> if (token != null) sendWhileCurrent(token, ownerJob) }
+                .collectLatest { token ->
+                    // collectLatest has joined the previous sender here, so its 401 cannot land after this.
+                    _tokenRejected.value = false
+                    if (token != null) sendWhileCurrent(token, ownerJob)
+                }
         }
         return owner
     }
@@ -97,7 +109,10 @@ class ScrobblerService @Inject constructor(
                     null
                 }
                 // A refused token is not tried again; a new token or the switch starts the next sender.
-                Outcome.TokenRejected -> awaitCancellation()
+                Outcome.TokenRejected -> {
+                    _tokenRejected.value = true
+                    awaitCancellation()
+                }
                 is Outcome.RetryLater -> (outcome.afterMs ?: retryDelayMs).also {
                     retryDelayMs = (retryDelayMs * 2).coerceAtMost(MAX_RETRY_DELAY_MS)
                 }
@@ -141,12 +156,15 @@ class ScrobblerService @Inject constructor(
         currentTrack = null
         trackStartTime = 0L
         owner.coroutineContext.job.cancelAndJoin()
+        _tokenRejected.value = false
         try {
             return block()
         } finally {
             owner = ownerScope()
         }
     }
+
+    fun queuedListens(): Flow<Int> = scrobbleQueueDao.observeCount()
 
     fun onPlaybackStopped() {
         currentTrack = null
