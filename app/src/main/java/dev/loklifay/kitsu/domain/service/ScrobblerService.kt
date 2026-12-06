@@ -259,7 +259,7 @@ class ScrobblerService @Inject constructor(
                 title = track.title,
                 artist = track.artist,
                 album = track.album,
-                durationSeconds = (track.duration / MILLIS_PER_SECOND).toInt(),
+                durationMs = track.duration,
                 timestamp = timestamp,
                 recordingMbid = info.recordingMbid,
                 releaseMbid = info.releaseMbid,
@@ -288,7 +288,7 @@ class ScrobblerService @Inject constructor(
     }
 
     private fun ScrobbleQueueEntity.additionalInfo() = ListenBrainzAdditionalInfo(
-        durationMs = durationSeconds?.let { it * MILLIS_PER_SECOND },
+        durationMs = durationMs,
         recordingMbid = recordingMbid,
         trackMbid = trackMbid,
         releaseMbid = releaseMbid,

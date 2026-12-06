@@ -94,7 +94,7 @@ import dev.loklifay.kitsu.data.local.entity.UserLyricsEntity
         RadioStationEntity::class,
         EqPresetEntity::class,
     ],
-    version = 5,
+    version = 6,
     exportSchema = true,
     autoMigrations = [
         AutoMigration(from = 1, to = 2),

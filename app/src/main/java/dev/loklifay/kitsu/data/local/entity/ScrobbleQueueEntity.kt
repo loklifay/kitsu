@@ -21,15 +21,11 @@ data class ScrobbleQueueEntity(
     @ColumnInfo(name = "album")
     val album: String? = null,
 
-    @ColumnInfo(name = "duration_seconds")
-    val durationSeconds: Int? = null,
+    @ColumnInfo(name = "duration_ms")
+    val durationMs: Long? = null,
 
     @ColumnInfo(name = "timestamp")
     val timestamp: Long,
-
-    /** Not read: a listen stays queued however many times sending it failed. */
-    @ColumnInfo(name = "retry_count")
-    val retryCount: Int = 0,
 
     @ColumnInfo(name = "created_at")
     val createdAt: Long = System.currentTimeMillis(),

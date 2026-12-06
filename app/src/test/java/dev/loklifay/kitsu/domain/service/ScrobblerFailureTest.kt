@@ -83,6 +83,19 @@ class ScrobblerFailureTest {
     }
 
     @Test
+    fun `a listen goes out of the queue with the track's duration to the millisecond`() {
+        val submitted = mutableListOf<ListenBrainzSubmission>()
+        coEvery { api.submitListen(any(), capture(submitted)) } returns mockk(relaxed = true)
+
+        scrobbler.onTrackStarted(track.copy(duration = 200_499L))
+        scrobbler.onTrackHeard()
+
+        coVerify(timeout = TIMEOUT_MS, exactly = 1) { api.submitListen(any(), match { it.isListen() }) }
+        val info = submitted.single { it.isListen() }.payload.single().trackMetadata.additionalInfo
+        assertEquals(200_499L, info?.durationMs)
+    }
+
+    @Test
     fun `a listen refused for its token waits for the next token`() {
         coEvery { api.submitListen("Token token", match { it.isListen() }) } throws unauthorized()
 

@@ -44,7 +44,9 @@ class Migration4To5Test {
     @Test
     fun `only the rows without a year are left for the extended tag pass`() = runTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        val database = Room.databaseBuilder(context, KitsuDatabase::class.java, databaseFile.absolutePath).build()
+        val database = Room.databaseBuilder(context, KitsuDatabase::class.java, databaseFile.absolutePath)
+            .addMigrations(*MIGRATIONS)
+            .build()
         try {
             val dao = database.trackDao()
 

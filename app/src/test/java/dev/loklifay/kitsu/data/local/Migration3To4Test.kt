@@ -48,7 +48,9 @@ class Migration3To4Test {
     @Test
     fun `listens written before are marked as plays by the player's own rule`() = runTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        val database = Room.databaseBuilder(context, KitsuDatabase::class.java, databaseFile.absolutePath).build()
+        val database = Room.databaseBuilder(context, KitsuDatabase::class.java, databaseFile.absolutePath)
+            .addMigrations(*MIGRATIONS)
+            .build()
         try {
             val totals = database.playbackHistoryDao().observeTotalsInRange(PLAYED_AT, PLAYED_AT + 10).first()
 

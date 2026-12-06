@@ -8,6 +8,7 @@ import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import dev.loklifay.kitsu.data.local.KitsuDatabase
+import dev.loklifay.kitsu.data.local.MIGRATIONS
 import dev.loklifay.kitsu.data.local.RoomTransactionRunner
 import dev.loklifay.kitsu.data.local.TransactionRunner
 import dev.loklifay.kitsu.data.local.dao.AlbumDao
@@ -45,6 +46,7 @@ object DatabaseModule {
     @Singleton
     fun provideDatabase(@ApplicationContext context: Context): KitsuDatabase =
         Room.databaseBuilder(context, KitsuDatabase::class.java, Constants.DATABASE_NAME)
+            .addMigrations(*MIGRATIONS)
             // Destructive only on downgrade; every upgrade path has a migration.
             .fallbackToDestructiveMigrationOnDowngrade(dropAllTables = true)
             .build()

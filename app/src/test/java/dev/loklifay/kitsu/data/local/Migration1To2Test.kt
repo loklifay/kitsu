@@ -46,7 +46,9 @@ class Migration1To2Test {
     @Test
     fun `a v1 library keeps its rows, its search index and waits for its extended tags`() = runTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        val database = Room.databaseBuilder(context, KitsuDatabase::class.java, databaseFile.absolutePath).build()
+        val database = Room.databaseBuilder(context, KitsuDatabase::class.java, databaseFile.absolutePath)
+            .addMigrations(*MIGRATIONS)
+            .build()
         try {
             val track = requireNotNull(database.trackDao().getTrackById(1))
             assertEquals("Кино", track.artist)

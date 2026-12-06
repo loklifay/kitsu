@@ -45,7 +45,9 @@ class Migration2To3Test {
     @Test
     fun `a cached text stays a versionless answer and is still found through its track`() = runTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        val database = Room.databaseBuilder(context, KitsuDatabase::class.java, databaseFile.absolutePath).build()
+        val database = Room.databaseBuilder(context, KitsuDatabase::class.java, databaseFile.absolutePath)
+            .addMigrations(*MIGRATIONS)
+            .build()
         try {
             val dao = database.lyricsCacheDao()
             assertEquals(listOf(0L), dao.findVersions("песня", "кино").map { it.durationMs })
