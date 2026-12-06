@@ -114,11 +114,10 @@ class SignalPathViewModel @Inject constructor(
 
     private val output = combine(
         outputPolicy.policy,
-        audioEffectsService.activeAddress,
-        audioEffectsService.activeProfile,
+        audioEffectsService.activeOutput,
         audioEffectsService.engines,
-    ) { policy, address, profile, engines ->
-        SignalPathUi(policy = policy, address = address, profile = profile, engines = engines)
+    ) { policy, active, engines ->
+        SignalPathUi(policy = policy, address = active.address, profile = active.profile, engines = engines)
     }
 
     val state: StateFlow<SignalPathUi> = combine(

@@ -14,13 +14,17 @@ import dev.loklifay.kitsu.data.datastore.UserPreferencesRepository
 import dev.loklifay.kitsu.data.local.dao.DeviceProfileDao
 import dev.loklifay.kitsu.data.local.entity.DeviceProfileEntity
 import dev.loklifay.kitsu.domain.service.ActiveAudioOutput
+import dev.loklifay.kitsu.domain.service.ActiveProfile
 import dev.loklifay.kitsu.domain.service.AudioEffectsService
 import dev.loklifay.kitsu.service.EndlessShufflePlayer
 import dev.loklifay.kitsu.service.PlaybackHost
+import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
 import io.mockk.verify
+import io.mockk.verifyOrder
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
@@ -47,7 +51,11 @@ class AudioOutputControllerTest {
     private val exoPlayer = mockk<ExoPlayer>(relaxed = true)
     private val localListener = slot<Player.Listener>()
     private val deviceCallback = slot<AudioDeviceCallback>()
-    private val activeProfile = MutableStateFlow<DeviceProfileEntity?>(null)
+    private val activeOutput = MutableStateFlow(ActiveProfile())
+    private val profileDao = mockk<DeviceProfileDao>(relaxed = true)
+    private val audioEffects = mockk<AudioEffectsService>(relaxed = true) {
+        every { activeOutput } returns this@AudioOutputControllerTest.activeOutput
+    }
 
     @Before
     fun setUp() {
@@ -69,15 +77,12 @@ class AudioOutputControllerTest {
         val preferences = mockk<UserPreferencesRepository> {
             every { bluetoothPreferences } returns flowOf(prefs)
         }
-        activeProfile.value = profile
-        val audioEffects = mockk<AudioEffectsService>(relaxed = true) {
-            every { activeProfile } returns this@AudioOutputControllerTest.activeProfile
-        }
+        activeOutput.value = ActiveProfile(profile = profile)
         AudioOutputController(
             service = service,
             audioEffectsService = audioEffects,
             activeAudioOutput = ActiveAudioOutput(service),
-            deviceProfileDao = mockk<DeviceProfileDao>(relaxed = true),
+            deviceProfileDao = profileDao,
             userPreferencesRepository = preferences,
             trackParameters = trackParameters,
             scope = TestScope(UnconfinedTestDispatcher()),
@@ -187,8 +192,8 @@ class AudioOutputControllerTest {
         val buds = DeviceProfileEntity(name = "Buds", deviceAddress = "00:11:22:33:44:55", playbackSpeed = 150)
         attach(profile = buds)
 
-        activeProfile.value = null
-        activeProfile.value = buds
+        activeOutput.value = ActiveProfile()
+        activeOutput.value = ActiveProfile(profile = buds)
 
         verify(exactly = 2) { trackParameters.setBaseSpeed(1.5f) }
     }
@@ -199,7 +204,7 @@ class AudioOutputControllerTest {
         val buds = DeviceProfileEntity(name = "Buds", deviceAddress = "00:11:22:33:44:55", playbackSpeed = 150)
         attach(profile = buds)
 
-        activeProfile.value = buds.copy(eqPreset = "Rock")
+        activeOutput.value = ActiveProfile(profile = buds.copy(eqPreset = "Rock"))
 
         verify(exactly = 1) { trackParameters.setBaseSpeed(1.5f) }
     }
@@ -209,8 +214,32 @@ class AudioOutputControllerTest {
         val buds = DeviceProfileEntity(name = "Buds", deviceAddress = "00:11:22:33:44:55", playbackSpeed = 0)
         attach(profile = buds)
 
-        activeProfile.value = buds.copy(playbackSpeed = 150)
+        activeOutput.value = ActiveProfile(profile = buds.copy(playbackSpeed = 150))
 
         verify(exactly = 1) { trackParameters.setBaseSpeed(1.5f) }
+    }
+
+    /** The connection's own bookkeeping may finish after the headphones are gone again. */
+    @Test
+    fun `headphones that leave while their connection is still being recorded stay deselected`() {
+        val recorded = CompletableDeferred<Unit>()
+        coEvery { profileDao.updateLastConnected(any(), any()) } coAnswers { recorded.await() }
+        attach()
+        connectionsSoFar()
+        val buds = output(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, id = 7)
+        connect(buds)
+
+        deviceCallback.captured.onAudioDevicesRemoved(arrayOf(buds))
+        recorded.complete(Unit)
+
+        verifyOrder {
+            audioEffects.selectOutput(BUDS_ADDRESS)
+            audioEffects.selectOutput(AudioEffectsService.SPEAKER_ADDRESS)
+        }
+        verify(exactly = 1) { audioEffects.selectOutput(BUDS_ADDRESS) }
+    }
+
+    private companion object {
+        const val BUDS_ADDRESS = "00:11:22:33:44:55"
     }
 }

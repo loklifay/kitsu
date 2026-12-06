@@ -22,10 +22,15 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -86,15 +91,18 @@ class AudioEffectsService @Inject constructor(
     private val _availability = MutableStateFlow(AudioEffectAvailability())
     val availability: StateFlow<AudioEffectAvailability> = _availability.asStateFlow()
 
-    private val _activeAddress = MutableStateFlow(SPEAKER_ADDRESS)
-    val activeAddress: StateFlow<String> = _activeAddress.asStateFlow()
+    /** Null until the media service names an output; from then on that output's row is followed. */
+    private val selectedAddress = MutableStateFlow<String?>(null)
+
+    /** What the engines are built for. */
+    private var profileInForce: DeviceProfileEntity? = null
 
     /**
-     * The profile in force, for the parts this service cannot apply itself:
-     * playback speed and the A/V-sync offset belong to the player in the media service.
+     * The output in force and its profile, published together once the engines follow them. Playback speed and
+     * the A/V-sync offset belong to the player in the media service.
      */
-    private val _activeProfile = MutableStateFlow<DeviceProfileEntity?>(null)
-    val activeProfile: StateFlow<DeviceProfileEntity?> = _activeProfile.asStateFlow()
+    private val _activeOutput = MutableStateFlow(ActiveProfile())
+    val activeOutput: StateFlow<ActiveProfile> = _activeOutput.asStateFlow()
 
     private val _engines = MutableStateFlow(ActiveEngines())
     val engines: StateFlow<ActiveEngines> = _engines.asStateFlow()
@@ -104,6 +112,7 @@ class AudioEffectsService @Inject constructor(
             refusedEngines += readRefusedEngines()
             _availability.value = availabilityNow()
         }
+        scope.launch { followSelectedOutput() }
     }
 
     /** Binds the chain to the player's audio session; returns before any vendor call is made. */
@@ -127,13 +136,25 @@ class AudioEffectsService @Inject constructor(
     }
 
     /**
-     * Configures every effect from the stored profile for [address] and makes it the active output.
+     * Makes [address] the active output; its stored profile is applied and then followed through edits and deletion.
      * A missing or switched-off profile silences the chain, so the previous device's curve does not carry over.
      */
-    suspend fun applyProfileFor(address: String) {
-        _activeAddress.value = address
-        val profile = deviceProfileDao.getProfileByAddress(address)
-        withContext(effectsContext) { applyProfile(profile) }
+    fun selectOutput(address: String) {
+        selectedAddress.value = address
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private suspend fun followSelectedOutput() {
+        selectedAddress.filterNotNull()
+            .flatMapLatest { address ->
+                deviceProfileDao.observeProfileByAddress(address).map { ActiveProfile(address, it) }
+            }
+            // Every connection rewrites lastConnected, which changes nothing that plays.
+            .distinctUntilChanged { old, new ->
+                old.address == new.address &&
+                    old.profile?.copy(lastConnected = 0) == new.profile?.copy(lastConnected = 0)
+            }
+            .collect(::applyProfile)
     }
 
     fun setExternalControl(enabled: Boolean) {
@@ -151,9 +172,6 @@ class AudioEffectsService @Inject constructor(
             syncEngines()
         }
     }
-
-    /** Call after editing the active output's profile. */
-    suspend fun reapplyActiveProfile() = applyProfileFor(_activeAddress.value)
 
     /**
      * Asks the three optional engines again, forgetting earlier refusals: a system update or another app's
@@ -175,13 +193,14 @@ class AudioEffectsService @Inject constructor(
         created(name, type, build)?.let { effect -> guarded("release the $name") { effect.release() } }
     }
 
-    private fun applyProfile(profile: DeviceProfileEntity?) {
-        _activeProfile.value = profile
+    private fun applyProfile(active: ActiveProfile) {
+        profileInForce = active.profile
         syncEngines()
+        _activeOutput.value = active
     }
 
     private fun syncEngines() {
-        val profile = _activeProfile.value?.takeIf { it.isActive && processingAllowed }
+        val profile = profileInForce?.takeIf { it.isActive && processingAllowed }
         // The platform equalizer steps aside in parametric mode: two equalizers would stack.
         val platform = !externalControl
         val graphic = platform && profile != null && profile.eqMode != EQ_MODE_PARAMETRIC
@@ -411,6 +430,12 @@ class AudioEffectsService @Inject constructor(
         )
     }
 }
+
+/** An output and its stored profile, null when it has none. */
+data class ActiveProfile(
+    val address: String = AudioEffectsService.SPEAKER_ADDRESS,
+    val profile: DeviceProfileEntity? = null,
+)
 
 data class ActiveEngines(
     val equalizer: Boolean = false,

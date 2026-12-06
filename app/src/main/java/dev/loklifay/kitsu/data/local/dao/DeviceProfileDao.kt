@@ -18,6 +18,9 @@ interface DeviceProfileDao {
     @Query("SELECT * FROM device_profiles WHERE deviceAddress = :address LIMIT 1")
     suspend fun getProfileByAddress(address: String): DeviceProfileEntity?
 
+    @Query("SELECT * FROM device_profiles WHERE deviceAddress = :address LIMIT 1")
+    fun observeProfileByAddress(address: String): Flow<DeviceProfileEntity?>
+
     @Query("SELECT * FROM device_profiles")
     suspend fun getAllProfilesList(): List<DeviceProfileEntity>
 

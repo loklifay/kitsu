@@ -65,10 +65,10 @@ class ActiveOutputViewModel @Inject constructor(
 
     val output: StateFlow<ActiveOutput> = combine(
         outputPolicy.policy,
-        audioEffectsService.activeAddress,
-        audioEffectsService.activeProfile,
-        ::ActiveOutput,
-    ).stateIn(viewModelScope, SharingStarted.WhileSubscribed(SUBSCRIPTION_MS), ActiveOutput())
+        audioEffectsService.activeOutput,
+    ) { policy, active ->
+        ActiveOutput(policy, active.address, active.profile)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(SUBSCRIPTION_MS), ActiveOutput())
 
     private companion object {
         const val SUBSCRIPTION_MS = 5_000L

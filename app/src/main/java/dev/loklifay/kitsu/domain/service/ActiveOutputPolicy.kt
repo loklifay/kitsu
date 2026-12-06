@@ -26,10 +26,9 @@ class ActiveOutputPolicy @Inject constructor(
     @ApplicationScope scope: CoroutineScope,
 ) {
     val policy: StateFlow<OutputPolicy> = combine(
-        audioEffectsService.activeProfile,
+        audioEffectsService.activeOutput,
         userPreferencesRepository.playbackPreferences.map { it.outputMode }.distinctUntilChanged(),
-        ::outputPolicyOf,
-    ).stateIn(scope, SharingStarted.Eagerly, OutputPolicy())
+    ) { active, mode -> outputPolicyOf(active.profile, mode) }.stateIn(scope, SharingStarted.Eagerly, OutputPolicy())
 }
 
 /** A profile that is switched off asks for nothing, like its effects. */

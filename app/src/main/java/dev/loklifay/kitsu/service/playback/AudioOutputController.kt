@@ -93,7 +93,7 @@ class AudioOutputController @Inject constructor(
             val gone = removedDevices.filter { it.isHeadphoneOutput() }
             if (gone.isEmpty()) return
             knownOutputs = knownOutputs.orEmpty() - gone.map { it.id }.toSet()
-            scope.launch { applyProfileFor(currentOutputAddress()) }
+            followOutput(currentOutputAddress())
         }
     }
 
@@ -112,7 +112,7 @@ class AudioOutputController @Inject constructor(
             }
         }
         scope.launch {
-            audioEffectsService.activeProfile.collect(::applyPlaybackSpeed)
+            audioEffectsService.activeOutput.collect { applyPlaybackSpeed(it.profile) }
         }
 
         audioManager.registerAudioDeviceCallback(deviceCallback, Handler(Looper.getMainLooper()))
@@ -133,7 +133,7 @@ class AudioOutputController @Inject constructor(
     private fun attachAudioSession(sessionId: Int) {
         if (sessionId == C.AUDIO_SESSION_ID_UNSET) return
         audioEffectsService.attachToSession(sessionId)
-        scope.launch { applyProfileFor(currentOutputAddress()) }
+        followOutput(currentOutputAddress())
     }
 
     private fun onOutputConnected(device: AudioDeviceInfo) {
@@ -142,24 +142,30 @@ class AudioOutputController @Inject constructor(
             device.type in ActiveAudioOutput.USB_TYPES -> AudioEffectsService.USB_ADDRESS
             else -> AudioEffectsService.WIRED_ADDRESS
         }
+        followOutput(address)
         scope.launch {
             deviceProfileDao.updateLastConnected(address, System.currentTimeMillis())
-            applyProfileFor(address)
-            resumeAfterConnect()
+            resumeAfterConnect(address)
         }
     }
 
-    private suspend fun applyProfileFor(address: String) {
-        if (address == AudioEffectsService.USB_ADDRESS && deviceProfileDao.getProfileByAddress(address) == null) {
-            deviceProfileDao.insert(
+    /**
+     * Selected at once, in callback order, so no later event can be overtaken by a stale one.
+     * A first USB DAC gets its profile afterwards, and the selection follows the new row.
+     */
+    private fun followOutput(address: String) {
+        audioEffectsService.selectOutput(address)
+        if (address != AudioEffectsService.USB_ADDRESS) return
+        scope.launch {
+            if (deviceProfileDao.getProfileByAddress(address) != null) return@launch
+            deviceProfileDao.insertIfAbsent(
                 DeviceProfileEntity(name = "", deviceAddress = address, deviceType = USB_TYPE)
                     .withTemplate(OutputTemplate.USB_DAC),
             )
         }
-        audioEffectsService.applyProfileFor(address)
     }
 
-    private suspend fun resumeAfterConnect() {
+    private suspend fun resumeAfterConnect(address: String) {
         val player = exoPlayer ?: return
         val prefs = bluetoothPrefs
         if (!pausedByDisconnect || player.mediaItemCount == 0 || prefs.resumeOnConnect != RESUME_ON_CONNECT) return
@@ -167,8 +173,7 @@ class AudioOutputController @Inject constructor(
         if (!isInForeground()) return
         val delayMs = prefs.resumeDelay.toLong()
         if (delayMs > 0) delay(delayMs)
-        // The offset belongs to the headphones; their profile is already applied by now.
-        applyAvSync(player, audioEffectsService.activeProfile.value?.bluetoothDelayMs ?: 0)
+        applyAvSync(player, deviceProfileDao.getProfileByAddress(address)?.bluetoothDelayMs ?: 0)
         if (pausedByDisconnect) player.play()
     }
 

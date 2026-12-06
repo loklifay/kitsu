@@ -65,7 +65,7 @@ class EqualizerViewModel @Inject constructor(
 ) : ViewModel() {
 
     private val address: String = savedStateHandle.toRoute<EqualizerRoute>().address
-        ?: audioEffectsService.activeAddress.value
+        ?: audioEffectsService.activeOutput.value.address
 
     init {
         // The built-in outputs have no "add profile" step; the row is created on first open.
@@ -321,9 +321,6 @@ class EqualizerViewModel @Inject constructor(
             // Read from the table: [profile] lags behind a write, so two quick edits would lose the first.
             val current = deviceProfileDao.getProfileByAddress(address) ?: profile.filterNotNull().first()
             deviceProfileDao.update(transform(current))
-        }
-        if (audioEffectsService.activeAddress.value == address) {
-            audioEffectsService.reapplyActiveProfile()
         }
     }
 

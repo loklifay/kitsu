@@ -11,13 +11,18 @@ import dev.loklifay.kitsu.data.local.entity.DeviceProfileEntity
 import dev.loklifay.kitsu.domain.model.CrossfeedPreset
 import dev.loklifay.kitsu.util.KitsuLog
 import io.mockk.coEvery
+import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.Optional
 import java.util.UUID
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -41,7 +46,13 @@ import org.robolectric.shadows.ShadowAudioEffect
 @Config(shadows = [ShadowCountingAudioEffect::class, ShadowCountingEqualizer::class])
 class AudioEffectEnginesTest {
 
-    private val dao = mockk<DeviceProfileDao>()
+    private val stored = MutableStateFlow(emptyMap<String, DeviceProfileEntity>())
+    private val dao = mockk<DeviceProfileDao> {
+        every { observeProfileByAddress(any()) } answers {
+            val address = firstArg<String>()
+            stored.map { it[address] }
+        }
+    }
     private val dspSettings = AudioDspSettings()
     private val storedRefusals = slot<String>()
     private val preferences = mockk<UserPreferencesRepository>(relaxed = true) {
@@ -64,22 +75,22 @@ class AudioEffectEnginesTest {
 
     @Test
     fun `a switched-off profile builds no engine at all`() = runTest {
-        coEvery { dao.getProfileByAddress(ADDRESS) } returns profile(isActive = false)
+        store(profile(isActive = false))
         val service = service()
 
         service.attached(SESSION_ID)
-        service.applyProfileFor(ADDRESS)
+        service.selected(ADDRESS)
 
         assertEquals(emptyList<UUID>(), BuiltEngines.built)
     }
 
     @Test
     fun `a graphic profile builds the equalizer and nothing beside it`() = runTest {
-        coEvery { dao.getProfileByAddress(ADDRESS) } returns profile()
+        store(profile())
         val service = service()
 
         service.attached(SESSION_ID)
-        service.applyProfileFor(ADDRESS)
+        service.selected(ADDRESS)
 
         assertEquals(listOf(AudioEffect.EFFECT_TYPE_EQUALIZER), BuiltEngines.built)
     }
@@ -87,13 +98,12 @@ class AudioEffectEnginesTest {
     @Test
     fun `an engine the device refuses is asked once, remembered, and kept out of the log`() = runTest {
         BuiltEngines.refused = AudioEffect.EFFECT_TYPE_BASS_BOOST
-        coEvery { dao.getProfileByAddress(ADDRESS) } returns
-            profile(eqMode = AudioEffectsService.EQ_MODE_PARAMETRIC, bassBoost = HALF_STRENGTH)
+        store(profile(eqMode = AudioEffectsService.EQ_MODE_PARAMETRIC, bassBoost = HALF_STRENGTH))
         val service = service()
 
         service.attached(SESSION_ID)
-        service.applyProfileFor(ADDRESS)
-        service.applyProfileFor(ADDRESS)
+        service.selected(ADDRESS)
+        service.selected(ADDRESS)
 
         assertEquals(listOf(AudioEffect.EFFECT_TYPE_BASS_BOOST), BuiltEngines.built)
         assertFalse(service.availability.value.bassBoost)
@@ -103,12 +113,11 @@ class AudioEffectEnginesTest {
 
     @Test
     fun `what the device has no engine for is handed to the app's own filters`() = runTest {
-        coEvery { dao.getProfileByAddress(ADDRESS) } returns
-            profile(bassBoost = HALF_STRENGTH, virtualizer = HALF_STRENGTH)
+        store(profile(bassBoost = HALF_STRENGTH, virtualizer = HALF_STRENGTH))
         val service = service()
 
         service.attached(SESSION_ID)
-        service.applyProfileFor(ADDRESS)
+        service.selected(ADDRESS)
 
         // The platform lists a bass boost engine and no virtualizer, so only the second is ours.
         assertEquals(0, dspSettings.config.bassBoost)
@@ -118,27 +127,26 @@ class AudioEffectEnginesTest {
     /** Crossfeed stands in for a pair of speakers, which the phone's own speaker already is. */
     @Test
     fun `crossfeed reaches the filters on headphones and never on the phone speaker`() = runTest {
-        coEvery { dao.getProfileByAddress(ADDRESS) } returns profile(crossfeed = CrossfeedPreset.CHU_MOY.key)
-        coEvery { dao.getProfileByAddress(AudioEffectsService.WIRED_ADDRESS) } returns
-            profile(address = AudioEffectsService.WIRED_ADDRESS, crossfeed = CrossfeedPreset.CHU_MOY.key)
+        store(profile(crossfeed = CrossfeedPreset.CHU_MOY.key))
+        store(profile(address = AudioEffectsService.WIRED_ADDRESS, crossfeed = CrossfeedPreset.CHU_MOY.key))
         val service = service()
         service.attached(SESSION_ID)
 
-        service.applyProfileFor(ADDRESS)
+        service.selected(ADDRESS)
         assertEquals(CrossfeedPreset.OFF, dspSettings.config.crossfeed)
 
-        service.applyProfileFor(AudioEffectsService.WIRED_ADDRESS)
+        service.selected(AudioEffectsService.WIRED_ADDRESS)
         assertEquals(CrossfeedPreset.CHU_MOY, dspSettings.config.crossfeed)
     }
 
     @Test
     fun `an engine that refuses hands its slider to the app's own filters too`() = runTest {
         BuiltEngines.refused = AudioEffect.EFFECT_TYPE_BASS_BOOST
-        coEvery { dao.getProfileByAddress(ADDRESS) } returns profile(bassBoost = HALF_STRENGTH)
+        store(profile(bassBoost = HALF_STRENGTH))
         val service = service()
 
         service.attached(SESSION_ID)
-        service.applyProfileFor(ADDRESS)
+        service.selected(ADDRESS)
 
         assertEquals(HALF_STRENGTH, dspSettings.config.bassBoost)
     }
@@ -146,10 +154,10 @@ class AudioEffectEnginesTest {
     @Test
     fun `the probe asks again for an engine that was refused before`() = runTest {
         BuiltEngines.refused = AudioEffect.EFFECT_TYPE_BASS_BOOST
-        coEvery { dao.getProfileByAddress(ADDRESS) } returns profile(bassBoost = HALF_STRENGTH)
+        store(profile(bassBoost = HALF_STRENGTH))
         val service = service()
         service.attached(SESSION_ID)
-        service.applyProfileFor(ADDRESS)
+        service.selected(ADDRESS)
         // The platform reports the engine as available again.
         BuiltEngines.reset()
 
@@ -166,10 +174,67 @@ class AudioEffectEnginesTest {
         assertNull(service().probeEngines())
     }
 
+    @Test
+    fun `an output read late does not overtake the one selected after it`() = runTest {
+        val reading = CompletableDeferred<Unit>()
+        val released = CompletableDeferred<Unit>()
+        every { dao.observeProfileByAddress(BUDS) } returns flow {
+            reading.complete(Unit)
+            released.await()
+            emit(profile(address = BUDS, outputGain = HALF_GAIN))
+        }
+        store(profile(address = AudioEffectsService.WIRED_ADDRESS, outputGain = QUARTER_GAIN))
+        val service = service()
+
+        service.selectOutput(BUDS)
+        reading.await()
+        service.selected(AudioEffectsService.WIRED_ADDRESS)
+        released.complete(Unit)
+        // One task at a time on the chain's thread: once the probe is through, a late read would have landed.
+        service.probeEngines()
+
+        assertEquals(AudioEffectsService.WIRED_ADDRESS, service.activeOutput.value.address)
+        assertEquals(AudioEffectsService.WIRED_ADDRESS, service.activeOutput.value.profile?.deviceAddress)
+        assertEquals(QUARTER_GAIN, dspSettings.config.gainPercent)
+    }
+
+    @Test
+    fun `deleting the active output's profile leaves the chain neutral`() = runTest {
+        store(profile(address = BUDS, outputGain = HALF_GAIN))
+        val service = service()
+        service.selected(BUDS)
+
+        stored.value = emptyMap()
+        service.activeOutput.first { it.profile == null }
+
+        assertEquals(AudioDspConfig.NEUTRAL, dspSettings.config)
+    }
+
+    @Test
+    fun `a profile stored for the active output applies at once`() = runTest {
+        val service = service()
+        service.selected(BUDS)
+
+        store(profile(address = BUDS, outputGain = HALF_GAIN))
+        service.activeOutput.first { it.profile != null }
+
+        assertEquals(HALF_GAIN, dspSettings.config.gainPercent)
+    }
+
     /** The chain works its own thread, so a test waits for the session before it asks anything. */
     private suspend fun AudioEffectsService.attached(sessionId: Int) {
         attachToSession(sessionId)
         isAttached.first { it }
+    }
+
+    /** Waits until the chain has applied whatever is stored for [address]. */
+    private suspend fun AudioEffectsService.selected(address: String) {
+        selectOutput(address)
+        activeOutput.first { it.address == address && it.profile == stored.value[address] }
+    }
+
+    private fun store(profile: DeviceProfileEntity) {
+        stored.value += profile.deviceAddress to profile
     }
 
     private fun service() = AudioEffectsService(
@@ -186,6 +251,7 @@ class AudioEffectEnginesTest {
         virtualizer: Int = 0,
         address: String = ADDRESS,
         crossfeed: String = CrossfeedPreset.OFF.key,
+        outputGain: Int = AudioDspConfig.MAX_GAIN_PERCENT,
     ) = DeviceProfileEntity(
         name = "",
         deviceAddress = address,
@@ -194,6 +260,7 @@ class AudioEffectEnginesTest {
         bassBoost = bassBoost,
         virtualizer = virtualizer,
         crossfeed = crossfeed,
+        outputGain = outputGain,
         isActive = isActive,
     )
 
@@ -209,6 +276,9 @@ class AudioEffectEnginesTest {
         const val ADDRESS = AudioEffectsService.SPEAKER_ADDRESS
         const val SESSION_ID = 42
         const val HALF_STRENGTH = 500
+        const val HALF_GAIN = 50
+        const val QUARTER_GAIN = 25
+        const val BUDS = "AA:BB:CC:DD:EE:FF"
     }
 }
 
