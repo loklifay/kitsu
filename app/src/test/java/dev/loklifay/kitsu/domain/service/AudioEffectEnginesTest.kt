@@ -58,7 +58,6 @@ class AudioEffectEnginesTest {
         coEvery { readPreference(PreferenceKeys.REFUSED_AUDIO_EFFECTS, "") } returns ""
         coEvery { updatePreference(PreferenceKeys.REFUSED_AUDIO_EFFECTS, any()) } answers {
             storedRefusals.complete(secondArg())
-            Unit
         }
     }
     private val logged = mutableListOf<String>()
