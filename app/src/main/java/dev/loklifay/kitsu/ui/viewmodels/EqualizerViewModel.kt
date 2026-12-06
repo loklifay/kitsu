@@ -148,7 +148,7 @@ class EqualizerViewModel @Inject constructor(
         )
 
     /** Any field of the profile the screen names, brought inside its range on the way. */
-    fun updateProfile(transform: (DeviceProfileEntity) -> DeviceProfileEntity) = edit { transform(it).normalized() }
+    fun updateProfile(transform: (DeviceProfileEntity) -> DeviceProfileEntity) = edit(transform)
 
     /** A profile that has never been parametric starts from the curve it already sounds like. */
     fun setEqMode(mode: String) = edit { current ->
@@ -320,7 +320,7 @@ class EqualizerViewModel @Inject constructor(
         editLock.withLock {
             // Read from the table: [profile] lags behind a write, so two quick edits would lose the first.
             val current = deviceProfileDao.getProfileByAddress(address) ?: profile.filterNotNull().first()
-            deviceProfileDao.update(transform(current))
+            deviceProfileDao.update(transform(current).normalized())
         }
     }
 
@@ -366,7 +366,7 @@ private fun DeviceProfileEntity.withCurve(curve: EqCurve) = copy(
     balance = curve.balance,
     outputGain = curve.outputGain,
     crossfeed = curve.crossfeed,
-).normalized()
+)
 
 /** Both curves, as [EqualizerViewModel.selectPreset] writes them, so the graphic mode has its approximation. */
 private fun DeviceProfileEntity.withAutoEq(presetName: String, bands: List<ParametricBand>) = copy(
