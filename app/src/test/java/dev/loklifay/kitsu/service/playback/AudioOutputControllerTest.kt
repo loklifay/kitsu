@@ -58,7 +58,11 @@ class AudioOutputControllerTest {
     }
 
     private val trackParameters = mockk<TrackPlaybackParameters> {
-        every { setBaseSpeed(any()) } returns true
+        // PlaybackParameters refuses a speed that is not positive.
+        every { setBaseSpeed(any()) } answers {
+            require(firstArg<Float>() > 0f)
+            true
+        }
     }
 
     private fun attach(prefs: BluetoothPreferences = BluetoothPreferences(), profile: DeviceProfileEntity? = null) {
@@ -196,6 +200,16 @@ class AudioOutputControllerTest {
         attach(profile = buds)
 
         activeProfile.value = buds.copy(eqPreset = "Rock")
+
+        verify(exactly = 1) { trackParameters.setBaseSpeed(1.5f) }
+    }
+
+    @Test
+    fun `a stored speed of zero does not stop later speeds from applying`() {
+        val buds = DeviceProfileEntity(name = "Buds", deviceAddress = "00:11:22:33:44:55", playbackSpeed = 0)
+        attach(profile = buds)
+
+        activeProfile.value = buds.copy(playbackSpeed = 150)
 
         verify(exactly = 1) { trackParameters.setBaseSpeed(1.5f) }
     }

@@ -38,6 +38,7 @@ import dev.loklifay.kitsu.domain.model.Track
 import dev.loklifay.kitsu.service.playback.countsAsHeard
 import dev.loklifay.kitsu.service.playback.decodeTrackParameters
 import dev.loklifay.kitsu.service.playback.encodeTrackParameters
+import dev.loklifay.kitsu.util.KitsuLog
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.random.Random
@@ -390,30 +391,41 @@ class LibraryStateBackup @Inject constructor(
     /** A profile already configured on this device wins: it is the one that matches its hardware. */
     private suspend fun restoreProfiles(profiles: List<AudioProfileExport>): Int {
         var restored = 0
+        var adjusted = 0
         for (profile in profiles) {
             if (deviceProfileDao.getProfileByAddress(profile.deviceAddress) != null) continue
-            deviceProfileDao.insert(profile.toEntity())
+            val entity = profile.toEntity()
+            val normalized = entity.normalized()
+            if (normalized != entity) adjusted++
+            deviceProfileDao.insert(normalized)
             restored++
         }
+        if (adjusted > 0) KitsuLog.w(TAG, "Brought $adjusted imported audio profiles into range")
         return restored
     }
 
     /** A preset already on this device wins: it is the one the user has been listening to. */
     private suspend fun restorePresets(presets: List<EqPresetExport>) {
+        var adjusted = 0
         for (preset in presets) {
             if (eqPresetDao.getByName(preset.name) != null) continue
-            eqPresetDao.upsert(
-                EqPresetEntity(
-                    name = preset.name,
-                    bandLevels = preset.bandLevels,
-                    parametricBands = preset.parametricBands,
-                    source = preset.source,
-                ),
+            val restored = EqPresetEntity(
+                name = preset.name,
+                bandLevels = normalizedBandLevels(preset.bandLevels),
+                parametricBands = normalizedParametricBands(preset.parametricBands),
+                source = preset.source,
             )
+            if (restored.bandLevels != preset.bandLevels || restored.parametricBands != preset.parametricBands) {
+                adjusted++
+            }
+            eqPresetDao.upsert(restored)
         }
+        if (adjusted > 0) KitsuLog.w(TAG, "Brought $adjusted imported equalizer presets into range")
     }
 
     private companion object {
+        const val TAG = "LibraryStateBackup"
+
         /** SQLite takes a bounded number of bound variables per statement. */
         const val WRITE_CHUNK = 200
 

@@ -5,11 +5,9 @@ import androidx.datastore.preferences.core.emptyPreferences
 import androidx.media3.common.PlaybackParameters
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
-import dev.loklifay.kitsu.data.LibraryGraphWriter
 import dev.loklifay.kitsu.data.datastore.PreferenceKeys
 import dev.loklifay.kitsu.data.datastore.UserPreferencesRepository
 import dev.loklifay.kitsu.data.local.KitsuDatabase
-import dev.loklifay.kitsu.data.local.RoomTransactionRunner
 import dev.loklifay.kitsu.data.local.dao.QueueRow
 import dev.loklifay.kitsu.data.local.dao.SourceWindow
 import dev.loklifay.kitsu.data.local.entity.AlbumEntity
@@ -23,7 +21,6 @@ import dev.loklifay.kitsu.data.local.entity.RadioStationEntity
 import dev.loklifay.kitsu.data.local.entity.TrackEntity
 import dev.loklifay.kitsu.data.local.entity.TrackStatsEntity
 import dev.loklifay.kitsu.data.playlist.TrackMatcher
-import dev.loklifay.kitsu.data.repository.QueueRepository
 import dev.loklifay.kitsu.data.repository.QueueSourceRepository
 import dev.loklifay.kitsu.data.repository.StoredSourceList
 import dev.loklifay.kitsu.domain.model.PlaybackSource
@@ -611,38 +608,7 @@ class LibraryStateBackupTest {
         database.trackDao().setFavorite(ODD_LOOK, false)
     }
 
-    private fun backup() = LibraryStateBackup(
-        transactions = RoomTransactionRunner(database),
-        trackDao = database.trackDao(),
-        trackStatsDao = database.trackStatsDao(),
-        historyDao = database.playbackHistoryDao(),
-        bookmarkDao = database.bookmarkDao(),
-        lyricsOffsetDao = database.lyricsOffsetDao(),
-        userLyricsDao = database.userLyricsDao(),
-        deviceProfileDao = database.deviceProfileDao(),
-        eqPresetDao = database.eqPresetDao(),
-        queueDao = database.queueDao(),
-        queues = QueueRepository(database.queueDao(), preferences),
-        queueSources = QueueSourceRepository(database.queueSourceDao()),
-        portableSources = PortableSources(
-            folderDao = database.folderDao(),
-            albumDao = database.albumDao(),
-            artistDao = database.artistDao(),
-            playlistDao = database.playlistDao(),
-        ),
-        graphWriter = LibraryGraphWriter(
-            trackDao = database.trackDao(),
-            albumDao = database.albumDao(),
-            artistDao = database.artistDao(),
-            folderDao = database.folderDao(),
-            playlistDao = database.playlistDao(),
-            preferences = preferences,
-            transactions = RoomTransactionRunner(database),
-        ),
-        preferences = preferences,
-        radioStationDao = database.radioStationDao(),
-        folderDao = database.folderDao(),
-    )
+    private fun backup() = libraryStateBackup(database, preferences)
 
     /** A matcher over a library holding exactly [trackIds]; anything else reads as missing. */
     private fun matcherOf(vararg trackIds: Long) = TrackMatcher(trackIds.map(::domainTrack))

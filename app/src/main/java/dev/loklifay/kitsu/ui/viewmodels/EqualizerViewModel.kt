@@ -11,25 +11,24 @@ import dev.loklifay.kitsu.data.local.dao.DeviceProfileDao
 import dev.loklifay.kitsu.data.local.dao.EqPresetDao
 import dev.loklifay.kitsu.data.local.entity.DeviceProfileEntity
 import dev.loklifay.kitsu.data.local.entity.EqPresetEntity
-import dev.loklifay.kitsu.domain.model.CrossfeedPreset
 import dev.loklifay.kitsu.domain.model.EqCurve
 import dev.loklifay.kitsu.domain.model.OutputMode
-import dev.loklifay.kitsu.domain.model.OutputPolicy
 import dev.loklifay.kitsu.domain.model.ParametricBand
 import dev.loklifay.kitsu.domain.model.clamped
 import dev.loklifay.kitsu.domain.model.decodeBandLevels
 import dev.loklifay.kitsu.domain.model.decodeParametricBands
 import dev.loklifay.kitsu.domain.model.encodeBandLevels
 import dev.loklifay.kitsu.domain.model.encodeParametricBands
-import dev.loklifay.kitsu.domain.service.AudioDspConfig
 import dev.loklifay.kitsu.domain.service.AudioEffectAvailability
 import dev.loklifay.kitsu.domain.service.AudioEffectsService
+import dev.loklifay.kitsu.domain.service.DeviceProfileLimits
 import dev.loklifay.kitsu.domain.service.DeviceProfileSeed
 import dev.loklifay.kitsu.domain.service.DynamicsProcessingManager
 import dev.loklifay.kitsu.domain.service.EqCurveFileService
 import dev.loklifay.kitsu.domain.service.EqualizerManager
 import dev.loklifay.kitsu.domain.service.ImportedCurve
 import dev.loklifay.kitsu.domain.service.OutputTemplate
+import dev.loklifay.kitsu.domain.service.normalized
 import dev.loklifay.kitsu.domain.service.withTemplate
 import dev.loklifay.kitsu.ui.navigation.EqualizerRoute
 import javax.inject.Inject
@@ -149,7 +148,7 @@ class EqualizerViewModel @Inject constructor(
         )
 
     /** Any field of the profile the screen names, brought inside its range on the way. */
-    fun updateProfile(transform: (DeviceProfileEntity) -> DeviceProfileEntity) = edit { transform(it).clamped() }
+    fun updateProfile(transform: (DeviceProfileEntity) -> DeviceProfileEntity) = edit { transform(it).normalized() }
 
     /** A profile that has never been parametric starts from the curve it already sounds like. */
     fun setEqMode(mode: String) = edit { current ->
@@ -206,7 +205,7 @@ class EqualizerViewModel @Inject constructor(
     fun setBandLevel(bandIndex: Int, levelMb: Int) = edit { current ->
         if (bandIndex !in 0 until EqualizerManager.BAND_COUNT) return@edit current
         val levels = levelsOf(current).toMutableList()
-        levels[bandIndex] = levelMb.coerceIn(MIN_LEVEL_MB, MAX_LEVEL_MB)
+        levels[bandIndex] = levelMb.coerceIn(DeviceProfileLimits.MIN_LEVEL_MB, DeviceProfileLimits.MAX_LEVEL_MB)
         current.copy(
             eqPreset = AudioEffectsService.CUSTOM_PRESET,
             customBandLevels = encodeBandLevels(levels),
@@ -335,24 +334,9 @@ class EqualizerViewModel @Inject constructor(
             ?: EqualizerManager.PRESETS.first().bandLevels
         ).let(EqualizerManager::tenBandLevels)
 
-    companion object {
-        /** Millibel range the presets are authored in; the device's own range clamps it on apply. */
-        const val MIN_LEVEL_MB = -1500
-        const val MAX_LEVEL_MB = 1500
-
-        /** Android's AudioEffect strength scale. */
-        const val MAX_STRENGTH = 1000
-
-        /** Playback speed in percent, the same range the wheel in the player menu offers. */
-        const val MIN_SPEED_PERCENT = 50
-        const val MAX_SPEED_PERCENT = 200
-        const val DEFAULT_SPEED_PERCENT = 100
-
-        /** How far the A/V-sync offset reaches in either direction. */
-        const val MAX_DELAY_MS = 500
-
-        private const val SUBSCRIPTION_MS = 5_000L
-        private const val EMPTY_BANDS = "[]"
+    private companion object {
+        const val SUBSCRIPTION_MS = 5_000L
+        const val EMPTY_BANDS = "[]"
     }
 }
 
@@ -364,26 +348,6 @@ sealed interface CurveFileResult {
     data class Imported(val name: String) : CurveFileResult
     data object Failed : CurveFileResult
 }
-
-/** Every number the screen can set, held inside the range the audio chain accepts. */
-private fun DeviceProfileEntity.clamped() = copy(
-    bassBoost = bassBoost.coerceIn(0, EqualizerViewModel.MAX_STRENGTH),
-    virtualizer = virtualizer.coerceIn(0, EqualizerViewModel.MAX_STRENGTH),
-    balance = balance.coerceIn(AudioDspConfig.MIN_BALANCE, AudioDspConfig.MAX_BALANCE),
-    outputGain = outputGain.coerceIn(0, AudioDspConfig.MAX_GAIN_PERCENT),
-    crossfeed = CrossfeedPreset.fromKey(crossfeed).key,
-    outputMode = OutputMode.fromKey(outputMode).key,
-    replayGainMode = OutputPolicy.replayGainOverride(replayGainMode)?.key.orEmpty(),
-    processingOutput = OutputPolicy.processingOutputOverride(processingOutput)?.key.orEmpty(),
-    playbackSpeed = playbackSpeed.coerceIn(
-        EqualizerViewModel.MIN_SPEED_PERCENT,
-        EqualizerViewModel.MAX_SPEED_PERCENT,
-    ),
-    bluetoothDelayMs = bluetoothDelayMs.coerceIn(
-        -EqualizerViewModel.MAX_DELAY_MS,
-        EqualizerViewModel.MAX_DELAY_MS,
-    ),
-)
 
 private fun DeviceProfileEntity.toCurve(levels: List<Int>) = EqCurve(
     name = eqPreset,
@@ -405,7 +369,7 @@ private fun DeviceProfileEntity.withCurve(curve: EqCurve) = copy(
     balance = curve.balance,
     outputGain = curve.outputGain,
     crossfeed = curve.crossfeed,
-).clamped()
+).normalized()
 
 /** Both curves, as [EqualizerViewModel.selectPreset] writes them, so the graphic mode has its approximation. */
 private fun DeviceProfileEntity.withAutoEq(presetName: String, bands: List<ParametricBand>) = copy(

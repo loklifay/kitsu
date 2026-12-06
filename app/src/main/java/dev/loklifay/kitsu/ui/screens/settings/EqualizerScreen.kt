@@ -46,6 +46,7 @@ import dev.loklifay.kitsu.domain.model.ReplayGainMode
 import dev.loklifay.kitsu.domain.service.AudioDspConfig
 import dev.loklifay.kitsu.domain.service.AudioEffectAvailability
 import dev.loklifay.kitsu.domain.service.AudioEffectsService
+import dev.loklifay.kitsu.domain.service.DeviceProfileLimits
 import dev.loklifay.kitsu.domain.service.OutputTemplate
 import dev.loklifay.kitsu.ui.components.common.ActionGroup
 import dev.loklifay.kitsu.ui.components.common.ActionRow
@@ -336,7 +337,7 @@ fun EqualizerScreen(onNavigateBack: () -> Unit = {}, viewModel: EqualizerViewMod
                         title = stringResource(R.string.eq_speed),
                         icon = lucide(Lucide.drawable.lucide_ic_gauge),
                         subtitle = stringResource(R.string.eq_speed_desc),
-                        value = (profile?.playbackSpeed ?: EqualizerViewModel.DEFAULT_SPEED_PERCENT).toFloat(),
+                        value = (profile?.playbackSpeed ?: DeviceProfileLimits.DEFAULT_SPEED_PERCENT).toFloat(),
                         onValueChange = { value ->
                             viewModel.updateProfile { it.copy(playbackSpeed = value.roundToInt()) }
                         },
@@ -372,7 +373,7 @@ fun EqualizerScreen(onNavigateBack: () -> Unit = {}, viewModel: EqualizerViewMod
                         onValueChange = { value ->
                             viewModel.updateProfile { it.copy(bassBoost = value.roundToInt()) }
                         },
-                        valueRange = 0f..EqualizerViewModel.MAX_STRENGTH.toFloat(),
+                        valueRange = 0f..DeviceProfileLimits.MAX_STRENGTH.toFloat(),
                         valueLabel = { percentLabel(it) },
                     )
                     SliderSettingsTile(
@@ -387,7 +388,7 @@ fun EqualizerScreen(onNavigateBack: () -> Unit = {}, viewModel: EqualizerViewMod
                         onValueChange = { value ->
                             viewModel.updateProfile { it.copy(virtualizer = value.roundToInt()) }
                         },
-                        valueRange = 0f..EqualizerViewModel.MAX_STRENGTH.toFloat(),
+                        valueRange = 0f..DeviceProfileLimits.MAX_STRENGTH.toFloat(),
                         valueLabel = { percentLabel(it) },
                     )
                     SettingsTile(
@@ -643,7 +644,7 @@ private fun balanceLabel(context: Context, balance: Int): String = when {
     else -> context.getString(R.string.eq_balance_center)
 }
 
-private fun percentLabel(value: Float) = "${value.roundToInt() * PERCENT / EqualizerViewModel.MAX_STRENGTH}%"
+private fun percentLabel(value: Float) = "${value.roundToInt() * PERCENT / DeviceProfileLimits.MAX_STRENGTH}%"
 
 /** What the engine probe found, named the way the sliders above are named. */
 private fun probeMessage(context: Context, found: AudioEffectAvailability?): String {
@@ -708,7 +709,7 @@ private fun VerticalSlider(value: Float, onValueChange: (Float) -> Unit) {
             value = live,
             onValueChange = { live = it },
             onValueChangeFinished = { onValueChange(live) },
-            valueRange = EqualizerViewModel.MIN_LEVEL_MB.toFloat()..EqualizerViewModel.MAX_LEVEL_MB.toFloat(),
+            valueRange = DeviceProfileLimits.MIN_LEVEL_MB.toFloat()..DeviceProfileLimits.MAX_LEVEL_MB.toFloat(),
             modifier = Modifier
                 .graphicsLayer { rotationZ = -QUARTER_TURN }
                 .layout { measurable, constraints ->
@@ -749,8 +750,8 @@ private const val CURVE_FILE_EXTENSION = ".json"
 private val CURVE_IMPORT_MIME_TYPES = arrayOf("application/json", "text/plain", "application/octet-stream")
 
 private val SPEED_RANGE =
-    EqualizerViewModel.MIN_SPEED_PERCENT.toFloat()..EqualizerViewModel.MAX_SPEED_PERCENT.toFloat()
-private val DELAY_RANGE = -EqualizerViewModel.MAX_DELAY_MS.toFloat()..EqualizerViewModel.MAX_DELAY_MS.toFloat()
+    DeviceProfileLimits.MIN_SPEED_PERCENT.toFloat()..DeviceProfileLimits.MAX_SPEED_PERCENT.toFloat()
+private val DELAY_RANGE = -DeviceProfileLimits.MAX_DELAY_MS.toFloat()..DeviceProfileLimits.MAX_DELAY_MS.toFloat()
 
 /** Fifty-millisecond detents across the ±500 ms the offset spans. */
 private const val DELAY_STEPS = 19

@@ -23,6 +23,7 @@ import dev.loklifay.kitsu.domain.service.ActiveAudioOutput.Companion.isBluetooth
 import dev.loklifay.kitsu.domain.service.ActiveAudioOutput.Companion.isHeadphoneOutput
 import dev.loklifay.kitsu.domain.service.ActiveAudioOutput.Companion.readableAddress
 import dev.loklifay.kitsu.domain.service.AudioEffectsService
+import dev.loklifay.kitsu.domain.service.DeviceProfileLimits
 import dev.loklifay.kitsu.domain.service.OutputTemplate
 import dev.loklifay.kitsu.domain.service.withTemplate
 import dev.loklifay.kitsu.service.PlaybackComponent
@@ -183,9 +184,14 @@ class AudioOutputController @Inject constructor(
             appliedSpeed = null
             return
         }
-        val key = profile.deviceAddress to profile.playbackSpeed
+        // Media3 rejects a speed that is not positive, which would end this collector for good.
+        val speed = profile.playbackSpeed.coerceIn(
+            DeviceProfileLimits.MIN_SPEED_PERCENT,
+            DeviceProfileLimits.MAX_SPEED_PERCENT,
+        )
+        val key = profile.deviceAddress to speed
         if (key == appliedSpeed) return
-        if (trackParameters.setBaseSpeed(profile.playbackSpeed / PERCENT)) appliedSpeed = key
+        if (trackParameters.setBaseSpeed(speed / PERCENT)) appliedSpeed = key
     }
 
     /** Negative rewinds to replay what an output clips right after connecting; positive waits before resuming. */
