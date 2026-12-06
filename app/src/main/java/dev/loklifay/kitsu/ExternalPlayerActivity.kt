@@ -83,11 +83,18 @@ class ExternalPlayerActivity : ComponentActivity() {
     @Inject
     lateinit var dynamicColorService: DynamicColorService
 
+    private var playable = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         followSecureMode(userPreferencesRepository)
 
-        val playable = playExternalIntent(intent)
+        // Recreated, it leaves the queue to the service: replaying would restart the first file and unpause it.
+        playable = if (savedInstanceState == null) {
+            playExternalIntent(intent)
+        } else {
+            savedInstanceState.getBoolean(KEY_PLAYABLE).also { if (it) playbackManager.connect() }
+        }
 
         setContent {
             val theme by userPreferencesRepository.themePreferences
@@ -253,6 +260,11 @@ class ExternalPlayerActivity : ComponentActivity() {
         ToastManager.show(message, ToastType.ERROR)
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(KEY_PLAYABLE, playable)
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -304,5 +316,6 @@ class ExternalPlayerActivity : ComponentActivity() {
     companion object {
         private val REMOTE_SCHEMES = setOf("http", "https")
         private const val CLOSE_AFTER_ERROR_MS = 2_500L
+        private const val KEY_PLAYABLE = "playable"
     }
 }
