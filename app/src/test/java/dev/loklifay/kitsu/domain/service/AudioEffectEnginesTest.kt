@@ -13,7 +13,6 @@ import dev.loklifay.kitsu.util.KitsuLog
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
-import io.mockk.slot
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.Optional
@@ -54,10 +53,13 @@ class AudioEffectEnginesTest {
         }
     }
     private val dspSettings = AudioDspSettings()
-    private val storedRefusals = slot<String>()
+    private val storedRefusals = CompletableDeferred<String>()
     private val preferences = mockk<UserPreferencesRepository>(relaxed = true) {
         coEvery { readPreference(PreferenceKeys.REFUSED_AUDIO_EFFECTS, "") } returns ""
-        coEvery { updatePreference(PreferenceKeys.REFUSED_AUDIO_EFFECTS, capture(storedRefusals)) } returns Unit
+        coEvery { updatePreference(PreferenceKeys.REFUSED_AUDIO_EFFECTS, any()) } answers {
+            storedRefusals.complete(secondArg())
+            Unit
+        }
     }
     private val logged = mutableListOf<String>()
 
@@ -108,7 +110,7 @@ class AudioEffectEnginesTest {
         assertEquals(listOf(AudioEffect.EFFECT_TYPE_BASS_BOOST), BuiltEngines.built)
         assertFalse(service.availability.value.bassBoost)
         assertEquals(emptyList<String>(), logged)
-        assertEquals("${Build.FINGERPRINT}|${AudioEffect.EFFECT_TYPE_BASS_BOOST}", storedRefusals.captured)
+        assertEquals("${Build.FINGERPRINT}|${AudioEffect.EFFECT_TYPE_BASS_BOOST}", storedRefusals.await())
     }
 
     @Test
