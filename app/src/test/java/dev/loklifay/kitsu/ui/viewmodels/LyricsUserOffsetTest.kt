@@ -1,5 +1,6 @@
 package dev.loklifay.kitsu.ui.viewmodels
 
+import androidx.media3.common.MediaItem
 import dev.loklifay.kitsu.data.datastore.LyricsPreferences
 import dev.loklifay.kitsu.data.datastore.UserPreferencesRepository
 import dev.loklifay.kitsu.data.local.dao.LyricsOffsetDao
@@ -19,6 +20,7 @@ import dev.loklifay.kitsu.domain.service.TrackLyricsResolver
 import dev.loklifay.kitsu.domain.service.UserLyrics
 import dev.loklifay.kitsu.service.LivePosition
 import dev.loklifay.kitsu.service.PlaybackManager
+import dev.loklifay.kitsu.service.QueueEntry
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -315,6 +317,49 @@ class LyricsUserOffsetTest {
     }
 
     @Test
+    fun `a frozen sync goes back to its nearest occurrence a little before the pointer's line`() = runTest(dispatcher) {
+        val viewModel = loaded(storedOffsetMs = null)
+        backgroundScope.launch { viewModel.syncedTrackQueueIndex.collect {} }
+        viewModel.openEditor(LyricsEditorMode.SYNC)
+        viewModel.sync.tap()
+
+        every { playbackManager.queue.getQueueEntries() } returns queueOf(TRACK, OTHER_TRACK, NEXT_TRACK, TRACK)
+        skipTo(NEXT_TRACK, index = 2)
+        viewModel.returnToSyncedTrack()
+
+        assertEquals(3, viewModel.syncedTrackQueueIndex.value)
+        verify { playbackManager.seekTo(3, 17_000L) }
+    }
+
+    @Test
+    fun `a frozen sync on an untimed line goes back to the start of its track`() = runTest(dispatcher) {
+        stored[TRACK.id] = UserLyricsEntity(TRACK.id, "Своё\nВторое", timed = false, savedAt = 0L)
+        val viewModel = loaded(storedOffsetMs = null)
+        backgroundScope.launch { viewModel.syncedTrackQueueIndex.collect {} }
+        viewModel.openEditor(LyricsEditorMode.SYNC)
+
+        every { playbackManager.queue.getQueueEntries() } returns queueOf(TRACK, NEXT_TRACK)
+        skipTo(NEXT_TRACK, index = 1)
+        viewModel.returnToSyncedTrack()
+
+        verify { playbackManager.seekTo(0, 0L) }
+    }
+
+    @Test
+    fun `a frozen sync offers no way back once the queue no longer holds its track`() = runTest(dispatcher) {
+        val viewModel = loaded(storedOffsetMs = null)
+        backgroundScope.launch { viewModel.syncedTrackQueueIndex.collect {} }
+        viewModel.openEditor(LyricsEditorMode.SYNC)
+
+        every { playbackManager.queue.getQueueEntries() } returns queueOf(NEXT_TRACK, OTHER_TRACK)
+        skipTo(NEXT_TRACK, index = 0)
+        viewModel.returnToSyncedTrack()
+
+        assertNull(viewModel.syncedTrackQueueIndex.value)
+        verify(exactly = 0) { playbackManager.seekTo(any<Int>(), any()) }
+    }
+
+    @Test
     fun `own lyrics and an offset a backup brought in reach the loaded panel`() = runTest(dispatcher) {
         val viewModel = loaded(storedOffsetMs = null)
         stored[TRACK.id] = UserLyricsEntity(TRACK.id, "[00:11.00] Из копии", timed = true, savedAt = 0L)
@@ -436,6 +481,17 @@ class LyricsUserOffsetTest {
         return viewModel
     }
 
+    private fun queueOf(vararg tracks: Track): List<QueueEntry> = tracks.mapIndexed { index, track ->
+        QueueEntry(MediaItem.Builder().setMediaId(track.id.toString()).build(), index)
+    }
+
+    private fun TestScope.skipTo(track: Track, index: Int) {
+        playback.value = PlaybackState(currentTrack = track, currentIndex = index, queueVersion = 1)
+        every { playbackManager.livePosition() } returns
+            LivePosition(mediaId = track.id.toString(), positionMs = POSITION_MS, isPlaying = true)
+        testScheduler.advanceUntilIdle()
+    }
+
     private companion object {
         const val POSITION_MS = 41_000L
         val TRACK = Track(
@@ -448,5 +504,6 @@ class LyricsUserOffsetTest {
             fileSize = 1024,
         )
         val NEXT_TRACK = TRACK.copy(id = 2, filePath = "/music/2.mp3", fileName = "2.mp3")
+        val OTHER_TRACK = TRACK.copy(id = 3, filePath = "/music/3.mp3", fileName = "3.mp3")
     }
 }

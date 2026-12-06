@@ -15,6 +15,7 @@ import dev.loklifay.kitsu.data.datastore.UserPreferencesRepository
 import dev.loklifay.kitsu.data.local.dao.LyricsOffsetDao
 import dev.loklifay.kitsu.di.IoDispatcher
 import dev.loklifay.kitsu.domain.model.ErrorCategory
+import dev.loklifay.kitsu.domain.model.PlaybackState
 import dev.loklifay.kitsu.domain.model.Track
 import dev.loklifay.kitsu.domain.model.ownsFile
 import dev.loklifay.kitsu.domain.service.CachedLyricsVersion
@@ -34,6 +35,7 @@ import dev.loklifay.kitsu.domain.service.shiftedEarlier
 import dev.loklifay.kitsu.service.PlaybackManager
 import dev.loklifay.kitsu.util.KitsuLog
 import javax.inject.Inject
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -214,6 +216,22 @@ class LyricsViewModel @Inject constructor(
     val shownTrack: StateFlow<Track?> = _loadedTrack.asStateFlow()
     private val loadedTrack: Track? get() = _loadedTrack.value
     private var hasLoaded = false
+
+    /**
+     * The timeline index of the track a sync is frozen on, nearest the playing item in playback order;
+     * null while that track plays or once the queue no longer holds it.
+     */
+    val syncedTrackQueueIndex: StateFlow<Int?> = combine(
+        _editState.map { it.isSyncing }.distinctUntilChanged(),
+        _loadedTrack.map { it?.id }.distinctUntilChanged(),
+        playbackState.distinctUntilChanged(::sameQueuePlace),
+    ) { syncing, trackId, state ->
+        if (!syncing || trackId == null || state.currentTrack?.id == trackId) {
+            null
+        } else {
+            nearestQueueIndexOf(trackId, state.currentIndex)
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(SUBSCRIPTION_TIMEOUT_MS), null)
 
     /** A change to the loaded track's own version arrived while the editor was open. */
     private var reloadPending = false
@@ -574,6 +592,24 @@ class LyricsViewModel @Inject constructor(
         playbackManager.seekTo(timing.seekTarget(line))
     }
 
+    /** Plays the synced track again from the line under the pointer, which lifts the freeze. */
+    fun returnToSyncedTrack() {
+        val index = syncedTrackQueueIndex.value ?: return
+        playbackManager.seekTo(index, sync.resumePositionMs())
+    }
+
+    /** Ties go to the earlier occurrence, the one a skip forward left behind. */
+    private fun nearestQueueIndexOf(trackId: Long, currentIndex: Int): Int? {
+        val entries = playbackManager.queue.getQueueEntries()
+        val mediaId = trackId.toString()
+        val current = entries.indexOfFirst { it.timelineIndex == currentIndex }.coerceAtLeast(0)
+        return entries.withIndex()
+            .filter { it.value.mediaItem.mediaId == mediaId }
+            .minByOrNull { abs(it.index - current) }
+            ?.value
+            ?.timelineIndex
+    }
+
     /** Replaces a running lookup, whose answer would belong to another track. */
     private fun launchLyricsWork(block: suspend CoroutineScope.() -> Unit) {
         lyricsJob?.cancel()
@@ -667,6 +703,13 @@ class LyricsViewModel @Inject constructor(
         viewModelScope.launch { userLyrics.save(trackId, lines) }
     }
 }
+
+private fun sameQueuePlace(old: PlaybackState, new: PlaybackState): Boolean =
+    old.currentTrack?.id == new.currentTrack?.id &&
+        old.currentIndex == new.currentIndex &&
+        old.queueVersion == new.queueVersion &&
+        old.queueSize == new.queueSize &&
+        old.shuffleEnabled == new.shuffleEnabled
 
 /** The lyrics as they were before a change the user may take back. */
 data class LyricsSnapshot(

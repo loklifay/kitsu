@@ -230,6 +230,11 @@ class PlaybackManager @Inject constructor(
         state.previewSeek(positionMs)
     }
 
+    /** [index] is a timeline index, as [QueueEntry.timelineIndex] holds it. */
+    fun seekTo(index: Int, positionMs: Long) {
+        browser?.seekTo(index, positionMs)
+    }
+
     fun seekToNext() {
         browser?.seekToNextMediaItem()
     }

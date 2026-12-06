@@ -43,8 +43,8 @@ import dev.loklifay.kitsu.ui.viewmodels.SyncProgress
 import java.util.Locale
 
 /**
- * A tap on a line moves the pointer there and plays from just before it.
- * [frozen]: another track plays, so the taps are kept but nothing can be timed.
+ * A tap on a line moves the pointer there and plays from just before it. [frozen]: another track plays, so
+ * taps are kept but nothing is timed. [onReturn] is null once the queue no longer holds the synced track.
  */
 @Composable
 internal fun LyricsSyncDisplay(
@@ -52,6 +52,7 @@ internal fun LyricsSyncDisplay(
     progress: SyncProgress,
     frozen: Boolean,
     accentColor: Color,
+    onReturn: (() -> Unit)?,
     onTap: () -> Unit,
     onPick: (Int) -> Unit,
     onLineBack: () -> Unit,
@@ -84,6 +85,15 @@ internal fun LyricsSyncDisplay(
             color = if (frozen) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
         )
+        if (frozen && onReturn != null) {
+            Spacer(modifier = Modifier.height(8.dp))
+            SyncStepButton(
+                icon = Lucide.drawable.lucide_ic_skip_back,
+                label = stringResource(R.string.lyrics_sync_back_to_track),
+                enabled = true,
+                onClick = onReturn,
+            )
+        }
         if (pointer >= 0) {
             Text(
                 text = stringResource(R.string.lyrics_sync_line, pointer + 1, lines.size),

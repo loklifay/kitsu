@@ -232,11 +232,15 @@ fun LyricsScreen(
 
                     editState.isSyncing -> {
                         val progress by lyricsViewModel.sync.progress.collectAsStateWithLifecycle()
+                        val syncedTrackQueueIndex by lyricsViewModel.syncedTrackQueueIndex
+                            .collectAsStateWithLifecycle()
+                        val canReturn = syncedTrackQueueIndex != null
                         LyricsSyncDisplay(
                             lines = lyricsLines,
                             progress = progress,
                             frozen = uiState.currentTrack?.id != editedTrack?.id,
                             accentColor = accentColor,
+                            onReturn = if (canReturn) lyricsViewModel::returnToSyncedTrack else null,
                             onTap = lyricsViewModel.sync::tap,
                             onPick = lyricsViewModel.sync::pick,
                             onLineBack = lyricsViewModel.sync::lineBack,

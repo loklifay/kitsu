@@ -90,8 +90,18 @@ class LyricsSync(
         if (!playsSyncedTrack()) return
         val line = lines.value.getOrNull(index) ?: return
         _progress.update { it.copy(lineIndex = index) }
-        if (line.timestampMs > 0L) seekTo((line.timestampMs - LEAD_IN_MS).coerceAtLeast(0L))
+        leadInTo(line)?.let(seekTo)
     }
+
+    /** Where playback picks up for the line under the pointer, as [pick] would play it, or the track's start. */
+    fun resumePositionMs(): Long {
+        val current = lines.value
+        val line = current.getOrNull(_progress.value.lineIndex.coerceAtMost(current.lastIndex)) ?: return 0L
+        return leadInTo(line) ?: 0L
+    }
+
+    private fun leadInTo(line: LyricsLine): Long? =
+        line.timestampMs.takeIf { it > 0L }?.let { (it - LEAD_IN_MS).coerceAtLeast(0L) }
 
     /** Keeps the taps made so far; only a text that was synced before can stop short of its end. */
     fun finishEarly() {
