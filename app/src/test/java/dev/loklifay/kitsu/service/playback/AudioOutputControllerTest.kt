@@ -27,9 +27,9 @@ import io.mockk.verifyOrder
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -52,6 +52,8 @@ class AudioOutputControllerTest {
     private val localListener = slot<Player.Listener>()
     private val deviceCallback = slot<AudioDeviceCallback>()
     private val activeOutput = MutableStateFlow(ActiveProfile())
+    private val bluetoothPreferences = MutableStateFlow(BluetoothPreferences())
+    private val scope = TestScope(UnconfinedTestDispatcher())
     private val profileDao = mockk<DeviceProfileDao>(relaxed = true)
     private val audioEffects = mockk<AudioEffectsService>(relaxed = true) {
         every { activeOutput } returns this@AudioOutputControllerTest.activeOutput
@@ -74,8 +76,9 @@ class AudioOutputControllerTest {
     }
 
     private fun attach(prefs: BluetoothPreferences = BluetoothPreferences(), profile: DeviceProfileEntity? = null) {
+        bluetoothPreferences.value = prefs
         val preferences = mockk<UserPreferencesRepository> {
-            every { bluetoothPreferences } returns flowOf(prefs)
+            every { bluetoothPreferences } returns this@AudioOutputControllerTest.bluetoothPreferences
         }
         activeOutput.value = ActiveProfile(profile = profile)
         AudioOutputController(
@@ -85,7 +88,7 @@ class AudioOutputControllerTest {
             deviceProfileDao = profileDao,
             userPreferencesRepository = preferences,
             trackParameters = trackParameters,
-            scope = TestScope(UnconfinedTestDispatcher()),
+            scope = scope,
         ).attach(
             PlaybackHost(
                 exoPlayer = exoPlayer,
@@ -239,7 +242,50 @@ class AudioOutputControllerTest {
         verify(exactly = 1) { audioEffects.selectOutput(BUDS_ADDRESS) }
     }
 
+    @Test
+    fun `headphones that leave again while the resume waits do not start the speaker`() {
+        attach(BluetoothPreferences(resumeDelay = RESUME_DELAY_MS))
+        connectionsSoFar()
+        headphonesPulledOut()
+        val buds = output(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, id = 7)
+
+        connect(buds)
+        deviceCallback.captured.onAudioDevicesRemoved(arrayOf(buds))
+        scope.advanceUntilIdle()
+
+        verify(exactly = 0) { exoPlayer.play() }
+    }
+
+    @Test
+    fun `a track the user starts while the resume waits is not rewound by the output's offset`() {
+        coEvery { profileDao.getProfileByAddress(BUDS_ADDRESS) } returns
+            DeviceProfileEntity(name = "Buds", deviceAddress = BUDS_ADDRESS, bluetoothDelayMs = -300)
+        attach(BluetoothPreferences(resumeDelay = RESUME_DELAY_MS))
+        connectionsSoFar()
+        headphonesPulledOut()
+
+        connect(output(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, id = 7))
+        localListener.captured.onPlayWhenReadyChanged(true, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
+        scope.advanceUntilIdle()
+
+        verify(exactly = 0) { exoPlayer.seekTo(any<Long>()) }
+    }
+
+    @Test
+    fun `turning the resume off while it waits keeps playback paused`() {
+        attach(BluetoothPreferences(resumeDelay = RESUME_DELAY_MS))
+        connectionsSoFar()
+        headphonesPulledOut()
+
+        connect(output(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, id = 7))
+        bluetoothPreferences.value = BluetoothPreferences(resumeOnConnect = "never", resumeDelay = RESUME_DELAY_MS)
+        scope.advanceUntilIdle()
+
+        verify(exactly = 0) { exoPlayer.play() }
+    }
+
     private companion object {
         const val BUDS_ADDRESS = "00:11:22:33:44:55"
+        const val RESUME_DELAY_MS = 2_000
     }
 }

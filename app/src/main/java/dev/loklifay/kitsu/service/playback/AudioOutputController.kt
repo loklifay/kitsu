@@ -30,6 +30,7 @@ import dev.loklifay.kitsu.service.PlaybackComponent
 import dev.loklifay.kitsu.service.PlaybackHost
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -62,6 +63,10 @@ class AudioOutputController @Inject constructor(
     /** Null until registration has reported the outputs that were already there. */
     private var knownOutputs: Set<Int>? = null
 
+    /** The pending resume, and the id of the output it waits on. */
+    private var resumeJob: Job? = null
+    private var resumingOutputId: Int? = null
+
     private val audioManager: AudioManager
         get() = service.getSystemService(Context.AUDIO_SERVICE) as AudioManager
 
@@ -72,10 +77,13 @@ class AudioOutputController @Inject constructor(
     private val localPlayerListener = object : Player.Listener {
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
             pausedByDisconnect = !playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY
+            if (!pausedByDisconnect) cancelResume()
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
-            if (playbackState == Player.STATE_IDLE) pausedByDisconnect = false
+            if (playbackState != Player.STATE_IDLE) return
+            pausedByDisconnect = false
+            cancelResume()
         }
     }
 
@@ -93,6 +101,7 @@ class AudioOutputController @Inject constructor(
             val gone = removedDevices.filter { it.isHeadphoneOutput() }
             if (gone.isEmpty()) return
             knownOutputs = knownOutputs.orEmpty() - gone.map { it.id }.toSet()
+            if (gone.any { it.id == resumingOutputId }) cancelResume()
             followOutput(currentOutputAddress())
         }
     }
@@ -120,6 +129,7 @@ class AudioOutputController @Inject constructor(
 
     override fun detach() {
         audioManager.unregisterAudioDeviceCallback(deviceCallback)
+        cancelResume()
         knownOutputs = null
         pausedByDisconnect = false
         appliedSpeed = null
@@ -143,10 +153,16 @@ class AudioOutputController @Inject constructor(
             else -> AudioEffectsService.WIRED_ADDRESS
         }
         followOutput(address)
-        scope.launch {
-            deviceProfileDao.updateLastConnected(address, System.currentTimeMillis())
-            resumeAfterConnect(address)
-        }
+        scope.launch { deviceProfileDao.updateLastConnected(address, System.currentTimeMillis()) }
+        cancelResume()
+        resumingOutputId = device.id
+        resumeJob = scope.launch { resumeAfterConnect(address) }
+    }
+
+    private fun cancelResume() {
+        resumeJob?.cancel()
+        resumeJob = null
+        resumingOutputId = null
     }
 
     /**
@@ -165,17 +181,27 @@ class AudioOutputController @Inject constructor(
         }
     }
 
+    /**
+     * The output's A/V offset: negative rewinds to replay what it clips right after connecting, positive waits.
+     * Every wait may outlive the reason to resume, so the conditions are checked again before touching the player.
+     */
     private suspend fun resumeAfterConnect(address: String) {
         val player = exoPlayer ?: return
-        val prefs = bluetoothPrefs
-        if (!pausedByDisconnect || player.mediaItemCount == 0 || prefs.resumeOnConnect != RESUME_ON_CONNECT) return
-        // Past Media3's grace period the service is out of the foreground and a start would be refused.
-        if (!isInForeground()) return
-        val delayMs = prefs.resumeDelay.toLong()
+        if (!mayResume(player)) return
+        val delayMs = bluetoothPrefs.resumeDelay.toLong()
         if (delayMs > 0) delay(delayMs)
-        applyAvSync(player, deviceProfileDao.getProfileByAddress(address)?.bluetoothDelayMs ?: 0)
-        if (pausedByDisconnect) player.play()
+        val offsetMs = deviceProfileDao.getProfileByAddress(address)?.bluetoothDelayMs ?: 0
+        if (offsetMs > 0) delay(offsetMs.toLong())
+        if (!mayResume(player)) return
+        if (offsetMs < 0) player.seekTo((player.currentPosition + offsetMs).coerceAtLeast(0))
+        player.play()
     }
+
+    /** Past Media3's grace period the service is out of the foreground and a start would be refused. */
+    private fun mayResume(player: ExoPlayer): Boolean = pausedByDisconnect &&
+        player.mediaItemCount > 0 &&
+        bluetoothPrefs.resumeOnConnect == RESUME_ON_CONNECT &&
+        isInForeground()
 
     private fun isInForeground(): Boolean = Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
         (service.foregroundServiceType and ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK) != 0
@@ -197,14 +223,6 @@ class AudioOutputController @Inject constructor(
         val key = profile.deviceAddress to speed
         if (key == appliedSpeed) return
         if (trackParameters.setBaseSpeed(speed / PERCENT)) appliedSpeed = key
-    }
-
-    /** Negative rewinds to replay what an output clips right after connecting; positive waits before resuming. */
-    private suspend fun applyAvSync(player: ExoPlayer, offsetMs: Int) {
-        when {
-            offsetMs < 0 -> player.seekTo((player.currentPosition + offsetMs).coerceAtLeast(0))
-            offsetMs > 0 -> delay(offsetMs.toLong())
-        }
     }
 
     private fun currentOutputAddress(): String = activeAudioOutput.currentAddress()
