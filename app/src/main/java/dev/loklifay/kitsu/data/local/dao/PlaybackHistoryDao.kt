@@ -170,7 +170,7 @@ interface PlaybackHistoryDao {
     suspend fun getEarliestPlayedAt(): Long?
 
     @Query("SELECT MIN(played_at) FROM playback_history WHERE in_statistics = 1")
-    suspend fun getEarliestCountedPlayAt(): Long?
+    fun observeEarliestCountedPlayAt(): Flow<Long?>
 
     @RawQuery(observedEntities = [PlaybackHistoryEntity::class])
     fun getPlaysInWindows(query: SupportSQLiteQuery): Flow<List<PlaybackHistoryEntity>>

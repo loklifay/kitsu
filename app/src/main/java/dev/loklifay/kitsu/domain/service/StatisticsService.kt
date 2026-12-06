@@ -11,13 +11,17 @@ import dev.loklifay.kitsu.data.repository.mapListToDomain
 import dev.loklifay.kitsu.domain.model.Track
 import dev.loklifay.kitsu.util.requireOutputStream
 import java.io.OutputStreamWriter
+import java.time.ZonedDateTime
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -26,6 +30,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
+@OptIn(ExperimentalCoroutinesApi::class)
 @Singleton
 class StatisticsService @Inject constructor(
     @param:ApplicationContext private val context: Context,
@@ -100,32 +105,39 @@ class StatisticsService @Inject constructor(
     }
 
     /** The period's totals beside the same stretch just before it, for the deltas. */
-    fun getSummary(period: StatsPeriod): Flow<PeriodSummary> = flow {
-        val window = period.window(earliestPlayMs = earliestPlayFor(period))
+    fun getSummary(period: StatsPeriod): Flow<PeriodSummary> = windowOf(period).flatMapLatest { window ->
         val current = playbackHistoryDao.observeTotalsInRange(window.startMs, Long.MAX_VALUE)
             .map { it.toTotals(window.elapsedDays) }
         val previous = window.previous
             ?.let { range -> playbackHistoryDao.observeTotalsInRange(range.first, range.last) }
             ?.map { it.toTotals(window.previousDays) }
             ?: flowOf(null)
-        emitAll(combine(current, previous) { now, before -> PeriodSummary(now, before) })
+        combine(current, previous) { now, before -> PeriodSummary(now, before) }
     }
 
     /** Plays and listening time per hour, day, month or year of the period, for its chart. */
-    fun getTimeline(period: StatsPeriod): Flow<ListeningTimeline> = flow {
-        val window = period.window(earliestPlayMs = earliestPlayFor(period))
-        emitAll(
-            playbackHistoryDao.observeBucketTotals(window.buckets).map { rows ->
-                ListeningTimeline(
-                    unit = window.unit,
-                    buckets = rows.map { ListeningBucket(window.bucketStarts[it.bucket], it.plays, it.listenedMs) },
-                )
-            },
-        )
+    fun getTimeline(period: StatsPeriod): Flow<ListeningTimeline> = windowOf(period).flatMapLatest { window ->
+        playbackHistoryDao.observeBucketTotals(window.buckets).map { rows ->
+            ListeningTimeline(
+                unit = window.unit,
+                buckets = rows.map { ListeningBucket(window.bucketStarts[it.bucket], it.plays, it.listenedMs) },
+            )
+        }
     }
 
-    private suspend fun earliestPlayFor(period: StatsPeriod): Long? =
-        if (period == StatsPeriod.ALL_TIME) playbackHistoryDao.getEarliestCountedPlayAt() else null
+    /** All time follows its first counted play; the day the window ends on stays the one it was opened on. */
+    private fun windowOf(period: StatsPeriod): Flow<StatsWindow> = flow {
+        val now = ZonedDateTime.now()
+        if (period != StatsPeriod.ALL_TIME) {
+            emit(period.window(now))
+            return@flow
+        }
+        emitAll(
+            playbackHistoryDao.observeEarliestCountedPlayAt()
+                .distinctUntilChanged()
+                .map { earliest -> period.window(now, earliest) },
+        )
+    }
 
     suspend fun exportJson(period: StatsPeriod, targetUri: Uri) {
         val stats = getStatistics(period).first()
