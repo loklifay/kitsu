@@ -3,6 +3,7 @@ package dev.loklifay.kitsu.service.playback
 import android.app.Service
 import android.content.BroadcastReceiver
 import android.content.Intent
+import android.media.AudioDeviceCallback
 import android.media.AudioManager
 import android.os.PowerManager
 import androidx.media3.common.DeviceInfo
@@ -21,10 +22,11 @@ import dev.loklifay.kitsu.service.session.SessionCommandCoordinator
 import dev.loklifay.kitsu.util.WallClock
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.slot
 import io.mockk.spyk
 import io.mockk.verify
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -64,11 +66,14 @@ class VolumeGestureControllerTest {
         every { deviceInfo } returns DeviceInfo.Builder(DeviceInfo.PLAYBACK_TYPE_LOCAL).build()
     }
     private val endlessPlayer = EndlessShufflePlayer(exoPlayer)
+    private val bluetoothPreferences = MutableStateFlow(BluetoothPreferences())
+    private val outputs = slot<AudioDeviceCallback>()
 
     private fun attach(profile: HeadsetButtonProfile): VolumeGestureController {
+        bluetoothPreferences.value = BluetoothPreferences(headsetProfiles = mapOf(headset.address to profile))
+        every { audioManager.registerAudioDeviceCallback(capture(outputs), any()) } returns Unit
         val preferences = mockk<UserPreferencesRepository> {
-            every { bluetoothPreferences } returns
-                flowOf(BluetoothPreferences(headsetProfiles = mapOf(headset.address to profile)))
+            every { bluetoothPreferences } returns this@VolumeGestureControllerTest.bluetoothPreferences
         }
         return VolumeGestureController(
             service = service,
@@ -285,7 +290,57 @@ class VolumeGestureControllerTest {
         assertEquals(max - 1, audioManager.getStreamVolume(AudioManager.STREAM_MUSIC))
     }
 
+    @Test
+    fun `a gesture begun on a headset that leaves is dropped`() {
+        audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, RESTING_VOLUME, 0)
+        attach(gestures())
+        step(8, 9)
+        step(9, 10)
+
+        every { activeOutput.bluetooth() } returns null
+        outputs.captured.onAudioDevicesRemoved(emptyArray())
+        scope.advanceUntilIdle()
+
+        verify(exactly = 0) { sessionCommands.perform(any<String>()) }
+        verify(exactly = 0) { audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, 8, 0) }
+    }
+
+    @Test
+    fun `a gesture of a screen-off-only headset is dropped when the screen comes on`() {
+        audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, RESTING_VOLUME, 0)
+        screenOff()
+        attach(gestures().copy(volumeScreenOffOnly = true))
+        step(8, 9)
+        step(9, 10)
+
+        shadowOf(powerManager).turnScreenOn(true)
+        receivers.last().onReceive(context, Intent(Intent.ACTION_SCREEN_ON))
+        scope.advanceUntilIdle()
+
+        verify(exactly = 0) { sessionCommands.perform(any<String>()) }
+        verify(exactly = 0) { audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, 8, 0) }
+    }
+
+    @Test
+    fun `a gesture is dropped when its headset's gestures are switched off`() {
+        audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, RESTING_VOLUME, 0)
+        attach(gestures())
+        step(8, 9)
+        step(9, 10)
+
+        bluetoothPreferences.value = BluetoothPreferences(
+            headsetProfiles = mapOf(headset.address to gestures().copy(volumeGestures = false)),
+        )
+        scope.advanceUntilIdle()
+
+        verify(exactly = 0) { sessionCommands.perform(any<String>()) }
+        verify(exactly = 0) { audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, 8, 0) }
+    }
+
     private companion object {
         const val STEP_GAP_MS = 120L
+
+        /** Inside the reserve, so only a gesture's restore would set the volume. */
+        const val RESTING_VOLUME = 10
     }
 }

@@ -53,6 +53,9 @@ class VolumeGestureController @Inject constructor(
     private var preferencesJob: Job? = null
     private var finishJob: Job? = null
     private val run = VolumeStepRun()
+
+    /** The headset the run in progress belongs to. */
+    private var runAddress: String? = null
     private var lastStepMs: Long? = null
 
     /** The level the controller itself just set; the one broadcast reporting it back is its own echo. */
@@ -151,8 +154,7 @@ class VolumeGestureController @Inject constructor(
         host?.endlessPlayer?.remoteVolume = null
         host = null
         preferencesJob?.cancel()
-        finishJob?.cancel()
-        run.finish()
+        discardRun()
     }
 
     /**
@@ -161,6 +163,7 @@ class VolumeGestureController @Inject constructor(
      */
     private fun updateInterception() {
         val player = host?.endlessPlayer ?: return
+        if (run.inProgress && runProfile() == null) discardRun()
         val profile = activeAudioOutput.bluetooth()?.address?.let(preferences.headsetProfiles::get)
         val wanted = profile?.volumeGestures == true && profile.volumeHeadsetOnly && !powerManager.isInteractive
         player.remoteVolume = if (wanted) phoneKeys else null
@@ -191,16 +194,36 @@ class VolumeGestureController @Inject constructor(
         if (profile?.volumeGestures != true) return
 
         run.onStep(direction = volume - previous, previous = previous, atMs = now)
+        runAddress = output.address
         val clickWindowMs = preferences.buttonSettingsFor(output.address).clickWindowMs.toLong()
         val waitMs = if (profile.hasHoldAction()) maxOf(clickWindowMs, VolumeStepRun.HOLD_SETTLE_MS) else clickWindowMs
         finishJob?.cancel()
         finishJob = scope.launch {
             delay(waitMs)
-            finishRun(profile)
+            finishRun()
         }
     }
 
-    private fun finishRun(profile: HeadsetButtonProfile) {
+    /** The run's headset profile while it is still the output and its gestures still apply; null otherwise. */
+    private fun runProfile(): HeadsetButtonProfile? {
+        val address = runAddress?.takeIf { it == activeAudioOutput.bluetooth()?.address } ?: return null
+        return preferences.headsetProfiles[address]?.takeIf {
+            it.volumeGestures && !(it.volumeScreenOffOnly && powerManager.isInteractive)
+        }
+    }
+
+    /** No restore and no action: the steps may have moved another output's volume by now. */
+    private fun discardRun() {
+        finishJob?.cancel()
+        finishJob = null
+        run.finish()
+        runAddress = null
+        expectedEcho = null
+    }
+
+    private fun finishRun() {
+        val profile = runProfile() ?: return discardRun()
+        runAddress = null
         val volumeBefore = run.volumeBefore
         val gesture = run.finish(
             holdUp = profile.volumeHoldUpAction != ACTION_NONE,
