@@ -32,12 +32,15 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.transformWhile
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
@@ -176,7 +179,9 @@ class HomeViewModel @Inject constructor(
 
     /** Picked only while its section is shown, again on each [refreshRandomTrack]. */
     val randomTrack: StateFlow<Track?> = section({ it.randomTrack }, null) {
-        randomTrackPicks(randomPicks, trackRepository.getLibraryTrackCount()).map { trackRepository.getRandomTrack() }
+        randomTrackPicks(randomPicks, trackRepository.getLibraryTrackCount()).flatMapLatest {
+            keptRandomTrack(trackRepository::getRandomTrack, trackRepository::getById)
+        }
     }
 
     fun refreshRandomTrack() = randomPicks.update { it + 1 }
@@ -250,6 +255,27 @@ data class UpcomingTrack(val track: Track, val timelineIndex: Int)
 /** A pick on each refresh and when the library fills, e.g. after a first scan that ends once Home is open. */
 internal fun randomTrackPicks(refreshes: Flow<Int>, libraryCount: Flow<Int>): Flow<Unit> =
     combine(refreshes, libraryCount.map { it > 0 }.distinctUntilChanged()) { _, _ -> }
+
+/**
+ * Follows the picked track's row, so its card and Play stay current; once the row is hidden either way
+ * or gone, another is picked. [pick] must exclude the same rows, or this would keep picking.
+ */
+internal fun keptRandomTrack(pick: suspend () -> Track?, rowOf: (Long) -> Flow<Track?>): Flow<Track?> = flow {
+    var picked = pick()
+    while (picked != null) {
+        emitAll(
+            rowOf(picked.id)
+                .transformWhile { row ->
+                    val kept = row != null && !row.isHidden && !row.hiddenFromLibrary
+                    if (kept) emit(row)
+                    kept
+                }
+                .distinctUntilChanged(),
+        )
+        picked = pick()
+    }
+    emit(null)
+}
 
 /** How many tracks a carousel row holds. */
 private const val ROW_SIZE = 20
