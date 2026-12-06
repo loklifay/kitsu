@@ -13,11 +13,13 @@ import dev.loklifay.kitsu.domain.model.PlaybackSource
 import dev.loklifay.kitsu.domain.model.PlaybackState
 import dev.loklifay.kitsu.domain.model.Track
 import dev.loklifay.kitsu.domain.repository.TrackRepository
+import dev.loklifay.kitsu.domain.service.StatsPeriod
+import dev.loklifay.kitsu.domain.service.window
 import dev.loklifay.kitsu.service.PlaybackManager
 import dev.loklifay.kitsu.ui.screens.home.HomeSection
 import dev.loklifay.kitsu.ui.screens.home.movedHomeSection
+import java.time.ZonedDateTime
 import java.util.Calendar
-import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import kotlin.random.Random
 import kotlinx.coroutines.CoroutineScope
@@ -118,13 +120,9 @@ class HomeViewModel @Inject constructor(
 
     // The ranges stay open at the top so plays after the view model's creation are counted.
     val listeningStats: StateFlow<ListeningStats> = section({ it.stats }, ListeningStats()) {
-        val todayStart = Calendar.getInstance().apply {
-            set(Calendar.HOUR_OF_DAY, 0)
-            set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-        }.timeInMillis
-        val weekStart = todayStart - TimeUnit.DAYS.toMillis(DAYS_IN_WEEK)
+        val now = ZonedDateTime.now()
+        val todayStart = StatsPeriod.TODAY.window(now).startMs
+        val weekStart = StatsPeriod.WEEK.window(now).startMs
         combine(
             playbackHistoryDao.getListeningTimeInRange(weekStart, Long.MAX_VALUE),
             playbackHistoryDao.getUniqueTrackCountInRange(todayStart, Long.MAX_VALUE),
@@ -262,7 +260,6 @@ private const val STOP_TIMEOUT_MS = 5_000L
 private const val DAYS_PER_YEAR_SLOT = 1000
 
 private const val ON_THIS_DAY_LIMIT = 10
-private const val DAYS_IN_WEEK = 7L
 
 /** How many tracks the "Up next" row shows. */
 private const val QUEUE_PREVIEW_SIZE = 3
