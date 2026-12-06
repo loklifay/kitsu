@@ -58,6 +58,7 @@ import dev.loklifay.kitsu.ui.LocalDarkBackdrops
 import dev.loklifay.kitsu.ui.LocalThemeReveal
 import dev.loklifay.kitsu.ui.LocalTrackDeleter
 import dev.loklifay.kitsu.ui.LocalWideLayout
+import dev.loklifay.kitsu.ui.PreferredKitsuTheme
 import dev.loklifay.kitsu.ui.SystemBarsAppearance
 import dev.loklifay.kitsu.ui.ThemeReveal
 import dev.loklifay.kitsu.ui.ThemeRevealOverlay
@@ -68,6 +69,7 @@ import dev.loklifay.kitsu.ui.components.common.ToastType
 import dev.loklifay.kitsu.ui.components.miniplayer.PipPlayerContent
 import dev.loklifay.kitsu.ui.followSecureMode
 import dev.loklifay.kitsu.ui.isWideWindow
+import dev.loklifay.kitsu.ui.mode
 import dev.loklifay.kitsu.ui.navigation.PlayerRequest
 import dev.loklifay.kitsu.ui.navigation.PlayerRequests
 import dev.loklifay.kitsu.ui.navigation.PlaylistTarget
@@ -76,10 +78,7 @@ import dev.loklifay.kitsu.ui.screens.loudness.LoudnessTagWritingHost
 import dev.loklifay.kitsu.ui.screens.onboarding.OnboardingHost
 import dev.loklifay.kitsu.ui.screens.settings.animationsLevelAfterReduceMotion
 import dev.loklifay.kitsu.ui.screens.trim.TrackTrimmerHost
-import dev.loklifay.kitsu.ui.theme.AccentColor
-import dev.loklifay.kitsu.ui.theme.KitsuTheme
 import dev.loklifay.kitsu.ui.theme.MotionLevel
-import dev.loklifay.kitsu.ui.theme.ThemeMode
 import dev.loklifay.kitsu.ui.theme.currentMotion
 import dev.loklifay.kitsu.ui.theme.isDark
 import dev.loklifay.kitsu.util.Constants
@@ -245,14 +244,6 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        val themeMode = when (themePrefs.themeMode) {
-            "light" -> ThemeMode.LIGHT
-            "dark" -> ThemeMode.DARK
-            else -> ThemeMode.SYSTEM
-        }
-
-        val accentColor = AccentColor.fromKey(themePrefs.accentColor)
-
         // Android 11+ deletes through a consent dialog that must be launched from an Activity.
         // The paths the dialog is about: a row moved meanwhile is not one the user agreed to delete.
         var pendingDeletes by remember { mutableStateOf<Map<Long, String>>(emptyMap()) }
@@ -322,21 +313,7 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        KitsuTheme(
-            themeMode = themeMode,
-            amoledMode = themePrefs.amoledMode,
-            accentColor = accentColor,
-            customAccentHue = themePrefs.customAccentHue,
-            customAccentContrast = themePrefs.customAccentContrast,
-            useDynamicColor = themePrefs.dynamicColor,
-            fontFamily = appearancePrefs.fontFamily,
-            uiScale = appearancePrefs.uiScale,
-            animationsLevel = appearancePrefs.animationsLevel,
-            textScale = accessibilityPrefs.textScale,
-            boldText = accessibilityPrefs.boldText,
-            highContrast = accessibilityPrefs.highContrast,
-            largeControls = accessibilityPrefs.largeControls,
-        ) {
+        PreferredKitsuTheme(themePrefs, appearancePrefs, accessibilityPrefs) {
             InterruptedWriteConsent(interruptedWrites.awaitingConsent) {
                 lifecycleScope.launch(Dispatchers.IO) { interruptedWrites.settle() }
             }
@@ -346,7 +323,7 @@ class MainActivity : ComponentActivity() {
             }
             val darkBackdrops = remember { DarkBackdrops() }
             val themeReveal = remember { ThemeReveal(window) }
-            SystemBarsAppearance(this@MainActivity, themeMode.isDark(), darkBackdrops)
+            SystemBarsAppearance(this@MainActivity, themePrefs.mode.isDark(), darkBackdrops)
             CompositionLocalProvider(
                 LocalTrackDeleter provides trackDeleter,
                 LocalWideLayout provides isWideWindow(windowSize),
