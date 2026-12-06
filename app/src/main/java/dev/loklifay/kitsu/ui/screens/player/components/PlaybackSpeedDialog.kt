@@ -28,6 +28,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import dev.loklifay.kitsu.R
 import dev.loklifay.kitsu.domain.model.Track
+import dev.loklifay.kitsu.domain.service.DeviceProfileLimits
 import dev.loklifay.kitsu.ui.components.common.DialogAction
 import dev.loklifay.kitsu.ui.components.common.KitsuDialog
 import dev.loklifay.kitsu.ui.components.common.KitsuSwitch
@@ -99,10 +100,19 @@ fun PlaybackSpeedDialog(
     onTick: () -> Unit = {},
 ) {
     val resources = LocalResources.current
-    var speed by remember { mutableIntStateOf(initialSpeedPercent.coerceIn(MIN_SPEED_PERCENT, MAX_SPEED_PERCENT)) }
+    var speed by remember {
+        mutableIntStateOf(
+            initialSpeedPercent.coerceIn(DeviceProfileLimits.MIN_SPEED_PERCENT, DeviceProfileLimits.MAX_SPEED_PERCENT),
+        )
+    }
     var semitones by remember { mutableIntStateOf(initialSemitones.coerceIn(PITCH_RANGE)) }
     var rememberForTrack by remember { mutableStateOf(initiallyRemembered && canRemember) }
-    val speedValues = remember { (MIN_SPEED_PERCENT..MAX_SPEED_PERCENT step SPEED_STEP_PERCENT).toList() }
+    val speedValues = remember {
+        (
+            DeviceProfileLimits.MIN_SPEED_PERCENT..DeviceProfileLimits.MAX_SPEED_PERCENT step
+                SPEED_STEP_PERCENT
+            ).toList()
+    }
 
     KitsuDialog(
         onDismiss = onDismiss,
@@ -179,8 +189,6 @@ fun PlaybackSpeedDialog(
 }
 
 private const val PERCENT = 100f
-private const val MIN_SPEED_PERCENT = 50
-private const val MAX_SPEED_PERCENT = 200
 private const val SPEED_STEP_PERCENT = 5
 private val SPEED_PRESETS_PERCENT = listOf(75, 100, 125, 150, 200)
 private val PITCH_RANGE = -12..12

@@ -20,7 +20,7 @@ object DeviceProfileLimits {
     /** Android's AudioEffect strength scale. */
     const val MAX_STRENGTH = 1000
 
-    /** Playback speed in percent, the same range the wheel in the player menu offers. */
+    /** Playback speed in percent; the speed wheel in the player menu offers the same range. */
     const val MIN_SPEED_PERCENT = 50
     const val MAX_SPEED_PERCENT = 200
     const val DEFAULT_SPEED_PERCENT = 100
