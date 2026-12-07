@@ -29,6 +29,7 @@ class FolderMoves @Inject constructor(
     private val albumDao: AlbumDao,
     private val transactions: TransactionRunner,
     private val preferences: UserPreferencesRepository,
+    private val relocatedFiles: RelocatedFiles,
 ) {
     internal val journal: File = File(context.filesDir, JOURNAL_NAME)
 
@@ -87,6 +88,7 @@ class FolderMoves @Inject constructor(
             trackDao.movePathPrefix(from, to)
             albumDao.movePathPrefix(from, to)
         }
+        relocatedFiles.announce(Relocation.Folder(from, to))
         preferences.moveLibraryScopePaths(from, to)
     }
 

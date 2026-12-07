@@ -21,8 +21,10 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeoutOrNull
@@ -45,6 +47,7 @@ class WifiFileOperationsTest {
     private val trackDao = mockk<TrackDao>(relaxed = true)
     private val folderDao = mockk<FolderDao>(relaxed = true)
     private val fileMutations = FileMutations()
+    private val relocatedFiles = RelocatedFiles()
     private val fileOperations = WifiFileOperations(
         context = mockk(relaxed = true),
         trackDao = trackDao,
@@ -55,6 +58,7 @@ class WifiFileOperationsTest {
         fileMutations = fileMutations,
         trackDeletion = mockk(relaxed = true),
         folderMoves = mockk(relaxed = true),
+        relocatedFiles = relocatedFiles,
     )
 
     private lateinit var storageRoot: File
@@ -70,6 +74,7 @@ class WifiFileOperationsTest {
         coEvery { folderDao.getByIdOnce(PARENT_ID) } returns folderRow(musicDir, PARENT_ID)
         coEvery { folderDao.getByPath(any()) } returns null
         coEvery { folderDao.insert(any()) } returns NEW_FOLDER_ID
+        coEvery { trackDao.moveFile(any(), any(), any()) } returns 1
     }
 
     @AfterEach
@@ -110,9 +115,9 @@ class WifiFileOperationsTest {
         val occupied = File(targetDir, "nightcall.mp3").also { it.writeText("original") }
         coEvery { trackDao.getTrackById(TRACK_ID) } returns trackRow(source)
 
-        val moved = fileOperations.moveTrack(TRACK_ID, folderRow(targetDir, TARGET_FOLDER_ID))
+        val moved = fileOperations.moveTracks(listOf(TRACK_ID), folderRow(targetDir, TARGET_FOLDER_ID))
 
-        assertFalse(moved)
+        assertEquals(0, moved)
         assertEquals("original", occupied.readText())
         assertTrue(source.exists())
         coVerify(exactly = 0) { trackDao.moveFile(any(), any(), any()) }
@@ -124,9 +129,9 @@ class WifiFileOperationsTest {
         val targetDir = File(storageRoot, "Albums").also { it.mkdirs() }
         coEvery { trackDao.getTrackById(TRACK_ID) } returns trackRow(source)
 
-        val moved = fileOperations.moveTrack(TRACK_ID, folderRow(targetDir, TARGET_FOLDER_ID))
+        val moved = fileOperations.moveTracks(listOf(TRACK_ID), folderRow(targetDir, TARGET_FOLDER_ID))
 
-        assertTrue(moved)
+        assertEquals(1, moved)
         assertFalse(source.exists())
         assertEquals("incoming", File(targetDir, "nightcall.mp3").readText())
         coVerify { trackDao.moveFile(TRACK_ID, File(targetDir, "nightcall.mp3"), TARGET_FOLDER_ID) }
@@ -142,13 +147,42 @@ class WifiFileOperationsTest {
         launch { fileMutations.of(source) { rewriteDone.await() } }
         runCurrent()
 
-        val move = async { fileOperations.moveTrack(TRACK_ID, folderRow(targetDir, TARGET_FOLDER_ID)) }
+        val move = async { fileOperations.moveTracks(listOf(TRACK_ID), folderRow(targetDir, TARGET_FOLDER_ID)) }
         runCurrent()
         assertTrue(source.exists())
 
         rewriteDone.complete(Unit)
-        assertTrue(move.await())
+        assertEquals(1, move.await())
         assertFalse(source.exists())
+    }
+
+    @Test
+    fun `a move whose row is gone by the time it follows puts the file back`() = runTest {
+        val source = File(musicDir, "nightcall.mp3").also { it.writeText("incoming") }
+        val targetDir = File(storageRoot, "Albums").also { it.mkdirs() }
+        coEvery { trackDao.getTrackById(TRACK_ID) } returns trackRow(source)
+        coEvery { trackDao.moveFile(any(), any(), any()) } returns 0
+
+        val moved = fileOperations.moveTracks(listOf(TRACK_ID), folderRow(targetDir, TARGET_FOLDER_ID))
+
+        assertEquals(0, moved)
+        assertTrue(source.exists())
+        assertFalse(File(targetDir, "nightcall.mp3").exists())
+    }
+
+    @Test
+    fun `the queue hears of a batch of moves once`() = runTest {
+        val targetDir = File(storageRoot, "Albums").also { it.mkdirs() }
+        for (id in listOf(TRACK_ID, OTHER_TRACK_ID)) {
+            val source = File(musicDir, "track-$id.mp3").also { it.writeText("incoming") }
+            coEvery { trackDao.getTrackById(id) } returns trackRow(source).copy(id = id)
+        }
+        val events = mutableListOf<Relocation>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { relocatedFiles.events.toList(events) }
+
+        fileOperations.moveTracks(listOf(TRACK_ID, OTHER_TRACK_ID), folderRow(targetDir, TARGET_FOLDER_ID))
+
+        assertEquals(listOf(Relocation.Tracks(setOf(TRACK_ID, OTHER_TRACK_ID))), events)
     }
 
     @Test
@@ -365,6 +399,7 @@ class WifiFileOperationsTest {
         const val TARGET_FOLDER_ID = 7L
         const val NEW_FOLDER_ID = 11L
         const val TRACK_ID = 42L
+        const val OTHER_TRACK_ID = 43L
         const val LATCH_WAIT_SECONDS = 5L
         const val LOCK_PROBE_MS = 200L
         const val TWO_DAYS_MS = 2L * 24 * 60 * 60 * 1000

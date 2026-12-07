@@ -456,11 +456,7 @@ class WifiTransferService @Inject constructor(
                 call.respond(HttpStatusCode.BadRequest, ErrorDto(ApiErrorCode.BAD_REQUEST))
                 return@post
             }
-            val moved = withContext(Dispatchers.IO) {
-                var count = 0
-                for (trackId in req.trackIds) if (fileOperations.moveTrack(trackId, target)) count++
-                count
-            }
+            val moved = withContext(Dispatchers.IO) { fileOperations.moveTracks(req.trackIds, target) }
             call.respond(MoveResultDto(moved))
         }
 

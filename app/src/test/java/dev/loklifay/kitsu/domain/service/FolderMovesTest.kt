@@ -10,7 +10,12 @@ import io.mockk.every
 import io.mockk.mockk
 import java.io.File
 import java.io.IOException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -19,6 +24,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 
 /** Rows under a path the library no longer admits are pruned with their plays, so a move finishes before any scan. */
+@OptIn(ExperimentalCoroutinesApi::class)
 class FolderMovesTest {
 
     @TempDir
@@ -27,6 +33,7 @@ class FolderMovesTest {
     private val trackDao = mockk<TrackDao>(relaxed = true)
     private val folderDao = mockk<FolderDao>(relaxed = true)
     private val preferences = mockk<UserPreferencesRepository>(relaxed = true)
+    private val relocatedFiles = RelocatedFiles()
     private lateinit var moves: FolderMoves
     private lateinit var source: File
     private lateinit var target: File
@@ -40,6 +47,7 @@ class FolderMovesTest {
             albumDao = mockk(relaxed = true),
             transactions = ImmediateTransactions,
             preferences = preferences,
+            relocatedFiles = relocatedFiles,
         )
         source = File(root, "Music").also { it.mkdirs() }
         target = File(root, "Songs")
@@ -108,6 +116,16 @@ class FolderMovesTest {
 
         coVerify(exactly = 0) { trackDao.movePathPrefix(any(), any()) }
         assertFalse(moves.journal.exists())
+    }
+
+    @Test
+    fun `the queue hears of a finished move once, by the folder's two paths`() = runTest {
+        val events = mutableListOf<Relocation>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { relocatedFiles.events.toList(events) }
+
+        assertTrue(moves.move(source, target))
+
+        assertEquals(listOf(Relocation.Folder(source.path, target.path)), events)
     }
 
     @Test

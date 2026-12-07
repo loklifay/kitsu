@@ -70,6 +70,7 @@ class WifiFileOperations @Inject constructor(
     private val fileMutations: FileMutations,
     private val trackDeletion: TrackDeletion,
     private val folderMoves: FolderMoves,
+    private val relocatedFiles: RelocatedFiles,
 ) {
 
     /** The Wi-Fi layer's own view of [dev.loklifay.kitsu.util.hasAllFilesAccess]; it holds no Context. */
@@ -224,8 +225,19 @@ class WifiFileOperations @Inject constructor(
         return uri?.let { context.pathOfContentUri(it).orEmpty() }
     }
 
+    /** Returns how many moved; the queue hears of them once, as one batch. */
+    suspend fun moveTracks(trackIds: List<Long>, target: FolderEntity): Int {
+        val moved = LinkedHashSet<Long>()
+        try {
+            for (trackId in trackIds) if (moveTrack(trackId, target)) moved += trackId
+        } finally {
+            if (moved.isNotEmpty()) relocatedFiles.announce(Relocation.Tracks(moved))
+        }
+        return moved.size
+    }
+
     /** A cue track is never moved, renamed or deleted alone: its file is the whole image. */
-    suspend fun moveTrack(trackId: Long, target: FolderEntity): Boolean {
+    private suspend fun moveTrack(trackId: Long, target: FolderEntity): Boolean {
         val src = trackDao.getTrackById(trackId)?.takeIf { it.cue == null }?.let { File(it.filePath) } ?: return false
         val destDir = File(target.path)
         val dest = File(destDir, src.name)
@@ -235,16 +247,16 @@ class WifiFileOperations @Inject constructor(
             // A file already sitting at the target is never overwritten, the move onto itself included.
             val movable = src.exists() && destDir.isDirectory && !dest.exists()
             if (!movable || !moveFile(src, dest)) return@ofAll false
-            relocate(trackId, dest, target.id, undo = { moveFile(dest, src) })
+            if (!relocate(trackId, dest, target.id, undo = { moveFile(dest, src) })) return@ofAll false
             track.folderId?.let { folderDao.updateTrackCount(it, trackDao.countInFolder(it)) }
             folderDao.updateTrackCount(target.id, trackDao.countInFolder(target.id))
             true
         }
     }
 
-    /** The row follows a file already moved; a row that cannot be written puts the file back. */
-    private suspend fun relocate(trackId: Long, dest: File, folderId: Long?, undo: () -> Boolean) {
-        try {
+    /** The row follows a file already moved; a row that cannot be written, or is gone, puts the file back. */
+    private suspend fun relocate(trackId: Long, dest: File, folderId: Long?, undo: () -> Boolean): Boolean {
+        val written = try {
             trackDao.moveFile(trackId, dest, folderId)
         } catch (e: SQLiteException) {
             if (!undo()) {
@@ -252,6 +264,9 @@ class WifiFileOperations @Inject constructor(
             }
             throw e
         }
+        if (written > 0) return true
+        if (!undo()) KitsuLog.e(TAG, "${dest.name} moved but its row is gone", category = ErrorCategory.DATABASE)
+        return false
     }
 
     /** Across volumes a move is a copy; a source that will not go leaves no second copy behind. */
@@ -359,8 +374,7 @@ class WifiFileOperations @Inject constructor(
             val track = trackDao.getTrackById(trackId)?.takeIf { it.filePath == src.path } ?: return@ofAll false
             if (!src.exists() || dest.exists() || !src.renameTo(dest)) return@ofAll false
             relocate(trackId, dest, track.folderId, undo = { dest.renameTo(src) })
-            true
-        }
+        }.also { renamed -> if (renamed) relocatedFiles.announce(Relocation.Tracks(setOf(trackId))) }
     }
 
     internal companion object {
