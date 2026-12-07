@@ -2,6 +2,8 @@ package dev.loklifay.kitsu.service
 
 import android.os.Bundle
 import androidx.media3.common.MediaItem
+import dev.loklifay.kitsu.data.local.dao.QueueRow
+import dev.loklifay.kitsu.service.MediaItemMapper.libraryTrackId
 import dev.loklifay.kitsu.util.Constants
 
 // A long queue's items name their place in the queue's source list, and which list that is.
@@ -21,6 +23,9 @@ fun MediaItem.fromSource(position: Int, generation: Long): MediaItem {
     }
     return buildUpon().setMediaMetadata(mediaMetadata.buildUpon().setExtras(extras).build()).build()
 }
+
+/** The stored row of a library item, keeping its place in a source list; null for anything else. */
+fun MediaItem.toQueueRow(): QueueRow? = libraryTrackId()?.let { QueueRow(it, sourcePosition(), sourceGeneration()) }
 
 /** [this], rebuilt from its row, keeping the place in a source list held by [entry], the queue entry it replaces. */
 fun MediaItem.inPlaceOf(entry: MediaItem): MediaItem {

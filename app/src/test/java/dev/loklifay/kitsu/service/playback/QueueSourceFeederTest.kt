@@ -8,6 +8,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaLibraryService.MediaLibrarySession
 import androidx.test.core.app.ApplicationProvider
+import dev.loklifay.kitsu.data.local.dao.QueueRow
 import dev.loklifay.kitsu.data.local.dao.TrackDao
 import dev.loklifay.kitsu.data.local.entity.TrackEntity
 import dev.loklifay.kitsu.data.repository.QueueRepository
@@ -23,9 +24,11 @@ import dev.loklifay.kitsu.service.session.QueueItems
 import dev.loklifay.kitsu.service.sourceGeneration
 import dev.loklifay.kitsu.service.sourcePosition
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -50,9 +53,17 @@ class QueueSourceFeederTest {
     private val otherIds = LongArray(LIST_SIZE) { OTHER_FIRST_ID + it }
     private val lists = mutableMapOf(GENERATION to listIds)
     private val seeds = mutableMapOf<Long, Long?>()
+    private var activeQueue = QUEUE_ID
+
+    /** While set, reading the rows of the list added as [OTHER] waits for it: a slow database. */
+    private var headGate: CompletableDeferred<Unit>? = null
+
+    /** While set, writing a list's window waits for it. */
+    private var windowGate: CompletableDeferred<Unit>? = null
 
     private val queues = mockk<QueueRepository>(relaxed = true) {
-        coEvery { activeQueueId() } returns QUEUE_ID
+        coEvery { activeQueueId() } answers { activeQueue }
+        coEvery { entriesOf(any()) } returns emptyList()
     }
     private val sources = mockk<QueueSourceRepository>(relaxed = true) {
         coEvery { sourceListOf(QUEUE_ID, any()) } answers {
@@ -62,10 +73,14 @@ class QueueSourceFeederTest {
         coEvery { setSourceListSeed(QUEUE_ID, any(), any()) } answers { seeds[secondArg()] = thirdArg<Long?>() }
         coEvery { sourceGenerationsOf(QUEUE_ID) } answers { lists.keys.toList() }
         coEvery { deleteSourceLists(QUEUE_ID, any()) } answers { secondArg<List<Long>>().forEach(lists::remove) }
+        coEvery { setSourceListWindow(QUEUE_ID, any(), any()) } coAnswers { windowGate?.await() }
     }
     private val trackDao = mockk<TrackDao> {
-        val ids = slot<List<Long>>()
-        coEvery { getTracksByIds(capture(ids)) } answers { ids.captured.map(::track) }
+        coEvery { getTracksByIds(any()) } coAnswers {
+            val ids = firstArg<List<Long>>()
+            if (ids.any { it >= OTHER_FIRST_ID }) headGate?.await()
+            ids.map(::track)
+        }
     }
     private val castCoordinator = mockk<CastCoordinator> { every { isCasting } returns false }
     private val dispatcher = UnconfinedTestDispatcher()
@@ -97,12 +112,16 @@ class QueueSourceFeederTest {
         exoPlayer.release()
     }
 
-    private fun tap(position: Int) {
-        val item = QueueItems(mockk<Service>(relaxed = true), trackDao).of(track(listIds[position]))
-        exoPlayer.setMediaItem(item.fromSource(position, GENERATION))
+    private fun tap(position: Int, generation: Long = GENERATION) {
+        exoPlayer.setMediaItem(sourced(position, generation))
         feeder.sourceChanged()
         idle()
     }
+
+    private fun sourced(position: Int, generation: Long = GENERATION) =
+        handAdded(listIds[position]).fromSource(position, generation)
+
+    private fun mediaIds() = (0 until exoPlayer.mediaItemCount).map { exoPlayer.getMediaItemAt(it).mediaId }
 
     private fun idle() = repeat(IDLE_ROUNDS) { shadowOf(Looper.getMainLooper()).idle() }
 
@@ -217,7 +236,7 @@ class QueueSourceFeederTest {
         tap(500)
         lists[OTHER] = otherIds
 
-        feeder.addSource(OTHER, next = true)
+        feeder.addSource(OTHER, QUEUE_ID, next = true)
         idle()
 
         val marks = marks()
@@ -232,7 +251,7 @@ class QueueSourceFeederTest {
     fun `a list put next grows ahead of the list it interrupted`() {
         tap(500)
         lists[OTHER] = otherIds
-        feeder.addSource(OTHER, next = true)
+        feeder.addSource(OTHER, QUEUE_ID, next = true)
         idle()
 
         skip(300)
@@ -253,7 +272,7 @@ class QueueSourceFeederTest {
         idle()
         lists[OTHER] = otherIds
 
-        feeder.addSource(OTHER, next = false)
+        feeder.addSource(OTHER, QUEUE_ID, next = false)
         idle()
 
         val marks = marks()
@@ -270,7 +289,7 @@ class QueueSourceFeederTest {
         idle()
         lists[OTHER] = otherIds
 
-        feeder.addSource(OTHER, next = true)
+        feeder.addSource(OTHER, QUEUE_ID, next = true)
         idle()
 
         val sequence = QueueSequence(otherIds, checkNotNull(seeds[OTHER]))
@@ -285,10 +304,67 @@ class QueueSourceFeederTest {
         lists[STALE] = longArrayOf(1, 2, 3)
         lists[OTHER] = otherIds
 
-        feeder.addSource(OTHER, next = false)
+        feeder.addSource(OTHER, QUEUE_ID, next = false)
         idle()
 
         assertEquals(setOf(GENERATION, OTHER), lists.keys)
+    }
+
+    @Test
+    fun `a list queued in a queue switched away from while its head loads goes into that queue's stored rows`() {
+        tap(500)
+        lists[OTHER] = otherIds
+        headGate = CompletableDeferred()
+        feeder.addSource(OTHER, QUEUE_ID, next = false)
+        idle()
+
+        activeQueue = OTHER_QUEUE_ID
+        exoPlayer.setMediaItem(handAdded(9_999))
+        idle()
+        checkNotNull(headGate).complete(Unit)
+        idle()
+
+        val rows = slot<List<QueueRow>>()
+        coVerify { queues.saveRows(QUEUE_ID, capture(rows)) }
+        assertTrue("head: ${rows.captured.size}", rows.captured.size >= 50)
+        val marked = rows.captured.map { it.sourceGeneration to it.sourcePosition }
+        assertEquals(marked.indices.map { OTHER to it }, marked)
+        assertEquals(listOf("9999"), mediaIds())
+        assertEquals(setOf(GENERATION, OTHER), lists.keys)
+    }
+
+    @Test
+    fun `a list queued while a new one starts in the same queue is dropped`() {
+        tap(500)
+        lists[OTHER] = otherIds
+        headGate = CompletableDeferred()
+        feeder.addSource(OTHER, QUEUE_ID, next = false)
+        idle()
+
+        // Playing a long list replaces every list the queue held.
+        lists.clear()
+        lists[REPLAYED] = listIds
+        tap(100, REPLAYED)
+        checkNotNull(headGate).complete(Unit)
+        idle()
+
+        assertTrue(marks().none { it?.first == OTHER })
+        assertTrue(marks().all { it?.first == REPLAYED })
+    }
+
+    @Test
+    fun `a pass that was writing when the queue was replaced leaves the new queue alone`() {
+        windowGate = CompletableDeferred()
+        // Far enough in that the pass lets the far past go.
+        exoPlayer.setMediaItems((0 until 400).map { sourced(it) }, 300, 0L)
+        idle()
+
+        exoPlayer.setMediaItems((1..3).map { handAdded(9_000L + it) })
+        idle()
+        checkNotNull(windowGate).complete(Unit)
+        idle()
+
+        assertEquals(listOf("9001", "9002", "9003"), mediaIds())
     }
 
     private fun track(id: Long) = TrackEntity(
@@ -306,6 +382,8 @@ class QueueSourceFeederTest {
         const val GENERATION = 77L
         const val OTHER = 88L
         const val STALE = 99L
+        const val REPLAYED = 111L
+        const val OTHER_QUEUE_ID = 2L
         const val OTHER_FIRST_ID = 100_001L
         const val LIST_SIZE = 2_000
 

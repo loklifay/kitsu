@@ -19,8 +19,7 @@ import dev.loklifay.kitsu.service.PlaybackComponent
 import dev.loklifay.kitsu.service.PlaybackHost
 import dev.loklifay.kitsu.service.cast.CastCoordinator
 import dev.loklifay.kitsu.service.fromSource
-import dev.loklifay.kitsu.service.sourceGeneration
-import dev.loklifay.kitsu.service.sourcePosition
+import dev.loklifay.kitsu.service.toQueueRow
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -298,10 +297,7 @@ class QueuePersistence @Inject constructor(
     /** The queue as ids, or null when it is not the kind of queue that gets written down. */
     private fun storedTrackIds(): List<QueueRow>? {
         val player = host?.sessionPlayer ?: return null
-        val rows = (0 until player.mediaItemCount).mapNotNull { index ->
-            val item = player.getMediaItemAt(index)
-            item.libraryTrackId()?.let { QueueRow(it, item.sourcePosition(), item.sourceGeneration()) }
-        }
+        val rows = (0 until player.mediaItemCount).mapNotNull { player.getMediaItemAt(it).toQueueRow() }
         return rows.takeUnless { player.mediaItemCount > 0 && it.isEmpty() }
     }
 

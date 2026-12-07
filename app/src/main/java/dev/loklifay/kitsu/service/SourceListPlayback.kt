@@ -60,11 +60,13 @@ class SourceListPlayback(
      */
     suspend fun queue(ctrl: MediaBrowser, ids: LongArray, next: Boolean, source: PlaybackSource) {
         val generation = Random.nextLong()
-        sources.addSourceList(queues.activeQueueId(), generation, ids, source.encode())
+        val queueId = queues.activeQueueId()
+        sources.addSourceList(queueId, generation, ids, source.encode())
         ctrl.sendCustomCommand(
             SessionCommand(Constants.CUSTOM_ACTION_ADD_QUEUE_SOURCE, Bundle.EMPTY),
             Bundle().apply {
                 putLong(Constants.EXTRA_SOURCE_GENERATION, generation)
+                putLong(Constants.EXTRA_QUEUE_ID, queueId)
                 putBoolean(Constants.EXTRA_PLAY_NEXT, next)
             },
         )

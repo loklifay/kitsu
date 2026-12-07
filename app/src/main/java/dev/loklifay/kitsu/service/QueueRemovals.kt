@@ -162,9 +162,6 @@ class QueueRemovals(
         return items.filter { (_, item) -> item.libraryTrackId()?.let { it !in existing } == true }
             .mapTo(HashSet()) { (index, _) -> index }
     }
-
-    private fun MediaItem.toQueueRow(): QueueRow? =
-        libraryTrackId()?.let { QueueRow(it, sourcePosition(), sourceGeneration()) }
 }
 
 /** The order over a timeline with [gone] taken out, renumbered for the indices that closed up. */

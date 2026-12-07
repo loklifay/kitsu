@@ -6,6 +6,7 @@ import androidx.media3.common.Timeline
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.source.ShuffleOrder
 import dagger.hilt.android.scopes.ServiceScoped
+import dev.loklifay.kitsu.data.local.dao.QueueRow
 import dev.loklifay.kitsu.data.local.dao.SourceWindow
 import dev.loklifay.kitsu.data.local.dao.TrackDao
 import dev.loklifay.kitsu.data.repository.QueueRepository
@@ -26,6 +27,7 @@ import dev.loklifay.kitsu.service.removeRuns
 import dev.loklifay.kitsu.service.session.QueueItems
 import dev.loklifay.kitsu.service.sourceGeneration
 import dev.loklifay.kitsu.service.sourcePosition
+import dev.loklifay.kitsu.service.toQueueRow
 import javax.inject.Inject
 import kotlin.random.Random
 import kotlinx.coroutines.CoroutineDispatcher
@@ -51,6 +53,9 @@ class QueueSourceFeeder @Inject constructor(
 ) : PlaybackComponent {
 
     private var host: PlaybackHost? = null
+
+    /** The queue the cached walks belong to; a switch starts them over. */
+    private var queueId = 0L
 
     /** The source lists read so far, by generation; each is read once. */
     private val walks = mutableMapOf<Long, Walk>()
@@ -87,6 +92,7 @@ class QueueSourceFeeder @Inject constructor(
         job?.cancel()
         job = null
         host = null
+        queueId = 0L
         walks.clear()
         pendingAdds.clear()
     }
@@ -97,9 +103,9 @@ class QueueSourceFeeder @Inject constructor(
         schedule()
     }
 
-    /** The app wrote the list [generation] to play right after the current item ([next]) or after everything. */
-    fun addSource(generation: Long, next: Boolean) {
-        pendingAdds.addLast(PendingAdd(generation, next))
+    /** The app wrote list [generation] into [queueId], to play after the current item ([next]) or at the end. */
+    fun addSource(generation: Long, queueId: Long, next: Boolean) {
+        pendingAdds.addLast(PendingAdd(generation, queueId, next))
         schedule()
     }
 
@@ -122,21 +128,31 @@ class QueueSourceFeeder @Inject constructor(
         val player = host.sessionPlayer
         // A receiver drops what is added before it has reported on the load (see CastQueueFeeder).
         if (castCoordinator.isCasting && player.playbackState == Player.STATE_IDLE) return
+        followQueue(queues.activeQueueId())
+        // Taken after a read: a wrapper over ExoPlayer learns of a shuffle order set on it a message later.
+        val mark = PlayerMark(player)
         val pending = pendingAdds.removeFirstOrNull()
         if (pending != null) {
-            add(host, pending)
+            add(host, pending, mark)
             again = true
         } else {
-            tend(host)
+            tend(host, mark)
         }
     }
 
+    private fun followQueue(active: Long) {
+        if (active == queueId) return
+        queueId = active
+        walks.clear()
+    }
+
     /** Grows the lists in the player where play nears their ends, else lets the far past go. */
-    private suspend fun tend(host: PlaybackHost) {
+    private suspend fun tend(host: PlaybackHost, mark: PlayerMark) {
         val player = host.sessionPlayer
         val present = walksInPlayer(player)
+        if (!mark.isCurrent) return replan()
         val unwalked = present.firstOrNull { player.shuffleModeEnabled != (it.sequence.seed != null) }
-        if (unwalked != null) return rewalk(host, unwalked)
+        if (unwalked != null) return rewalk(host, unwalked, mark)
         val order = playbackOrder(player.currentTimeline, player.shuffleModeEnabled)
         val current = order.indexOf(player.currentMediaItemIndex)
         if (present.isEmpty() || current < 0) return
@@ -148,18 +164,25 @@ class QueueSourceFeeder @Inject constructor(
         val plans = present.map { walk ->
             walk to planWindow(entriesOf(order, marks) { it == walk.generation }, current, walk.sequence, cyclic)
         }
-        plans.forEach { (walk, plan) -> record(walk, SourceWindow(plan.remaining, plan.earlier)) }
+        if (!plans.all { (walk, plan) -> record(walk, SourceWindow(plan.remaining, plan.earlier), mark) }) {
+            return replan()
+        }
         // One change per pass: each moves the timeline, and the next pass plans on the new one.
         val growth = plans.firstOrNull { it.second.append.isNotEmpty() }
             ?.let { (walk, plan) -> Growth(walk, plan.append, plan.appendAfter, before = false) }
             ?: plans.firstOrNull { it.second.prepend.isNotEmpty() }
                 ?.let { (walk, plan) -> Growth(walk, plan.prepend, plan.prependBefore, before = true) }
         if (growth != null) {
-            insert(host, growth, cyclic)
+            insert(host, growth, cyclic, mark)
         } else {
             val known = present.mapTo(HashSet()) { it.generation }
             player.removeRuns(planTrim(entriesOf(order, marks) { it in known }, current))
         }
+    }
+
+    /** The player changed while a pass read: what it planned is dropped, and the next pass plans anew. */
+    private fun replan() {
+        again = true
     }
 
     /** The queue in playback order, each item with its source position when [belongs] takes its generation. */
@@ -169,22 +192,27 @@ class QueueSourceFeeder @Inject constructor(
             WindowEntry(index, position?.takeIf { generation != null && belongs(generation) })
         }
 
-    private suspend fun record(walk: Walk, window: SourceWindow) {
-        if (window == walk.window) return
-        walk.window = window
-        sources.setSourceListWindow(walk.queueId, walk.generation, window)
+    /** False when the player changed before or during the write: the window it describes is gone. */
+    private suspend fun record(walk: Walk, window: SourceWindow, mark: PlayerMark): Boolean {
+        if (!mark.isCurrent) return false
+        if (window != walk.window) {
+            walk.window = window
+            sources.setSourceListWindow(walk.queueId, walk.generation, window)
+        }
+        return mark.isCurrent
     }
 
     /** The stored lists the player's items come from, in playback order; a list no longer stored is none. */
     private suspend fun walksInPlayer(player: Player): List<Walk> {
         val generations = playbackOrder(player.currentTimeline, player.shuffleModeEnabled)
             .mapNotNullTo(LinkedHashSet()) { player.getMediaItemAt(it).sourceGeneration() }
+        walks.keys.retainAll(generations)
         return generations.mapNotNull { walkFor(it) }
     }
 
     private suspend fun walkFor(generation: Long): Walk? {
         walks[generation]?.let { return it }
-        val queueId = queues.activeQueueId()
+        val queueId = queueId
         val stored = sources.sourceListOf(queueId, generation) ?: return null
         val sequence = withContext(ioDispatcher) { QueueSequence(stored.trackIds, stored.seed) }
         return Walk(queueId, generation, sequence).also { walks[generation] = it }
@@ -192,18 +220,26 @@ class QueueSourceFeeder @Inject constructor(
 
     /**
      * Puts the head of a newly written list after the playing item or at the end, in both the timeline
-     * and playback order. Lists with no items left in the player are dropped on the way.
+     * and playback order. The add belongs to the queue it was asked of: one switched away from meanwhile
+     * gets the head in its stored rows. Lists with no items left in the player are dropped on the way.
      */
-    private suspend fun add(host: PlaybackHost, pending: PendingAdd) {
+    private suspend fun add(host: PlaybackHost, pending: PendingAdd, mark: PlayerMark) {
         val player = host.sessionPlayer
-        val queueId = queues.activeQueueId()
+        val queueId = pending.queueId.takeIf { it != 0L } ?: queueId
+        // Gone once a newer play replaced the queue's lists.
         val stored = sources.sourceListOf(queueId, pending.generation) ?: return
         val seed = if (player.shuffleModeEnabled) Random.nextLong() else null
         if (seed != null) sources.setSourceListSeed(queueId, pending.generation, seed)
         val sequence = withContext(ioDispatcher) { QueueSequence(stored.trackIds, seed) }
-        val walk = Walk(queueId, pending.generation, sequence).also { walks[it.generation] = it }
+        val walk = Walk(queueId, pending.generation, sequence)
         val head = (0 until minOf(sequence.size, HEAD_STEPS)).toList()
         val loaded = loadStretch(walk, head, before = false, cyclic = false)
+        if (queues.activeQueueId() != queueId) return appendStored(queueId, loaded, pending.next)
+        if (!mark.isCurrent) {
+            pendingAdds.addFirst(pending)
+            return
+        }
+        walks[walk.generation] = walk
         if (loaded.isNotEmpty()) {
             val order = playbackOrder(player.currentTimeline, player.shuffleModeEnabled)
             val count = player.mediaItemCount
@@ -222,10 +258,27 @@ class QueueSourceFeeder @Inject constructor(
         dropAbsentLists(player, queueId)
     }
 
+    /** [loaded] into the stored rows of [queueId], a queue not playing now: after its current row or at the end. */
+    private suspend fun appendStored(queueId: Long, loaded: List<MediaItem>, next: Boolean) {
+        val added = loaded.mapNotNull { it.toQueueRow() }
+        if (added.isEmpty()) return
+        val rows = queues.entriesOf(queueId)
+            .mapTo(ArrayList()) { QueueRow(it.track.id, it.sourcePosition, it.sourceGeneration) }
+        val current = queues.stateOf(queueId)?.currentIndex ?: 0
+        val at = if (next && rows.isNotEmpty()) (current + 1).coerceIn(0, rows.size) else rows.size
+        rows.addAll(at, added)
+        queues.saveRows(queueId, rows)
+    }
+
+    /** Only while [queueId] plays and the player holds still: another queue's items say nothing of its lists. */
     private suspend fun dropAbsentLists(player: Player, queueId: Long) {
+        if (queues.activeQueueId() != queueId) return
+        val mark = PlayerMark(player)
+        val stored = sources.sourceGenerationsOf(queueId)
+        if (!mark.isCurrent) return
         val present = (0 until player.mediaItemCount)
             .mapNotNullTo(HashSet()) { player.getMediaItemAt(it).sourceGeneration() }
-        val absent = sources.sourceGenerationsOf(queueId).filterNot { it in present }
+        val absent = stored.filterNot { it in present }
         absent.forEach(walks::remove)
         sources.deleteSourceLists(queueId, absent)
     }
@@ -234,11 +287,13 @@ class QueueSourceFeeder @Inject constructor(
      * The shuffle switch moved: the list is walked anew from its anchor (the playing item, else the
      * list's first in playback order), and what the old walk put around the anchor goes.
      */
-    private suspend fun rewalk(host: PlaybackHost, old: Walk) {
+    private suspend fun rewalk(host: PlaybackHost, old: Walk, mark: PlayerMark) {
         val player = host.sessionPlayer
         val seed = if (player.shuffleModeEnabled) Random.nextLong() else null
         sources.setSourceListSeed(old.queueId, old.generation, seed)
         val sequence = withContext(ioDispatcher) { QueueSequence(old.sequence.ids, seed) }
+        again = true
+        if (!mark.isCurrent) return
         walks[old.generation] = Walk(old.queueId, old.generation, sequence)
         val own = playbackOrder(player.currentTimeline, player.shuffleModeEnabled)
             .filter { player.getMediaItemAt(it).sourceGeneration() == old.generation }
@@ -248,21 +303,15 @@ class QueueSourceFeeder @Inject constructor(
             val count = host.exoPlayer.mediaItemCount
             host.exoPlayer.setShuffleOrder(ShuffleOrder.DefaultShuffleOrder(IntArray(count) { it }, Random.nextLong()))
         }
-        again = true
     }
 
     /** Loads the steps of [growth] and puts them next to its anchor, in the timeline and in playback order alike. */
-    private suspend fun insert(host: PlaybackHost, growth: Growth, cyclic: Boolean) {
+    private suspend fun insert(host: PlaybackHost, growth: Growth, cyclic: Boolean, mark: PlayerMark) {
         val anchor = growth.anchor
         val before = growth.before
         val player = host.sessionPlayer
-        val anchorItem = player.getMediaItemAt(anchor)
         val loaded = loadStretch(growth.walk, growth.steps, before, cyclic)
-        // The timeline may have moved while the rows were read; the next pass plans on what is there.
-        if (anchor >= player.mediaItemCount || player.getMediaItemAt(anchor) != anchorItem) {
-            again = true
-            return
-        }
+        if (!mark.isCurrent) return replan()
         if (loaded.isEmpty()) return
         val order = playbackOrder(player.currentTimeline, player.shuffleModeEnabled)
         val at = if (before) anchor else anchor + 1
@@ -305,7 +354,19 @@ class QueueSourceFeeder @Inject constructor(
         var window: SourceWindow? = null
     }
 
-    private class PendingAdd(val generation: Long, val next: Boolean)
+    private class PendingAdd(val generation: Long, val queueId: Long, val next: Boolean)
+
+    /**
+     * The player a pass planned on. ExoPlayer makes a new timeline for every playlist change, a set shuffle
+     * order included, and the wrappers pass it on, so a pass that finds another after a read mutates nothing.
+     */
+    private class PlayerMark(private val player: Player) {
+        private val timeline = player.currentTimeline
+        private val shuffled = player.shuffleModeEnabled
+
+        val isCurrent: Boolean
+            get() = player.currentTimeline === timeline && player.shuffleModeEnabled == shuffled
+    }
 
     /** [steps] of [walk]'s list to put right after the item at timeline index [anchor], or [before] it. */
     private class Growth(val walk: Walk, val steps: List<Int>, val anchor: Int, val before: Boolean)

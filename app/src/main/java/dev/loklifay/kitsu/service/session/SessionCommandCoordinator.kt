@@ -152,6 +152,7 @@ class SessionCommandCoordinator @Inject constructor(
             Constants.CUSTOM_ACTION_QUEUE_SOURCE -> queueSourceFeeder.sourceChanged()
             Constants.CUSTOM_ACTION_ADD_QUEUE_SOURCE -> queueSourceFeeder.addSource(
                 args.getLong(Constants.EXTRA_SOURCE_GENERATION),
+                queueId = args.getLong(Constants.EXTRA_QUEUE_ID),
                 next = args.getBoolean(Constants.EXTRA_PLAY_NEXT),
             )
             else -> return false
