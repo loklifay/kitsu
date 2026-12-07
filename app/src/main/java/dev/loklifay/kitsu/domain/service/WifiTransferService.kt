@@ -4,9 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color
-import android.net.Uri
 import android.os.Build
-import android.util.LruCache
 import androidx.core.content.ContextCompat
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
@@ -25,9 +23,6 @@ import dev.loklifay.kitsu.domain.model.creditedArtists
 import dev.loklifay.kitsu.domain.service.replace.InterruptedWrites
 import dev.loklifay.kitsu.service.WifiTransferForegroundService
 import dev.loklifay.kitsu.util.KitsuLog
-import dev.loklifay.kitsu.util.decodeSampledBitmap
-import dev.loklifay.kitsu.util.embeddedPictureOf
-import dev.loklifay.kitsu.util.encodeScaled
 import io.ktor.http.ContentDisposition
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
@@ -102,6 +97,7 @@ class WifiTransferService @Inject constructor(
     private val editing: WifiEditing,
     private val userPreferencesRepository: UserPreferencesRepository,
     private val interruptedWrites: InterruptedWrites,
+    private val artwork: WifiArtwork,
     @param:ApplicationScope private val appScope: CoroutineScope,
 ) {
     private var server: EmbeddedServer<CIOApplicationEngine, CIOApplicationEngine.Configuration>? = null
@@ -129,11 +125,6 @@ class WifiTransferService @Inject constructor(
     private val loginGuards = ConcurrentHashMap<String, LoginGuard>()
 
     private var cachedIndexHtml: String? = null
-
-    /** Rendered covers by track, size and source: the web list asks for one per row, every time it scrolls. */
-    private val artworkCache = object : LruCache<String, ByteArray>(ARTWORK_CACHE_BYTES) {
-        override fun sizeOf(key: String, value: ByteArray): Int = value.size
-    }
 
     /** Follows the addresses while the server runs, so a cable plugged in later is listed at once. */
     private var addressWatch: Job? = null
@@ -174,7 +165,7 @@ class WifiTransferService @Inject constructor(
         configuredPort = boundPort
         configuredAddresses = addresses
         loginGuards.clear()
-        artworkCache.evictAll()
+        artwork.clear()
 
         // No auto-reload: Ktor's default watches the working directory with a WatchService whose
         // poller Android's finalizer then trips over after stop.
@@ -334,7 +325,7 @@ class WifiTransferService @Inject constructor(
             val requested = call.request.queryParameters["s"]?.toIntOrNull() ?: DEFAULT_ART_SIZE
             val size = requested.coerceIn(MIN_ART_SIZE, MAX_ART_SIZE)
             val track = id?.let { withContext(Dispatchers.IO) { trackDao.getTrackById(it) } }
-            val bytes = track?.let { withContext(Dispatchers.IO) { renderArtwork(it, size) } }
+            val bytes = track?.let { withContext(Dispatchers.IO) { artwork.render(it, size) } }
             if (bytes == null) {
                 call.respondText("No artwork", status = HttpStatusCode.NotFound)
                 return@get
@@ -624,26 +615,6 @@ class WifiTransferService @Inject constructor(
         }
     }
 
-    // MediaMetadataRetriever throws unchecked on a file it cannot open; the row then has no picture.
-    @Suppress("TooGenericExceptionCaught")
-    private fun renderArtwork(track: TrackEntity, targetSize: Int): ByteArray? {
-        val key = "${track.id}:$targetSize:${track.artworkUri}"
-        artworkCache.get(key)?.let { return it }
-        val bitmap = try {
-            track.artworkUri?.let { decodeSampledBitmap(context, Uri.parse(it), targetSize) }
-                ?: embeddedPictureOf(track.filePath)
-                    ?.let { decodeSampledBitmap(it, targetSize) }
-        } catch (e: IOException) {
-            KitsuLog.i(TAG, "No artwork for track ${track.id}: ${e.message}")
-            null
-        } catch (e: RuntimeException) {
-            KitsuLog.i(TAG, "No artwork for track ${track.id}: ${e.message}")
-            null
-        } ?: return null
-        return bitmap.encodeScaled(targetSize, Bitmap.CompressFormat.JPEG, JPEG_QUALITY)
-            .also { artworkCache.put(key, it) }
-    }
-
     private suspend fun buildStatusDto(fullAccess: Boolean, authed: Boolean): StatusDto {
         // Gated like csrf below: /api/status answers before the PIN.
         val visibleTracks = if (authed) withContext(Dispatchers.IO) { trackDao.getTrackCount().first() } else 0
@@ -833,7 +804,6 @@ class WifiTransferService @Inject constructor(
         private const val GRACE_MILLIS = 100L
         private const val AUTH_COOKIE = "kitsu_auth"
         private const val DEFAULT_ART_SIZE = 128
-        private const val JPEG_QUALITY = 82
         private const val MAX_ZIP_TRACKS = 5000
         private const val MAX_UPLOAD_CHECK = 5000
         private const val PORT_SCAN_RANGE = 15
@@ -844,7 +814,6 @@ class WifiTransferService @Inject constructor(
         private const val MAX_LOCKOUT_DOUBLINGS = 5
         private const val MIN_ART_SIZE = 48
         private const val MAX_ART_SIZE = 1024
-        private const val ARTWORK_CACHE_BYTES = 4 * 1024 * 1024
         private const val MILLIS_PER_SECOND = 1000L
         private const val MILLIS_PER_MINUTE = 60_000L
 
