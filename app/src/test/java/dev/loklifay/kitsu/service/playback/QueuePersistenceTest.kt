@@ -113,6 +113,32 @@ class QueuePersistenceTest {
     }
 
     @Test
+    fun `a queue the user started while the rows were read is written down`() {
+        every { player.getMediaItemAt(any()) } answers {
+            MediaItem.Builder().setMediaId((firstArg<Int>() + 1).toString()).build()
+        }
+
+        attach(itemCounts = listOf(0, 3))
+        scheduler.advanceUntilIdle()
+
+        coVerify { queues.saveRows(1L, listOf(1L, 2L, 3L).map { QueueRow(it) }) }
+        coVerify { queues.saveState(1L, 0, 90_000L) }
+    }
+
+    @Test
+    fun `a queue already in the player on attach is written down`() {
+        every { player.getMediaItemAt(any()) } answers {
+            MediaItem.Builder().setMediaId((firstArg<Int>() + 1).toString()).build()
+        }
+
+        attach(itemCounts = listOf(2))
+        scheduler.advanceUntilIdle()
+
+        coVerify { queues.saveRows(1L, listOf(1L, 2L).map { QueueRow(it) }) }
+        coVerify(exactly = 0) { queues.entriesOf(any()) }
+    }
+
+    @Test
     fun `a playing track keeps writing its position down`() {
         attach()
 

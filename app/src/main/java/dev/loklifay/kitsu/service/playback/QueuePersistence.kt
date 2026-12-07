@@ -139,22 +139,26 @@ class QueuePersistence @Inject constructor(
     private suspend fun restore() {
         val queueId = queues.activeQueueId()
         activeQueueId = queueId
-        val player = host?.sessionPlayer ?: return
-        if (player.mediaItemCount > 0) {
-            ready = true
-            return
+        if (host?.sessionPlayer?.mediaItemCount == 0) {
+            val state = queues.stateOf(queueId)
+            val items = storedItems(queueId)
+            // Checked again after the read: the user may have started a queue meanwhile.
+            val empty = host?.sessionPlayer?.takeIf { it.mediaItemCount == 0 }
+            if (empty != null) {
+                if (items.isNotEmpty()) {
+                    val start = (state?.currentIndex ?: 0).coerceIn(0, items.lastIndex)
+                    val window = castCoordinator.windowed(items, start)
+                    empty.setMediaItems(window.items, window.startIndex, state?.positionMs ?: 0L)
+                }
+                ready = true
+                return
+            }
         }
-        val state = queues.stateOf(queueId)
-        val items = storedItems(queueId)
-        // Checked again after the read: the user may have started a queue meanwhile.
-        val start = (state?.currentIndex ?: 0).coerceIn(0, items.lastIndex.coerceAtLeast(0))
-        val window = castCoordinator.windowed(items, start)
-        host?.sessionPlayer?.takeIf { it.mediaItemCount == 0 && items.isNotEmpty() }?.setMediaItems(
-            window.items,
-            window.startIndex,
-            state?.positionMs ?: 0L,
-        )
+        if (host == null) return
         ready = true
+        // Whoever filled the player (a tap, a resumption) did it while the writes were held back.
+        saveTracks()
+        saveState()
     }
 
     /**
