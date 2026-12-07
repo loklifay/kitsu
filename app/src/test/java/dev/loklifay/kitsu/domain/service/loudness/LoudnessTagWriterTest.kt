@@ -163,7 +163,7 @@ class LoudnessTagWriterTest {
     /** A steady tone measures exactly; the histogram stands in for what the decoder would have produced. */
     private suspend fun measure(track: TrackEntity, lufs: Double, peak: Float) {
         val histogram = LoudnessMeter(RATE, channels = 2).apply { tone(lufs, seconds = 5) }.histogram
-        database.trackLoudnessDao().save(track.id, track.dateModified, lufs, peak, histogram.encode())
+        database.trackLoudnessDao().save(track.id, track.dateModified, track.filePath, lufs, peak, histogram.encode())
     }
 
     private companion object {

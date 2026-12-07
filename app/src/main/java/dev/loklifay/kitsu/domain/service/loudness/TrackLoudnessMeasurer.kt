@@ -5,8 +5,11 @@ import dev.loklifay.kitsu.data.local.dao.TrackLoudnessDao
 import dev.loklifay.kitsu.di.ApplicationScope
 import dev.loklifay.kitsu.domain.model.ErrorCategory
 import dev.loklifay.kitsu.domain.model.LoudnessSource
+import dev.loklifay.kitsu.domain.service.FileVersion
 import dev.loklifay.kitsu.domain.service.ReplayGainState
+import dev.loklifay.kitsu.domain.service.replace.FileMutations
 import dev.loklifay.kitsu.util.KitsuLog
+import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
@@ -25,6 +28,7 @@ class TrackLoudnessMeasurer @Inject constructor(
     private val loudnessDao: TrackLoudnessDao,
     private val replayGainState: ReplayGainState,
     private val analyzer: LoudnessAnalyzer,
+    private val fileMutations: FileMutations,
     @param:ApplicationScope private val scope: CoroutineScope,
 ) {
     private val _measuring = MutableStateFlow<Set<Long>>(emptySet())
@@ -53,28 +57,42 @@ class TrackLoudnessMeasurer @Inject constructor(
     }
 
     /**
-     * A file that cannot be decoded is stored as measured to nothing, like the waveform cache's `.fail`
-     * marker: it is not decoded again, and not reported again, until the file changes.
+     * An undecodable file is stored as measured to nothing, like the waveform cache's `.fail`, until it changes.
+     * [candidate] may predate a move: the result is stored only while the row names the same file, span and version.
      */
     // MediaCodec throws unchecked exceptions of several kinds on a malformed file.
     @Suppress("TooGenericExceptionCaught")
     private suspend fun measure(candidate: LoudnessCandidate): Boolean {
+        val current = loudnessDao.candidate(candidate.trackId) ?: return false
+        val file = File(current.filePath)
+        if (!file.isFile) return false
+        val version = FileVersion.of(file)
         val measurement = try {
-            analyzer.measure(candidate.filePath, candidate.span)
+            analyzer.measure(current.filePath, current.span)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            KitsuLog.w(TAG, "Loudness not measured: ${candidate.filePath}", e, category = ErrorCategory.SCANNER)
+            KitsuLog.w(TAG, "Loudness not measured: ${current.filePath}", e, category = ErrorCategory.SCANNER)
             null
         }
         val lufs = measurement?.integratedLufs
-        loudnessDao.save(
-            trackId = candidate.trackId,
-            dateModified = candidate.dateModified,
-            integratedLufs = lufs,
-            peak = measurement?.peak,
-            histogram = measurement?.histogram?.takeIf { lufs != null }?.encode(),
-        )
+        val saved = fileMutations.of(file) {
+            val unchanged = loudnessDao.candidate(current.trackId) == current &&
+                file.isFile &&
+                FileVersion.of(file) == version
+            if (unchanged) {
+                loudnessDao.save(
+                    trackId = current.trackId,
+                    dateModified = current.dateModified,
+                    filePath = current.filePath,
+                    integratedLufs = lufs,
+                    peak = measurement?.peak,
+                    histogram = measurement?.histogram?.takeIf { lufs != null }?.encode(),
+                )
+            }
+            unchanged
+        }
+        if (!saved) return false
         replayGainState.onMeasured()
         return lufs != null
     }

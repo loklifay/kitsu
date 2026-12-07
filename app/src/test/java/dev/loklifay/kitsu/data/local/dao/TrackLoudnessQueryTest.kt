@@ -54,12 +54,14 @@ class TrackLoudnessQueryTest {
         albumId = ALBUM_ID,
         trackNumber = id.toInt(),
         duration = 185_000L,
-        filePath = "/music/$id.mp3",
+        filePath = pathOf(id),
         fileName = "$id.mp3",
         fileSize = 1024L,
         dateModified = dateModified,
         isHidden = id == HIDDEN,
     )
+
+    private fun pathOf(id: Long) = "/music/$id.mp3"
 
     @Test
     fun `tracks without tags and tracks never read wait, tagged and hidden ones do not`() = runTest {
@@ -68,7 +70,7 @@ class TrackLoudnessQueryTest {
 
     @Test
     fun `a measured track stops waiting until its file changes`() = runTest {
-        dao.save(UNTAGGED, 1_000L, -14.0, 0.9f, byteArrayOf(1))
+        dao.save(UNTAGGED, 1_000L, pathOf(UNTAGGED), -14.0, 0.9f, byteArrayOf(1))
 
         assertEquals(listOf(UNREAD), dao.pending(includeTagged = false).map { it.trackId })
 
@@ -82,14 +84,24 @@ class TrackLoudnessQueryTest {
     fun `a measurement of an older version of the file is not written`() = runTest {
         database.trackDao().update(track(UNTAGGED, dateModified = 2_000L))
 
-        dao.save(UNTAGGED, 1_000L, -14.0, 0.9f, byteArrayOf(1))
+        dao.save(UNTAGGED, 1_000L, pathOf(UNTAGGED), -14.0, 0.9f, byteArrayOf(1))
 
         assertNull(dao.track(UNTAGGED))
     }
 
     @Test
+    fun `a measurement of the file the track has since left is not written`() = runTest {
+        database.trackDao().moveFile(UNTAGGED, File("/music/renamed.mp3"), folderId = null)
+
+        dao.save(UNTAGGED, 1_000L, pathOf(UNTAGGED), -14.0, 0.9f, byteArrayOf(1))
+
+        assertNull(dao.track(UNTAGGED))
+        assertEquals(listOf(UNREAD, UNTAGGED), dao.pending(includeTagged = false).map { it.trackId })
+    }
+
+    @Test
     fun `the album lists every visible track with what is known about it`() = runTest {
-        dao.save(UNTAGGED, 1_000L, -14.0, 0.9f, byteArrayOf(1, 2))
+        dao.save(UNTAGGED, 1_000L, pathOf(UNTAGGED), -14.0, 0.9f, byteArrayOf(1, 2))
 
         val rows = dao.albumTracks(ALBUM_ID)
 
@@ -103,7 +115,7 @@ class TrackLoudnessQueryTest {
 
     @Test
     fun `coverage counts measured tracks and those not yet known to be tagged`() = runTest {
-        dao.save(UNTAGGED, 1_000L, -14.0, 0.9f, byteArrayOf(1))
+        dao.save(UNTAGGED, 1_000L, pathOf(UNTAGGED), -14.0, 0.9f, byteArrayOf(1))
 
         assertEquals(LoudnessCoverage(measured = 1, waiting = 1), dao.observeCoverage(includeTagged = false).first())
     }
@@ -111,7 +123,7 @@ class TrackLoudnessQueryTest {
     /** Decoded but silent or undecodable: done, but nothing to level by. */
     @Test
     fun `a track measured to nothing is done without counting as measured`() = runTest {
-        dao.save(UNTAGGED, 1_000L, null, null, null)
+        dao.save(UNTAGGED, 1_000L, pathOf(UNTAGGED), null, null, null)
 
         assertEquals(listOf(UNREAD), dao.pending(includeTagged = false).map { it.trackId })
         assertEquals(LoudnessCoverage(measured = 0, waiting = 1), dao.observeCoverage(includeTagged = false).first())
@@ -125,8 +137,8 @@ class TrackLoudnessQueryTest {
 
     @Test
     fun `write targets are the measured tracks with the gains their tags hold`() = runTest {
-        dao.save(TAGGED, 1_000L, -14.0, 0.9f, byteArrayOf(1))
-        dao.save(UNTAGGED, 1_000L, null, null, null)
+        dao.save(TAGGED, 1_000L, pathOf(TAGGED), -14.0, 0.9f, byteArrayOf(1))
+        dao.save(UNTAGGED, 1_000L, pathOf(UNTAGGED), null, null, null)
 
         val target = dao.writeTargets(listOf(TAGGED, UNREAD, UNTAGGED)).single()
 
@@ -139,7 +151,7 @@ class TrackLoudnessQueryTest {
     /** Kitsu's own tag write moves the row and its measurement together; nothing is decoded again. */
     @Test
     fun `a restamped track keeps its measurement`() = runTest {
-        dao.save(UNTAGGED, 1_000L, -14.0, 0.9f, byteArrayOf(1))
+        dao.save(UNTAGGED, 1_000L, pathOf(UNTAGGED), -14.0, 0.9f, byteArrayOf(1))
 
         assertEquals(1, database.trackDao().restamp(UNTAGGED, from = 1_000L, to = 2_000L))
         dao.carryOver(UNTAGGED, from = 1_000L, to = 2_000L)

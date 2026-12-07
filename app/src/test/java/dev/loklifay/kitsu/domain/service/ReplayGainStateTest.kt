@@ -71,7 +71,7 @@ class ReplayGainStateTest {
     private suspend fun measure(trackId: Long, dbfs: Double, peak: Float) {
         val histogram = LoudnessMeter(RATE, channels = 2).apply { tone(dbfs, seconds = 5) }.histogram
         database.trackLoudnessDao()
-            .save(trackId, DATE_MODIFIED, histogram.integratedLufs(), peak, histogram.encode())
+            .save(trackId, DATE_MODIFIED, "/music/$trackId.mp3", histogram.integratedLufs(), peak, histogram.encode())
     }
 
     /** What Kitsu would have written for [trackId]: a tone measures only to within 0.1 LU of its level. */

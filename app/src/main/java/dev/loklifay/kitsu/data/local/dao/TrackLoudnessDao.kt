@@ -117,15 +117,22 @@ interface TrackLoudnessDao {
     @Query("UPDATE track_loudness SET date_modified = :to WHERE track_id = :trackId AND date_modified = :from")
     suspend fun carryOver(trackId: Long, from: Long, to: Long)
 
-    /** Only for the version of the file that was decoded: one edited meanwhile is measured again. */
+    /** Only for the file and version that was decoded: one moved or edited meanwhile is measured again. */
     @Query(
         """
         INSERT OR REPLACE INTO track_loudness (track_id, date_modified, integrated_lufs, peak, histogram)
         SELECT id, date_modified, :integratedLufs, :peak, :histogram FROM tracks
-        WHERE id = :trackId AND date_modified = :dateModified
+        WHERE id = :trackId AND date_modified = :dateModified AND file_path = :filePath
     """,
     )
-    suspend fun save(trackId: Long, dateModified: Long, integratedLufs: Double?, peak: Float?, histogram: ByteArray?)
+    suspend fun save(
+        trackId: Long,
+        dateModified: Long,
+        filePath: String,
+        integratedLufs: Double?,
+        peak: Float?,
+        histogram: ByteArray?,
+    )
 }
 
 private const val WRITE_TARGET_COLUMNS = """

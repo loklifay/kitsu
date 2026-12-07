@@ -131,7 +131,7 @@ class TagEditRowWriteTest {
     @Test
     fun `an edited file keeps its loudness measurement`() = runTest {
         val track = givenTrack(1)
-        database.trackLoudnessDao().save(track.id, track.dateModified, -14.0, 0.9f, byteArrayOf(1))
+        database.trackLoudnessDao().save(track.id, track.dateModified, track.filePath, -14.0, 0.9f, byteArrayOf(1))
 
         service.batchUpdate(listOf(track.id), TrackMetadataUpdate(artist = "One Artist"))
 
