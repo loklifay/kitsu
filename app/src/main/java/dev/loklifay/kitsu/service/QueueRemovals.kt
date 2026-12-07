@@ -121,36 +121,49 @@ class QueueRemovals(
 
     /**
      * The undo half of [clearQueue], into the queue it was cleared from: the playing one is replaced,
-     * one switched away from since gets its stored rows back and the playing one is left alone.
+     * one switched away from since gets its stored rows back, outside the replacement slot.
      */
     fun restoreQueue(snapshot: QueueSnapshot) {
-        replace {
-            val active = queues.activeQueueId()
-            val queueId = snapshot.queueId.takeIf { it != 0L } ?: active
-            val lists = snapshot.sourceLists.await()
-            lists.forEach { sources.putStoredSourceList(queueId, it) }
-            val gone = goneIndices(snapshot.items.withIndex().map { (index, item) -> index to item })
-            val position = snapshot.positionMs.takeIf { snapshot.currentIndex !in gone } ?: 0L
-            if (queueId != active) {
-                val stored = CarriedQueue.of(
-                    snapshot.items.mapIndexed { index, item -> item.toQueueRow()?.takeIf { index !in gone } },
-                    snapshot.currentIndex,
-                )
-                queues.saveRows(queueId, stored.entries)
-                queues.saveState(queueId, stored.index, position)
-                return@replace
-            }
-            val kept = CarriedQueue.of(
-                snapshot.items.mapIndexed { index, item -> item.takeIf { index !in gone } },
-                snapshot.currentIndex,
-            )
-            if (kept.entries.isEmpty()) return@replace
-            val ctrl = controller() ?: return@replace
-            ctrl.setMediaItems(kept.entries, kept.index, position)
-            snapshot.shuffleOrder?.let { ctrl.sendShuffleOrder(it.without(gone)) }
-            if (lists.isNotEmpty()) {
-                ctrl.sendCustomCommand(SessionCommand(Constants.CUSTOM_ACTION_QUEUE_SOURCE, Bundle.EMPTY), Bundle.EMPTY)
-            }
+        val queueId = snapshot.queueId
+        if (queueId == 0L || queueId == activeQueueId()) return replace { restoreIntoPlayer(snapshot) }
+        scope.launch {
+            restoreStoredQueue(queueId, snapshot)
+            // Switched to meanwhile: the switch may have loaded the rows before they were written.
+            if (queueId == queues.activeQueueId()) replace { restoreIntoPlayer(snapshot) }
+        }
+    }
+
+    private suspend fun restoreStoredQueue(queueId: Long, snapshot: QueueSnapshot) {
+        snapshot.sourceLists.await().forEach { sources.putStoredSourceList(queueId, it) }
+        val gone = goneIndices(snapshot.items.withIndex().map { (index, item) -> index to item })
+        val stored = CarriedQueue.of(
+            snapshot.items.mapIndexed { index, item -> item.toQueueRow()?.takeIf { index !in gone } },
+            snapshot.currentIndex,
+        )
+        queues.saveRows(queueId, stored.entries)
+        queues.saveState(queueId, stored.index, snapshot.positionWithout(gone))
+    }
+
+    /** Where the playing track stood, or its start when that track was deleted while the undo waited. */
+    private fun QueueSnapshot.positionWithout(gone: Set<Int>): Long = positionMs.takeIf { currentIndex !in gone } ?: 0L
+
+    private suspend fun restoreIntoPlayer(snapshot: QueueSnapshot) {
+        val active = queues.activeQueueId()
+        val queueId = snapshot.queueId.takeIf { it != 0L } ?: active
+        if (queueId != active) return restoreStoredQueue(queueId, snapshot)
+        val lists = snapshot.sourceLists.await()
+        lists.forEach { sources.putStoredSourceList(queueId, it) }
+        val gone = goneIndices(snapshot.items.withIndex().map { (index, item) -> index to item })
+        val kept = CarriedQueue.of(
+            snapshot.items.mapIndexed { index, item -> item.takeIf { index !in gone } },
+            snapshot.currentIndex,
+        )
+        if (kept.entries.isEmpty()) return
+        val ctrl = controller() ?: return
+        ctrl.setMediaItems(kept.entries, kept.index, snapshot.positionWithout(gone))
+        snapshot.shuffleOrder?.let { ctrl.sendShuffleOrder(it.without(gone)) }
+        if (lists.isNotEmpty()) {
+            ctrl.sendCustomCommand(SessionCommand(Constants.CUSTOM_ACTION_QUEUE_SOURCE, Bundle.EMPTY), Bundle.EMPTY)
         }
     }
 

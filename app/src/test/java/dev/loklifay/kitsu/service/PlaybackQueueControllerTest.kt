@@ -645,6 +645,50 @@ class PlaybackQueueControllerTest {
     }
 
     @Test
+    fun `undoing a clear after a switch leaves a play still reading in the playing queue alone`() {
+        every { externalMedia.isAccessible(any()) } returns true
+        stubQueue(count = 3, current = 1)
+        val snapshot = checkNotNull(queue.removals.clearQueue(positionMs = 7_000L))
+        activeQueue.value = SECOND_QUEUE
+        rowsGate = CompletableDeferred()
+        queue.playIds(longArrayOf(5, 6), startIndex = 0)
+        scheduler.runCurrent()
+
+        queue.removals.restoreQueue(snapshot)
+        scheduler.runCurrent()
+        checkNotNull(rowsGate).complete(Unit)
+        scheduler.advanceUntilIdle()
+
+        coVerify { queues.saveRows(FIRST_QUEUE, listOf(1L, 2L, 3L).map { QueueRow(it) }) }
+        val items = slot<List<MediaItem>>()
+        verify { browser.setMediaItems(capture(items), 0, 0L) }
+        assertEquals(listOf("5"), items.captured.ids())
+    }
+
+    @Test
+    fun `a play in the playing queue leaves undoing a clear of a switched-away one to finish`() {
+        every { externalMedia.isAccessible(any()) } returns true
+        stubQueue(count = 3, current = 1)
+        val listsGate = CompletableDeferred<Unit>()
+        coEvery { sources.storedSourceListsOf(FIRST_QUEUE) } coAnswers {
+            listsGate.await()
+            emptyList()
+        }
+        val snapshot = checkNotNull(queue.removals.clearQueue(positionMs = 7_000L))
+        activeQueue.value = SECOND_QUEUE
+        queue.removals.restoreQueue(snapshot)
+        scheduler.runCurrent()
+
+        queue.playTracks(tracks(LIBRARY_SIZE).subList(4, 6), startIndex = 0)
+        scheduler.runCurrent()
+        listsGate.complete(Unit)
+        scheduler.advanceUntilIdle()
+
+        coVerify { queues.saveRows(FIRST_QUEUE, listOf(1L, 2L, 3L).map { QueueRow(it) }) }
+        coVerify { queues.saveState(FIRST_QUEUE, 1, 7_000L) }
+    }
+
+    @Test
     fun `undoing a clear brings back the timeline, the shuffle order and the source lists`() {
         stubQueue(count = 3, current = 2, shuffle = true)
         every { browser.currentTimeline } returns androidx.media3.common.Timeline.EMPTY
