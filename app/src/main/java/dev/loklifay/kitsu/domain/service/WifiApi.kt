@@ -28,6 +28,7 @@ internal object ApiErrorCode {
     const val MKDIR_FAILED = "mkdir_failed"
     const val RENAME_FAILED = "rename_failed"
     const val UPLOAD_REJECTED = "upload_rejected"
+    const val UPLOAD_TOO_LARGE = "upload_too_large"
     const val FOLDER_EDIT_FAILED = "folder_edit_failed"
     const val SCAN_RUNNING = "scan_running"
     const val APP_FOLDER = "app_folder"

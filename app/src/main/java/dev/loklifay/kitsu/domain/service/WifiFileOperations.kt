@@ -17,7 +17,9 @@ import dev.loklifay.kitsu.data.scanner.LibraryScopeLock
 import dev.loklifay.kitsu.domain.model.ErrorCategory
 import dev.loklifay.kitsu.domain.service.replace.FileMutations
 import dev.loklifay.kitsu.util.APP_MUSIC_FOLDER_NAME
+import dev.loklifay.kitsu.util.CappedInputStream
 import dev.loklifay.kitsu.util.Constants
+import dev.loklifay.kitsu.util.InputTooLargeException
 import dev.loklifay.kitsu.util.KitsuLog
 import dev.loklifay.kitsu.util.PARTIAL_SUFFIX
 import dev.loklifay.kitsu.util.appMusicFolder
@@ -32,7 +34,6 @@ import io.ktor.utils.io.jvm.javaio.toInputStream
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
-import java.io.OutputStream
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -42,6 +43,14 @@ import kotlinx.serialization.Serializable
 
 @Serializable
 data class UploadCandidate(val name: String = "", val size: Long = 0L)
+
+internal sealed interface UploadOutcome {
+    /** [path] to scan, "" when MediaStore hides it. */
+    data class Saved(val path: String) : UploadOutcome
+
+    /** [code] is one of [ApiErrorCode]. */
+    data class Rejected(val code: String) : UploadOutcome
+}
 
 /** What a folder rename did; anything but [DONE] leaves the folder and the library as they were. */
 enum class FolderRename { DONE, FAILED, SCANNING, APP_FOLDER }
@@ -89,29 +98,35 @@ class WifiFileOperations @Inject constructor(
             existing.isFile && existing.length() == candidate.size
         }.map { it.name }
 
-    /** Saved path to scan, "" when MediaStore hides it, null when rejected (traversal, extension, size). */
-    suspend fun saveUploadedPart(part: PartData.FileItem, targetDir: File?): String? {
+    internal suspend fun saveUploadedPart(part: PartData.FileItem, targetDir: File?): UploadOutcome {
+        val rejected = UploadOutcome.Rejected(ApiErrorCode.UPLOAD_REJECTED)
         val safeName = File(part.originalFileName.orEmpty()).name
-        if (safeName.isBlank()) return null
+        if (safeName.isBlank()) return rejected
         val ext = safeName.substringAfterLast('.', "").lowercase()
-        if (ext !in ALLOWED_UPLOAD_EXTENSIONS) return null
+        if (ext !in ALLOWED_UPLOAD_EXTENSIONS) return rejected
         // MediaStore keeps no cue sheet, and without all-files access the app could not read one back.
-        if (ext == CUE_EXTENSION && targetDir == null) return null
+        if (ext == CUE_EXTENSION && targetDir == null) return rejected
 
-        return withContext(Dispatchers.IO) {
-            part.provider().toInputStream().use { input ->
-                if (targetDir != null) {
-                    saveToDisk(input, targetDir, safeName)
-                } else {
-                    saveViaMediaStore(input, safeName, ext)
+        return try {
+            val saved = withContext(Dispatchers.IO) {
+                CappedInputStream(part.provider().toInputStream(), MAX_UPLOAD_BYTES).use { input ->
+                    if (targetDir != null) {
+                        saveToDisk(input, targetDir, safeName)
+                    } else {
+                        saveViaMediaStore(input, safeName, ext)
+                    }
                 }
             }
+            saved?.let(UploadOutcome::Saved) ?: rejected
+        } catch (e: InputTooLargeException) {
+            KitsuLog.i(TAG, "Upload of $safeName refused: ${e.message}")
+            UploadOutcome.Rejected(ApiErrorCode.UPLOAD_TOO_LARGE)
         }
     }
 
     /**
      * A taken name gets a number. The name is picked only once the staged file is whole, and the file is held until
-     * published, so a folder rename or delete waits for the upload.
+     * published, so a folder rename or delete waits for the upload. An [InputTooLargeException] is passed on.
      */
     internal suspend fun saveToDisk(input: InputStream, dir: File, name: String): String? {
         if (!File(dir, name).canonicalPath.startsWith(dir.canonicalPath + File.separator)) return null
@@ -122,8 +137,10 @@ class WifiFileOperations @Inject constructor(
             sweepAbandonedUploads(dir)
             try {
                 val complete = try {
-                    staged.outputStream().use { out -> copyCapped(input, out) }
+                    staged.outputStream().use { out -> input.copyTo(out) }
+                    true
                 } catch (e: IOException) {
+                    if (e is InputTooLargeException) throw e
                     KitsuLog.w(TAG, "Upload of $name broke off", e, category = ErrorCategory.NETWORK)
                     false
                 }
@@ -150,19 +167,6 @@ class WifiFileOperations @Inject constructor(
         target.takeIf { staged.renameTo(it) }
     }
 
-    /** False when the upload cap was hit; the caller discards the partial file. */
-    private fun copyCapped(input: InputStream, out: OutputStream): Boolean {
-        val buffer = ByteArray(BUFFER_BYTES)
-        var written = 0L
-        while (true) {
-            val read = input.read(buffer)
-            if (read == -1) return true
-            written += read
-            if (written > MAX_UPLOAD_BYTES) return false
-            out.write(buffer, 0, read)
-        }
-    }
-
     private fun saveViaMediaStore(input: InputStream, name: String, ext: String): String? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
         val values = ContentValues().apply {
@@ -170,10 +174,19 @@ class WifiFileOperations @Inject constructor(
             put(MediaStore.Audio.Media.MIME_TYPE, audioMimeTypeOf(ext))
             put(MediaStore.Audio.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MUSIC}/$APP_MUSIC_FOLDER_NAME")
         }
+        // insertPending drops a thrown IOException as a failed write; this one must reach the client.
+        var tooLarge: InputTooLargeException? = null
         val uri = context.insertPending(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values) { out ->
-            copyCapped(input, out)
-        } ?: return null
-        return context.pathOfContentUri(uri).orEmpty()
+            try {
+                input.copyTo(out)
+                true
+            } catch (e: InputTooLargeException) {
+                tooLarge = e
+                false
+            }
+        }
+        tooLarge?.let { throw it }
+        return uri?.let { context.pathOfContentUri(it).orEmpty() }
     }
 
     /** A cue track is never moved, renamed or deleted alone: its file is the whole image. */
@@ -349,8 +362,13 @@ class WifiFileOperations @Inject constructor(
         private val publishing = Any()
         private const val ABANDONED_UPLOAD_MS = 24L * 60 * 60 * 1000
 
-        private const val BUFFER_BYTES = 64 * 1024
         private const val MAX_UPLOAD_BYTES = 2L * 1024 * 1024 * 1024
+
+        /**
+         * Past [MAX_UPLOAD_BYTES] by more than Ktor's 1 MiB part buffer, so an oversized part fails in
+         * [CappedInputStream] as too large; Ktor's own limit fails the whole request without an answer.
+         */
+        const val MULTIPART_LIMIT = MAX_UPLOAD_BYTES + 4L * 1024 * 1024
 
         private const val CUE_EXTENSION = "cue"
 

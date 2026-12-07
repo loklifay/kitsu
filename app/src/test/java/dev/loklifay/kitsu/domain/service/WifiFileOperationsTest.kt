@@ -7,6 +7,8 @@ import dev.loklifay.kitsu.data.local.entity.FolderEntity
 import dev.loklifay.kitsu.data.local.entity.TrackEntity
 import dev.loklifay.kitsu.data.scanner.LibraryScopeLock
 import dev.loklifay.kitsu.domain.service.replace.FileMutations
+import dev.loklifay.kitsu.util.CappedInputStream
+import dev.loklifay.kitsu.util.InputTooLargeException
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
@@ -249,6 +251,18 @@ class WifiFileOperationsTest {
         }
 
         assertNull(fileOperations.saveToDisk(broken, musicDir, "nightcall.mp3"))
+        assertEquals(emptyList<String>(), musicDir.list()?.toList())
+    }
+
+    /** The client is told the file is too large, not that the upload broke off. */
+    @Test
+    fun `an upload past the cap fails as too large and leaves no partial file behind`() {
+        val oversized = CappedInputStream("incoming".byteInputStream(), limit = 3L)
+
+        assertThrows(InputTooLargeException::class.java) {
+            runBlocking { fileOperations.saveToDisk(oversized, musicDir, "nightcall.mp3") }
+        }
+
         assertEquals(emptyList<String>(), musicDir.list()?.toList())
     }
 

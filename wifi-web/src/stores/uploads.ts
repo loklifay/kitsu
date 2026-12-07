@@ -34,6 +34,9 @@ function isUploadable(f: File): boolean {
     return AUDIO_EXT.has(extensionOf(f)) || isSheet(f);
 }
 
+/** The phone's `MAX_UPLOAD_BYTES`; it would refuse a larger file only after 2 GB of it had been sent. */
+const MAX_UPLOAD_BYTES = 2 * 1024 ** 3;
+
 const HIDE_AFTER_MS = 4000;
 
 function createUploads() {
@@ -117,13 +120,18 @@ function createUploads() {
     async function start(files: FileList | File[] | null, folderId: number | null): Promise<void> {
         if (!files || get(active)) return;
         const all = Array.from(files);
-        // Sheets last, so the images they cut are already on the phone when they land.
-        const audio = all.filter(isUploadable).sort((a, b) => Number(isSheet(a)) - Number(isSheet(b)));
-        if (audio.length === 0) {
+        const supported = all.filter(isUploadable);
+        if (supported.length === 0) {
             toasts.error("Можно загружать MP3, FLAC, M4A, AAC, OGG, Opus, WAV и CUE-листы");
             return;
         }
-        if (audio.length < all.length) toasts.info(`Пропущено в неподдерживаемых форматах: ${all.length - audio.length}`);
+        if (supported.length < all.length) toasts.info(`Пропущено в неподдерживаемых форматах: ${all.length - supported.length}`);
+        // Sheets last, so the images they cut are already on the phone when they land.
+        const audio = supported
+            .filter((f) => f.size <= MAX_UPLOAD_BYTES)
+            .sort((a, b) => Number(isSheet(a)) - Number(isSheet(b)));
+        if (audio.length < supported.length) toasts.info(`Больше 2 ГБ, не отправлено: ${supported.length - audio.length}`);
+        if (audio.length === 0) return;
 
         active.set(true);
         const toSend = await resolveDuplicates(audio, folderId);

@@ -9,6 +9,7 @@ const MESSAGES: Record<string, string> = {
     mkdir_failed: "Не удалось создать папку",
     rename_failed: "Не удалось переименовать",
     upload_rejected: "Отклонён",
+    upload_too_large: "Файл больше 2 ГБ",
     folder_edit_failed: "Не удалось изменить папку",
     scan_running: "Идёт сканирование библиотеки — попробуйте, когда оно закончится",
     app_folder: "Папку Kitsu переименовать нельзя: в неё идут загрузки",

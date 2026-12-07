@@ -16,6 +16,7 @@ import dev.loklifay.kitsu.data.local.SQL_BIND_CHUNK
 import dev.loklifay.kitsu.data.local.dao.FolderDao
 import dev.loklifay.kitsu.data.local.dao.TrackDao
 import dev.loklifay.kitsu.data.local.entity.TrackEntity
+import dev.loklifay.kitsu.data.scanner.ScanRequest
 import dev.loklifay.kitsu.data.scanner.toScanRequest
 import dev.loklifay.kitsu.di.ApplicationScope
 import dev.loklifay.kitsu.domain.model.ErrorCategory
@@ -405,22 +406,21 @@ class WifiTransferService @Inject constructor(
             val scanRequest = userPreferencesRepository.scannerPreferences.first().toScanRequest()
             var okCount = 0
             val failed = mutableListOf<FailedUpload>()
-            call.receiveMultipart().forEachPart { part ->
-                if (part is PartData.FileItem) {
-                    val name = File(part.originalFileName.orEmpty()).name
-                    val savedPath = fileOperations.saveUploadedPart(part, targetDir)
-                    if (savedPath != null) {
-                        okCount++
-                        if (savedPath.endsWith(CUE_SUFFIX, ignoreCase = true)) {
-                            withContext(Dispatchers.IO) { mediaScannerService.scanCueSheet(savedPath, scanRequest) }
-                        } else if (savedPath.isNotEmpty()) {
-                            withContext(Dispatchers.IO) { mediaScannerService.scanSingleFile(savedPath, scanRequest) }
+            call.receiveMultipart(formFieldLimit = WifiFileOperations.MULTIPART_LIMIT).forEachPart { part ->
+                try {
+                    if (part is PartData.FileItem) {
+                        val name = File(part.originalFileName.orEmpty()).name
+                        when (val outcome = fileOperations.saveUploadedPart(part, targetDir)) {
+                            is UploadOutcome.Saved -> {
+                                okCount++
+                                scanUploaded(outcome.path, scanRequest)
+                            }
+                            is UploadOutcome.Rejected -> failed += FailedUpload(name, outcome.code)
                         }
-                    } else {
-                        failed += FailedUpload(name, ApiErrorCode.UPLOAD_REJECTED)
                     }
+                } finally {
+                    part.release()
                 }
-                part.release()
             }
             uploads.addAndGet(okCount)
             pushState()
@@ -553,6 +553,17 @@ class WifiTransferService @Inject constructor(
                 call.respond(OkDto())
             } else {
                 call.respond(HttpStatusCode.BadRequest, ErrorDto(ApiErrorCode.RENAME_FAILED))
+            }
+        }
+    }
+
+    private suspend fun scanUploaded(path: String, scanRequest: ScanRequest) {
+        if (path.isEmpty()) return
+        withContext(Dispatchers.IO) {
+            if (path.endsWith(CUE_SUFFIX, ignoreCase = true)) {
+                mediaScannerService.scanCueSheet(path, scanRequest)
+            } else {
+                mediaScannerService.scanSingleFile(path, scanRequest)
             }
         }
     }
