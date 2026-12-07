@@ -299,15 +299,37 @@ class QueueSourceFeederTest {
     }
 
     @Test
-    fun `adding a list drops the stored lists none of whose items are left in the player`() {
+    fun `adding a list drops the stored lists whose items were in the player and have all left it`() {
         tap(500)
         lists[STALE] = longArrayOf(1, 2, 3)
+        feeder.addSource(STALE, QUEUE_ID, next = false)
+        idle()
+        val staleAt = (0 until exoPlayer.mediaItemCount).filter {
+            exoPlayer.getMediaItemAt(it).sourceGeneration() == STALE
+        }
+        exoPlayer.removeMediaItems(staleAt.first(), staleAt.last() + 1)
+        idle()
         lists[OTHER] = otherIds
 
         feeder.addSource(OTHER, QUEUE_ID, next = false)
         idle()
 
         assertEquals(setOf(GENERATION, OTHER), lists.keys)
+    }
+
+    @Test
+    fun `a list written for the next add outlives the add before it`() {
+        tap(500)
+        lists[OTHER] = otherIds
+        lists[SECOND] = otherIds
+        feeder.addSource(OTHER, QUEUE_ID, next = false)
+        idle()
+
+        feeder.addSource(SECOND, QUEUE_ID, next = false)
+        idle()
+
+        assertTrue(marks().any { it?.first == SECOND })
+        assertEquals(setOf(GENERATION, OTHER, SECOND), lists.keys)
     }
 
     @Test
@@ -383,6 +405,7 @@ class QueueSourceFeederTest {
         const val OTHER = 88L
         const val STALE = 99L
         const val REPLAYED = 111L
+        const val SECOND = 122L
         const val OTHER_QUEUE_ID = 2L
         const val OTHER_FIRST_ID = 100_001L
         const val LIST_SIZE = 2_000

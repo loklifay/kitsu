@@ -54,11 +54,17 @@ class QueueSourceFeeder @Inject constructor(
 
     private var host: PlaybackHost? = null
 
-    /** The queue the cached walks belong to; a switch starts them over. */
+    /** The queue the cached walks and [seen] belong to; a switch starts them over. */
     private var queueId = 0L
 
     /** The source lists read so far, by generation; each is read once. */
     private val walks = mutableMapOf<Long, Walk>()
+
+    /**
+     * The lists this service has had in the player. Only these can have left it: one the app has written
+     * but not sent yet is absent as well, and so is an orphan of an earlier service.
+     */
+    private val seen = HashSet<Long>()
 
     private val pendingAdds = ArrayDeque<PendingAdd>()
 
@@ -94,6 +100,7 @@ class QueueSourceFeeder @Inject constructor(
         host = null
         queueId = 0L
         walks.clear()
+        seen.clear()
         pendingAdds.clear()
     }
 
@@ -131,6 +138,7 @@ class QueueSourceFeeder @Inject constructor(
         followQueue(queues.activeQueueId())
         // Taken after a read: a wrapper over ExoPlayer learns of a shuffle order set on it a message later.
         val mark = PlayerMark(player)
+        (0 until player.mediaItemCount).mapNotNullTo(seen) { player.getMediaItemAt(it).sourceGeneration() }
         val pending = pendingAdds.removeFirstOrNull()
         if (pending != null) {
             add(host, pending, mark)
@@ -144,6 +152,7 @@ class QueueSourceFeeder @Inject constructor(
         if (active == queueId) return
         queueId = active
         walks.clear()
+        seen.clear()
     }
 
     /** Grows the lists in the player where play nears their ends, else lets the far past go. */
@@ -220,8 +229,7 @@ class QueueSourceFeeder @Inject constructor(
 
     /**
      * Puts the head of a newly written list after the playing item or at the end, in both the timeline
-     * and playback order. The add belongs to the queue it was asked of: one switched away from meanwhile
-     * gets the head in its stored rows. Lists with no items left in the player are dropped on the way.
+     * and playback order, or into the stored rows of a queue switched away from. Drops lists that left the player.
      */
     private suspend fun add(host: PlaybackHost, pending: PendingAdd, mark: PlayerMark) {
         val player = host.sessionPlayer
@@ -250,6 +258,7 @@ class QueueSourceFeeder @Inject constructor(
             }
             val at = if (pending.next && count > 0) player.currentMediaItemIndex + 1 else count
             player.addMediaItems(at, loaded)
+            seen += pending.generation
             if (after != null && player.shuffleModeEnabled && !castCoordinator.isCasting) {
                 val runOrder = orderWithRun(order, at, loaded.size, after, before = false)
                 host.exoPlayer.setShuffleOrder(ShuffleOrder.DefaultShuffleOrder(runOrder, Random.nextLong()))
@@ -278,8 +287,9 @@ class QueueSourceFeeder @Inject constructor(
         if (!mark.isCurrent) return
         val present = (0 until player.mediaItemCount)
             .mapNotNullTo(HashSet()) { player.getMediaItemAt(it).sourceGeneration() }
-        val absent = stored.filterNot { it in present }
+        val absent = stored.filter { it in seen && it !in present }
         absent.forEach(walks::remove)
+        seen.removeAll(absent.toSet())
         sources.deleteSourceLists(queueId, absent)
     }
 

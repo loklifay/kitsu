@@ -55,8 +55,8 @@ class SourceListPlayback(
     }
 
     /**
-     * Not cancelled by a later [play]: the list it writes is dropped once none of its items is left in
-     * the player.
+     * Not cancelled by a later [play]: the list it writes is dropped once its items have been in the
+     * player and all left it.
      */
     suspend fun queue(ctrl: MediaBrowser, ids: LongArray, next: Boolean, source: PlaybackSource) {
         val generation = Random.nextLong()
