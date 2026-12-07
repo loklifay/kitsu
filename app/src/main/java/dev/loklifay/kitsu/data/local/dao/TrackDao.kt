@@ -631,6 +631,9 @@ interface TrackDao {
     @Query("SELECT id, album_id AS albumId, folder_id AS folderId FROM tracks WHERE id IN (:ids)")
     suspend fun getPlacements(ids: List<Long>): List<TrackPlacement>
 
+    @Query("SELECT id, file_path AS filePath, cue_sheet AS cueSheet FROM tracks WHERE id IN (:ids)")
+    suspend fun getFileSources(ids: List<Long>): List<TrackFileSource>
+
     /** Hidden rows included: a backup must carry them, and the Wi-Fi client lists them. */
     @Query("SELECT * FROM tracks ORDER BY title_key ASC")
     suspend fun getAllTracksList(): List<TrackEntity>
@@ -781,6 +784,9 @@ data class TrackPath(val id: Long, val filePath: String)
 data class WholeFile(val filePath: String, val durationMs: Long)
 
 data class TrackPlacement(val id: Long, val albumId: Long?, val folderId: Long?)
+
+/** The files behind a track: its audio and, for a cue track, the sheet (the audio itself for an embedded one). */
+data class TrackFileSource(val id: Long, val filePath: String, val cueSheet: String?)
 
 /** The stretch of its file a track plays: all of it, or a cue track's part. */
 data class TrackSpan(

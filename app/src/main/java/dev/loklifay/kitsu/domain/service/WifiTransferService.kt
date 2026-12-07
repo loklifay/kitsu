@@ -28,7 +28,6 @@ import dev.loklifay.kitsu.util.KitsuLog
 import dev.loklifay.kitsu.util.decodeSampledBitmap
 import dev.loklifay.kitsu.util.embeddedPictureOf
 import dev.loklifay.kitsu.util.encodeScaled
-import dev.loklifay.kitsu.util.uniqueFileName
 import io.ktor.http.ContentDisposition
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
@@ -600,24 +599,20 @@ class WifiTransferService @Inject constructor(
         return loginGuards.getOrPut(ip) { LoginGuard() }
     }
 
-    /**
-     * A cue image goes in once, with its `.cue` beside it, however many of its tracks were picked.
-     * Stops at the first failed write: the client has gone away.
-     */
+    /** Laid out by [zipLayout]. Stops at the first failed write: the client has gone away. */
     private suspend fun writeZip(ids: List<Long>, out: OutputStream) {
         val zos = ZipOutputStream(out)
-        val used = HashSet<String>()
-        val written = HashSet<String>()
         try {
-            val files = ids.flatMap { id ->
-                val track = withContext(Dispatchers.IO) { trackDao.getTrackById(id) } ?: return@flatMap emptyList()
-                listOfNotNull(track.filePath, track.cueSheet?.takeIf { it != track.filePath })
+            val entries = withContext(Dispatchers.IO) {
+                val distinctIds = ids.distinct()
+                val found = distinctIds.chunked(SQL_BIND_CHUNK)
+                    .flatMap { trackDao.getFileSources(it) }
+                    .associateBy { it.id }
+                zipLayout(distinctIds.mapNotNull { found[it] }) { File(it).isFile }
             }
-            for (path in files) {
-                val file = File(path).takeIf { written.add(path) && it.exists() } ?: continue
-                val entryName = uniqueFileName(file.nameWithoutExtension, file.extension) { it in used }
-                used += entryName
-                zos.putNextEntry(ZipEntry(entryName))
+            for (entry in entries) {
+                val file = File(entry.path)
+                zos.putNextEntry(ZipEntry(entry.entryName))
                 file.inputStream().use { it.copyTo(zos) }
                 zos.closeEntry()
                 downloads.incrementAndGet()
