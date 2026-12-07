@@ -1,5 +1,6 @@
 import { derived, get, writable } from "svelte/store";
 import { api, getCsrf, ApiError } from "../lib/api";
+import { errorMessage } from "../lib/errors";
 import { toasts } from "./toasts";
 import { dialog } from "./dialog";
 
@@ -10,6 +11,8 @@ export interface UploadItem {
     size: number;
     progress: number;
     status: UploadStatus;
+    /** Why the phone refused it, for an item in `error`. */
+    error?: string;
 }
 
 export interface UploadSummary {
@@ -39,10 +42,17 @@ const MAX_UPLOAD_BYTES = 2 * 1024 ** 3;
 
 const HIDE_AFTER_MS = 4000;
 
+/** `UploadResultDto`: the phone answers 200 for a file it refused too, and says so here. */
+interface UploadReceipt {
+    uploaded: number;
+    failed: { name: string; reason: string }[];
+}
+
 function createUploads() {
     const items = writable<UploadItem[]>([]);
     const active = writable(false);
     let onComplete: (() => void) | null = null;
+    let sheetsAccepted = false;
     let hideTimer: ReturnType<typeof setTimeout> | null = null;
 
     const summary = derived([items, active], ([$items, $active]): UploadSummary => {
@@ -78,8 +88,16 @@ function createUploads() {
             xhr.upload.onprogress = (e) => {
                 if (e.lengthComputable) patch(idx, { progress: e.loaded / e.total });
             };
-            xhr.onload = () => (xhr.status >= 200 && xhr.status < 300 ? resolve() : reject(new Error(String(xhr.status))));
-            xhr.onerror = () => reject(new Error("network"));
+            xhr.responseType = "json";
+            xhr.onload = () => {
+                const body = xhr.response as (Partial<UploadReceipt> & { code?: string }) | null;
+                if (xhr.status < 200 || xhr.status >= 300) return reject(new Error(errorMessage(body?.code, xhr.status)));
+                const refused = body?.failed?.[0];
+                if (refused) return reject(new Error(errorMessage(refused.reason, xhr.status)));
+                if (!body?.uploaded) return reject(new Error("Телефон не принял файл"));
+                resolve();
+            };
+            xhr.onerror = () => reject(new Error("Нет соединения с сервером"));
             xhr.send(form);
         });
     }
@@ -126,11 +144,16 @@ function createUploads() {
             return;
         }
         if (supported.length < all.length) toasts.info(`Пропущено в неподдерживаемых форматах: ${all.length - supported.length}`);
+        const sheetsRefused = sheetsAccepted ? 0 : supported.filter(isSheet).length;
+        if (sheetsRefused) {
+            toasts.info(`CUE-листы не отправлены (${sheetsRefused}): без доступа ко всем файлам телефон их не сохранит`);
+        }
         // Sheets last, so the images they cut are already on the phone when they land.
-        const audio = supported
+        const accepted = supported.filter((f) => sheetsAccepted || !isSheet(f));
+        const audio = accepted
             .filter((f) => f.size <= MAX_UPLOAD_BYTES)
             .sort((a, b) => Number(isSheet(a)) - Number(isSheet(b)));
-        if (audio.length < supported.length) toasts.info(`Больше 2 ГБ, не отправлено: ${supported.length - audio.length}`);
+        if (audio.length < accepted.length) toasts.info(`Больше 2 ГБ, не отправлено: ${accepted.length - audio.length}`);
         if (audio.length === 0) return;
 
         active.set(true);
@@ -153,6 +176,7 @@ function createUploads() {
 
         let ok = 0;
         let fail = 0;
+        let lastError = "";
         for (let i = 0; i < audio.length; i++) {
             if (!sending.has(audio[i])) continue;
             patch(i, { status: "uploading" });
@@ -160,14 +184,16 @@ function createUploads() {
                 await one(audio[i], i, folderId);
                 patch(i, { status: "done", progress: 1 });
                 ok++;
-            } catch {
-                patch(i, { status: "error" });
+            } catch (e) {
+                lastError = e instanceof Error ? e.message : "";
+                patch(i, { status: "error", error: lastError });
                 fail++;
             }
         }
         active.set(false);
         const skippedNote = skipped ? ` · пропущено: ${skipped}` : "";
         if (ok > 0) toasts.success(`Загружено: ${ok}${fail ? ` · ошибок: ${fail}` : ""}${skippedNote}`);
+        else if (fail === 1) toasts.error(`Не удалось загрузить: ${lastError}`);
         else if (fail > 0) toasts.error(`Не удалось загрузить (${fail})`);
         else if (skipped > 0) toasts.info(`Все файлы уже есть в папке${skippedNote}`);
         if (ok > 0) onComplete?.();
@@ -183,6 +209,10 @@ function createUploads() {
         },
         setOnComplete: (fn: () => void): void => {
             onComplete = fn;
+        },
+        /** The phone keeps a cue sheet only with access to all files, which `/api/status` reports. */
+        setSheetsAccepted: (accepted: boolean): void => {
+            sheetsAccepted = accepted;
         },
     };
 }

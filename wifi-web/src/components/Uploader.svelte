@@ -84,6 +84,7 @@
                         {#if it.status === "done"}
                             <CircleCheck size={14} class="ok" />
                         {:else if it.status === "error"}
+                            {#if it.error}<span class="tag">{it.error}</span>{/if}
                             <TriangleAlert size={14} />
                         {:else if it.status === "skipped"}
                             <span class="tag">дубликат</span>

@@ -70,6 +70,7 @@
     let dragDepth = 0;
 
     const fullAccess = $derived(status?.fullAccess ?? false);
+    $effect(() => uploads.setSheetsAccepted(status?.allFilesAccess ?? false));
     const currentFolderObj = $derived(folders.find((f) => f.id === currentFolder) ?? null);
     // A folder whose every track is hidden is gone from the library; an empty one is still an upload target.
     const visibleFolders = $derived(includeHidden ? folders : folders.filter((f) => !f.hiddenOnly));
