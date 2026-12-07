@@ -237,6 +237,34 @@ class WifiFileOperationsTest {
         assertEquals(listOf("nightcall.mp3"), duplicates)
     }
 
+    /** Numbered on arrival, the new sheet would still name `CDImage.flac` and cut the image already there. */
+    @Test
+    fun `a cue batch sharing a base name with the folder's audio or sheets conflicts whatever the size`() {
+        File(musicDir, "CDImage.wav").writeText("another album")
+        File(musicDir, "notes.txt").writeText("not music")
+
+        val conflicts = fileOperations.cueConflictsIn(
+            musicDir,
+            listOf(
+                UploadCandidate("CDImage.flac", 1L),
+                UploadCandidate("CDImage.cue", 1L),
+                UploadCandidate("notes.mp3", 1L),
+            ),
+        )
+
+        assertEquals(listOf("CDImage.flac", "CDImage.cue"), conflicts)
+    }
+
+    @Test
+    fun `a batch without a cue sheet never conflicts`() {
+        File(musicDir, "nightcall.mp3").writeText("original")
+
+        assertEquals(
+            emptyList<String>(),
+            fileOperations.cueConflictsIn(musicDir, listOf(UploadCandidate("nightcall.mp3", 1L))),
+        )
+    }
+
     @Test
     fun `an upload that breaks off leaves no partial file behind`() = runTest {
         val broken = object : InputStream() {

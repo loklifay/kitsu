@@ -44,6 +44,9 @@ import kotlinx.serialization.Serializable
 @Serializable
 data class UploadCandidate(val name: String = "", val size: Long = 0L)
 
+@Serializable
+data class UploadSubfolder(val parentId: Long, val name: String)
+
 internal sealed interface UploadOutcome {
     /** [path] to scan, "" when MediaStore hides it. */
     data class Saved(val path: String) : UploadOutcome
@@ -97,6 +100,38 @@ class WifiFileOperations @Inject constructor(
             val existing = File(dir, File(candidate.name).name)
             existing.isFile && existing.length() == candidate.size
         }.map { it.name }
+
+    /** [cueConflictsIn] for the folder an upload into [folderId] lands in. */
+    suspend fun cueConflictsOf(folderId: Long?, candidates: List<UploadCandidate>): List<String> {
+        val dir = resolveUploadFolder(folderId) ?: return emptyList()
+        return withContext(Dispatchers.IO) { cueConflictsIn(dir, candidates) }
+    }
+
+    /**
+     * For a batch carrying a cue sheet, the names whose base name [dir] already holds as audio or a sheet, whatever
+     * the size: a sheet binds by base name, so arriving numbered beside them it would cut the old image.
+     */
+    internal fun cueConflictsIn(dir: File, candidates: List<UploadCandidate>): List<String> {
+        if (candidates.none { File(it.name).extension.equals(CUE_EXTENSION, ignoreCase = true) }) return emptyList()
+        val held = dir.listFiles()
+            ?.filter { it.isFile && it.extension.lowercase() in ALLOWED_UPLOAD_EXTENSIONS }
+            ?.mapTo(HashSet()) { it.nameWithoutExtension.lowercase() }
+            .orEmpty()
+        return candidates.map { it.name }.filter { File(it).nameWithoutExtension.lowercase() in held }
+    }
+
+    /**
+     * A folder name free in the upload target of [folderId], and the row `/api/mkdir` creates it under: the app's
+     * upload folder gets one here when it has none yet. Null without all-files access.
+     */
+    suspend fun freeUploadSubfolder(folderId: Long?, base: String): UploadSubfolder? {
+        val dir = resolveUploadFolder(folderId) ?: return null
+        val parentId = folderId?.takeIf { folderDao.getByIdOnce(it) != null }
+            ?: createFolder(null, APP_MUSIC_FOLDER_NAME)?.id
+            ?: return null
+        val name = withContext(Dispatchers.IO) { uniqueFileName(dir, base, "") }
+        return UploadSubfolder(parentId, name)
+    }
 
     internal suspend fun saveUploadedPart(part: PartData.FileItem, targetDir: File?): UploadOutcome {
         val rejected = UploadOutcome.Rejected(ApiErrorCode.UPLOAD_REJECTED)

@@ -3,6 +3,7 @@ import { api, getCsrf, ApiError } from "../lib/api";
 import { errorMessage } from "../lib/errors";
 import { toasts } from "./toasts";
 import { dialog } from "./dialog";
+import type { Folder } from "../lib/types";
 
 export type UploadStatus = "queued" | "uploading" | "done" | "error" | "skipped";
 
@@ -41,6 +42,13 @@ function isUploadable(f: File): boolean {
 const MAX_UPLOAD_BYTES = 2 * 1024 ** 3;
 
 const HIDE_AFTER_MS = 4000;
+
+/** `/api/upload/check`: same name and size, and the names a batch with a cue sheet shares with the folder. */
+interface UploadCheck {
+    duplicates: string[];
+    conflicts: string[];
+    subfolder: { parentId: number; name: string } | null;
+}
 
 /** `UploadResultDto`: the phone answers 200 for a file it refused too, and says so here. */
 interface UploadReceipt {
@@ -102,23 +110,47 @@ function createUploads() {
         });
     }
 
-    /** The names the target folder already holds with the same size, or [] when the check itself fails. */
-    async function duplicatesOf(list: File[], folderId: number | null): Promise<Set<string>> {
+    /** What the target folder already holds of the batch; nothing when the check itself fails. */
+    async function check(list: File[], folderId: number | null): Promise<UploadCheck> {
         try {
-            const res = await api.post<{ duplicates: string[] }>("/api/upload/check", {
+            return await api.post<UploadCheck>("/api/upload/check", {
                 folderId,
                 files: list.map((f) => ({ name: f.name, size: f.size })),
             });
-            return new Set(res.duplicates);
         } catch (e) {
             toasts.error(e instanceof ApiError ? e.message : "Не удалось проверить дубликаты");
-            return new Set();
+            return { duplicates: [], conflicts: [], subfolder: null };
+        }
+    }
+
+    /**
+     * The folder a batch with a cue sheet goes to when the target already holds its names: numbered beside them,
+     * the sheet would cut the old image. Undefined when the user cancelled the whole batch.
+     */
+    async function placeSheets(found: UploadCheck, folderId: number | null): Promise<number | null | undefined> {
+        if (found.conflicts.length === 0 || !found.subfolder) return folderId;
+        const { parentId, name } = found.subfolder;
+        const res = await dialog.open({
+            title: `Имена уже заняты: ${found.conflicts.length}`,
+            message: `В папке уже есть образ или CUE-лист с такими именами: новый лист привязался бы к чужому образу. Загрузить в новую папку «${name}»?`,
+            details: found.conflicts,
+            actions: [
+                { id: "cancel", label: "Отмена", tone: "plain" },
+                { id: "folder", label: "В новую папку", tone: "primary" },
+            ],
+        });
+        if (res.action !== "folder") return undefined;
+        try {
+            return (await api.post<Folder>("/api/mkdir", { parentId, name })).id;
+        } catch (e) {
+            toasts.error(e instanceof ApiError ? e.message : "Не удалось создать папку");
+            return undefined;
         }
     }
 
     /** Resolves to the files to send, or null when the user cancelled the whole batch. */
-    async function resolveDuplicates(list: File[], folderId: number | null): Promise<File[] | null> {
-        const duplicates = await duplicatesOf(list, folderId);
+    async function resolveDuplicates(list: File[], found: UploadCheck): Promise<File[] | null> {
+        const duplicates = new Set(found.duplicates);
         if (duplicates.size === 0) return list;
         const res = await dialog.open({
             title: `Уже есть в папке: ${duplicates.size}`,
@@ -157,8 +189,11 @@ function createUploads() {
         if (audio.length === 0) return;
 
         active.set(true);
-        const toSend = await resolveDuplicates(audio, folderId);
-        if (toSend === null) {
+        const found = await check(audio, folderId);
+        const target = await placeSheets(found, folderId);
+        // A new folder holds nothing yet, so nothing in it can be a duplicate.
+        const toSend = target === undefined ? null : target === folderId ? await resolveDuplicates(audio, found) : audio;
+        if (target === undefined || toSend === null) {
             active.set(false);
             return;
         }
@@ -181,7 +216,7 @@ function createUploads() {
             if (!sending.has(audio[i])) continue;
             patch(i, { status: "uploading" });
             try {
-                await one(audio[i], i, folderId);
+                await one(audio[i], i, target);
                 patch(i, { status: "done", progress: 1 });
                 ok++;
             } catch (e) {

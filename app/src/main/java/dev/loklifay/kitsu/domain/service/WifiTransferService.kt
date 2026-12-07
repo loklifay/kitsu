@@ -434,8 +434,14 @@ class WifiTransferService @Inject constructor(
                 call.respond(HttpStatusCode.BadRequest, ErrorDto(ApiErrorCode.BAD_REQUEST))
                 return@post
             }
-            val duplicates = fileOperations.duplicatesOf(req.folderId, req.files.take(MAX_UPLOAD_CHECK))
-            call.respond(UploadCheckResultDto(duplicates))
+            val files = req.files.take(MAX_UPLOAD_CHECK)
+            val conflicts = fileOperations.cueConflictsOf(req.folderId, files)
+            val sheet = files.firstOrNull { it.name.endsWith(CUE_SUFFIX, ignoreCase = true) }
+            val subfolder = sheet?.takeIf { conflicts.isNotEmpty() }
+                ?.let { fileOperations.freeUploadSubfolder(req.folderId, File(it.name).nameWithoutExtension) }
+            call.respond(
+                UploadCheckResultDto(fileOperations.duplicatesOf(req.folderId, files), conflicts, subfolder),
+            )
         }
 
         post("/api/move") {
@@ -840,8 +846,13 @@ private data class LoginRequest(val pin: String = "")
 @Serializable
 private data class UploadCheckRequest(val folderId: Long? = null, val files: List<UploadCandidate> = emptyList())
 
+/** [conflicts]: names a cue batch shares with the folder; [subfolder]: where such a batch can go instead. */
 @Serializable
-private data class UploadCheckResultDto(val duplicates: List<String>)
+private data class UploadCheckResultDto(
+    val duplicates: List<String>,
+    val conflicts: List<String>,
+    val subfolder: UploadSubfolder?,
+)
 
 @Serializable
 private data class MoveRequest(val trackIds: List<Long> = emptyList(), val targetFolderId: Long = 0L)
