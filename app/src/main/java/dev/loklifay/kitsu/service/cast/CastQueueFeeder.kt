@@ -74,9 +74,11 @@ class CastQueueFeeder(private val remote: RemoteCastPlayer) : Player.Listener {
 
     /** The index just past the last place the receiver holds [anchor] in a row; null when it holds it nowhere. */
     private fun endOfRun(anchor: List<String>): Int? {
-        val ids = (0 until remote.mediaItemCount).map { remote.getMediaItemAt(it).mediaId }
-        val start = ids.windowed(anchor.size).indexOfLast { it == anchor }
-        return if (start < 0) null else start + anchor.size
+        val ids = Array(remote.mediaItemCount) { remote.getMediaItemAt(it).mediaId }
+        val start = (ids.size - anchor.size downTo 0).firstOrNull { start ->
+            anchor.indices.all { ids[start + it] == anchor[it] }
+        }
+        return start?.plus(anchor.size)
     }
 
     companion object {

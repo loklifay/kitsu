@@ -112,6 +112,55 @@ class CastQueueFeederTest {
     }
 
     @Test
+    fun `a chunk goes behind the last place the receiver holds the one before it`() {
+        val added = queue.take(250)
+        val onReceiver = mutableListOf<MediaItem>()
+        stubReceiver(onReceiver)
+        val first = feeder.addition(added)
+
+        // The same run twice, then something else after the second.
+        onReceiver += first + MediaItem.Builder().setMediaId("q").build() + first + MediaItem.Builder().build()
+        receiverCount = onReceiver.size
+        feeder.onEvents(remote, events())
+
+        verify { remote.addMediaItems(401, added.subList(200, 250)) }
+    }
+
+    @Test
+    fun `a chunk whose run the receiver no longer holds goes at the end`() {
+        val added = queue.take(250)
+        val onReceiver = mutableListOf<MediaItem>()
+        stubReceiver(onReceiver)
+        feeder.addition(added)
+
+        // The first chunk was taken off the receiver before the next one went.
+        onReceiver += (0 until 300).map { MediaItem.Builder().setMediaId("q$it").build() }
+        receiverCount = onReceiver.size
+        feeder.onEvents(remote, events())
+
+        verify { remote.addMediaItems(added.subList(200, 250)) }
+    }
+
+    @Test
+    fun `a chunk whose run ends the receiver's queue goes at the very end`() {
+        val added = queue.take(250)
+        val onReceiver = mutableListOf(MediaItem.Builder().setMediaId("q").build())
+        stubReceiver(onReceiver)
+        onReceiver += feeder.addition(added)
+        receiverCount = onReceiver.size
+
+        feeder.onEvents(remote, events())
+
+        verify { remote.addMediaItems(201, added.subList(200, 250)) }
+    }
+
+    private fun stubReceiver(onReceiver: List<MediaItem>) {
+        receiverState = Player.STATE_READY
+        receiverCount = onReceiver.size
+        every { remote.getMediaItemAt(any()) } answers { onReceiver[firstArg()] }
+    }
+
+    @Test
     fun `a new queue drops what an addition had left to send`() {
         receiverState = Player.STATE_READY
         receiverCount = 10
