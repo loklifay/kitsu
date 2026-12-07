@@ -14,6 +14,7 @@ import dev.loklifay.kitsu.data.scanner.ScanRequest
 import dev.loklifay.kitsu.data.scanner.ScannedTrackData
 import dev.loklifay.kitsu.data.scanner.cue.CueSplitter
 import dev.loklifay.kitsu.domain.repository.PlaylistRepository
+import dev.loklifay.kitsu.domain.service.replace.FileMutations
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
@@ -47,6 +48,7 @@ class ScanPruneRulesTest {
         albumTagProbe = mockk<AlbumTagProbe>(relaxed = true),
         cueSplitter = CueSplitter(),
         transactions = ImmediateTransactions,
+        fileMutations = FileMutations(),
     )
 
     private lateinit var musicDir: File
@@ -55,6 +57,7 @@ class ScanPruneRulesTest {
 
     @BeforeEach
     fun setUp() {
+        coEvery { trackDao.deleteByFilePaths(any()) } answers { firstArg<List<String>>().size }
         musicDir = File.createTempFile("kitsu-scan", "").also {
             it.delete()
             it.mkdirs()
@@ -82,7 +85,7 @@ class ScanPruneRulesTest {
     @Test
     fun `a track MediaStore no longer lists stays as long as its file is there`() = runTest {
         coEvery { trackDao.getAllFilePaths() } returns listOf(onDisk.absolutePath)
-        coEvery { mediaStoreScanner.scan(any(), any(), any()) } returns emptyList()
+        coEvery { mediaStoreScanner.scan(any(), any()) } returns emptyList()
 
         val result = scanner.quickRescan(ScanRequest())
 
@@ -94,7 +97,7 @@ class ScanPruneRulesTest {
     fun `a track whose file was deleted goes, and does not come straight back`() = runTest {
         coEvery { trackDao.getAllFilePaths() } returns listOf(deleted.absolutePath)
         // MediaStore lags behind a file-manager deletion and still lists the track.
-        coEvery { mediaStoreScanner.scan(any(), any(), any()) } returns
+        coEvery { mediaStoreScanner.scan(any(), any()) } returns
             listOf(scannedTrack(deleted))
 
         val result = scanner.quickRescan(ScanRequest())
@@ -108,7 +111,7 @@ class ScanPruneRulesTest {
     fun `a whole missing folder is treated as unmounted rather than deleted`() = runTest {
         val onGoneVolume = File(musicDir, "sdcard/album/track.mp3").absolutePath
         coEvery { trackDao.getAllFilePaths() } returns listOf(onGoneVolume)
-        coEvery { mediaStoreScanner.scan(any(), any(), any()) } returns emptyList()
+        coEvery { mediaStoreScanner.scan(any(), any()) } returns emptyList()
 
         scanner.quickRescan(ScanRequest())
 
@@ -120,7 +123,7 @@ class ScanPruneRulesTest {
         coEvery { trackDao.getAllFilePaths() } returns listOf(onDisk.absolutePath, onDisk.absolutePath)
         coEvery { trackDao.getIdsOutsideDurationRange(any(), any()) } returns listOf(SHORT_CUE_TRACK_ID)
         coEvery { trackDao.deleteByIds(listOf(SHORT_CUE_TRACK_ID)) } returns 1
-        coEvery { mediaStoreScanner.scan(any(), any(), any()) } returns emptyList()
+        coEvery { mediaStoreScanner.scan(any(), any()) } returns emptyList()
 
         val result = scanner.quickRescan(ScanRequest())
 
@@ -132,7 +135,7 @@ class ScanPruneRulesTest {
     @Test
     fun `a track inside an excluded folder goes`() = runTest {
         coEvery { trackDao.getAllFilePaths() } returns listOf(onDisk.absolutePath)
-        coEvery { mediaStoreScanner.scan(any(), any(), any()) } returns emptyList()
+        coEvery { mediaStoreScanner.scan(any(), any()) } returns emptyList()
 
         val request = ScanRequest(excludedPaths = setOf(musicDir.absolutePath))
         val result = scanner.quickRescan(request)
@@ -144,7 +147,7 @@ class ScanPruneRulesTest {
     @Test
     fun `excluding a folder does not take the sibling whose name merely starts the same`() = runTest {
         coEvery { trackDao.getAllFilePaths() } returns listOf(onDisk.absolutePath)
-        coEvery { mediaStoreScanner.scan(any(), any(), any()) } returns emptyList()
+        coEvery { mediaStoreScanner.scan(any(), any()) } returns emptyList()
 
         val request = ScanRequest(excludedPaths = setOf("${musicDir.absolutePath}Videos"))
         val result = scanner.quickRescan(request)
@@ -156,7 +159,7 @@ class ScanPruneRulesTest {
     @Test
     fun `the path list is read once, not once per reason to prune`() = runTest {
         coEvery { trackDao.getAllFilePaths() } returns listOf(onDisk.absolutePath)
-        coEvery { mediaStoreScanner.scan(any(), any(), any()) } returns emptyList()
+        coEvery { mediaStoreScanner.scan(any(), any()) } returns emptyList()
 
         scanner.quickRescan(ScanRequest())
 
@@ -168,7 +171,7 @@ class ScanPruneRulesTest {
         val hidden = File(musicDir, ".stash").also { it.mkdirs() }
         val inHidden = File(hidden, "intro.mp3").also { it.writeText("x") }
         coEvery { trackDao.getAllFilePaths() } returns listOf(onDisk.absolutePath, inHidden.absolutePath)
-        coEvery { mediaStoreScanner.scan(any(), any(), any()) } returns emptyList()
+        coEvery { mediaStoreScanner.scan(any(), any()) } returns emptyList()
 
         val result = scanner.quickRescan(ScanRequest(scanHiddenFolders = false))
 
@@ -181,7 +184,7 @@ class ScanPruneRulesTest {
         val podcasts = File(musicDir, "Podcasts").also { it.mkdirs() }
         val episode = File(podcasts, "episode.mp3").also { it.writeText("x") }
         coEvery { trackDao.getAllFilePaths() } returns listOf(onDisk.absolutePath, episode.absolutePath)
-        coEvery { mediaStoreScanner.scan(any(), any(), any()) } returns emptyList()
+        coEvery { mediaStoreScanner.scan(any(), any()) } returns emptyList()
 
         val result = scanner.quickRescan(ScanRequest(hiddenFolderPatterns = listOf("podcasts?")))
 
@@ -205,7 +208,7 @@ class ScanPruneRulesTest {
     @Test
     fun `albums, artists and folders are recounted after a prune, and only then`() = runTest {
         coEvery { trackDao.getAllFilePaths() } returns listOf(onDisk.absolutePath)
-        coEvery { mediaStoreScanner.scan(any(), any(), any()) } returns emptyList()
+        coEvery { mediaStoreScanner.scan(any(), any()) } returns emptyList()
 
         scanner.quickRescan(ScanRequest())
         coVerify(exactly = 0) { graphWriter.onTracksRemoved() }
@@ -221,7 +224,7 @@ class ScanPruneRulesTest {
             FolderEntity(id = 1, path = musicDir.absolutePath, name = "music", isExcluded = true),
             FolderEntity(id = 2, path = podcasts, name = "Podcasts"),
         )
-        coEvery { mediaStoreScanner.scan(any(), any(), any()) } returns emptyList()
+        coEvery { mediaStoreScanner.scan(any(), any()) } returns emptyList()
 
         scanner.quickRescan(ScanRequest(excludedPaths = setOf(podcasts)))
 

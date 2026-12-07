@@ -16,6 +16,7 @@ import dev.loklifay.kitsu.data.scanner.cue.CueSplitter
 import dev.loklifay.kitsu.domain.model.ScanProgress
 import dev.loklifay.kitsu.domain.model.isRunning
 import dev.loklifay.kitsu.domain.repository.PlaylistRepository
+import dev.loklifay.kitsu.domain.service.replace.FileMutations
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
@@ -45,6 +46,7 @@ class ScanCancellationTest {
         albumTagProbe = mockk<AlbumTagProbe>(relaxed = true),
         cueSplitter = CueSplitter(),
         transactions = ImmediateTransactions,
+        fileMutations = FileMutations(),
     )
 
     @Test
@@ -67,7 +69,7 @@ class ScanCancellationTest {
     @Test
     fun `a failed scan rethrows and ends as an error that no longer counts as running`() = runTest {
         every { mediaStoreScanner.estimateTotalCount(any()) } returns 1
-        every { mediaStoreScanner.scan(any(), any(), any()) } throws IllegalStateException("disk gone")
+        every { mediaStoreScanner.scan(any(), any()) } throws IllegalStateException("disk gone")
 
         val failed = try {
             scanner.scanLibrary(ScanRequest())
@@ -111,7 +113,7 @@ class ScanCancellationTest {
     private fun givenScanningIsCancelled() {
         every { mediaStoreScanner.estimateTotalCount(any()) } returns 1
         every {
-            mediaStoreScanner.scan(any(), any(), any())
+            mediaStoreScanner.scan(any(), any())
         } throws CancellationException("Job was cancelled")
     }
 

@@ -83,7 +83,7 @@ class CueTagWriterTest {
         scanner = MediaScannerService(
             mediaStoreScanner = mockk<MediaStoreScanner> {
                 every { estimateTotalCount(any()) } returns 1
-                every { scan(any(), any(), any()) } returns listOf(scannedImage())
+                every { scan(any(), any()) } returns listOf(scannedImage())
             },
             fileSystemScanner = FileSystemScanner(),
             artworkCacheService = mockk<ArtworkCacheService> {
@@ -99,6 +99,7 @@ class CueTagWriterTest {
             albumTagProbe = mockk<AlbumTagProbe>(relaxed = true),
             cueSplitter = CueSplitter(),
             transactions = RoomTransactionRunner(database),
+            fileMutations = FileMutations(),
         )
         writer = CueTagWriter(
             context = context,
@@ -177,7 +178,7 @@ class CueTagWriterTest {
     fun `a sheet edit keeps the loudness measurement of the tracks`() = runTest {
         givenSheet(modifiedAt = LONG_AGO)
         val before = trackNumber(2)
-        database.trackLoudnessDao().save(before.id, before.dateModified, -14.0, 0.9f, byteArrayOf(1))
+        database.trackLoudnessDao().save(before.id, before.dateModified, before.filePath, -14.0, 0.9f, byteArrayOf(1))
 
         writer.write(listOf(before), TrackMetadataUpdate(title = "Звезда по имени Солнце"))
 

@@ -33,18 +33,17 @@ class MediaStoreScanner @Inject constructor(@param:ApplicationContext private va
     private var projectionLevel = 0
 
     /**
-     * Applies the minimum duration only, like the folder walk: the maximum applies after a cue image is cut.
+     * Applies no duration filter, like the folder walk: the scan reconciles a file's rows to what the filters admit.
      * An empty [allowedExtensions] means no extension filter.
      */
     fun scan(
-        minDurationMs: Long = Constants.MIN_TRACK_DURATION_MS,
         scope: LibraryScope = LibraryScope(),
         allowedExtensions: Set<String> = Constants.SUPPORTED_EXTENSIONS,
     ): List<ScannedTrackData> {
         val tracks = mutableListOf<ScannedTrackData>()
 
-        val selection = "${MediaStore.Audio.Media.IS_MUSIC} != 0 AND ${MediaStore.Audio.Media.DURATION} >= ?"
-        val selectionArgs = arrayOf(minDurationMs.toString())
+        val selection = "${MediaStore.Audio.Media.IS_MUSIC} != 0 AND ${MediaStore.Audio.Media.DURATION} IS NOT NULL"
+        val selectionArgs = emptyArray<String>()
 
         val sortOrder = "${MediaStore.Audio.Media.TITLE} ASC"
         val filters = Filters(allowedExtensions, scope)

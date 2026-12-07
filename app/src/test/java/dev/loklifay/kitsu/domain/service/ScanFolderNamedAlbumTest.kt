@@ -16,6 +16,7 @@ import dev.loklifay.kitsu.data.scanner.ScanRequest
 import dev.loklifay.kitsu.data.scanner.ScannedTrackData
 import dev.loklifay.kitsu.data.scanner.cue.CueSplitter
 import dev.loklifay.kitsu.domain.repository.PlaylistRepository
+import dev.loklifay.kitsu.domain.service.replace.FileMutations
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -50,6 +51,7 @@ class ScanFolderNamedAlbumTest {
         albumTagProbe = albumTagProbe,
         cueSplitter = CueSplitter(),
         transactions = ImmediateTransactions,
+        fileMutations = FileMutations(),
     )
 
     /** Copied out on the call: the scan clears the list it hands over once it is written. */
@@ -57,7 +59,7 @@ class ScanFolderNamedAlbumTest {
 
     @BeforeEach
     fun setUp() {
-        every { mediaStoreScanner.scan(any(), any(), any()) } returns listOf(scanned())
+        every { mediaStoreScanner.scan(any(), any()) } returns listOf(scanned())
         coEvery { trackDao.getScanFingerprints() } returns emptyList()
         coEvery { trackDao.insertAll(any()) } answers {
             written += firstArg<List<TrackEntity>>()

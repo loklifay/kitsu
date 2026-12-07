@@ -14,12 +14,11 @@ import javax.inject.Singleton
 class FileSystemScanner @Inject constructor() {
 
     /**
-     * Applies the minimum duration only: a cue image is longer than its tracks, so the maximum applies after the
-     * cut. Files in [storedModifiedAt] not modified since land in [FolderScan.unchangedPaths] unopened.
+     * Applies no duration filter: the scan reconciles a file's rows to what the filters admit of it.
+     * Files in [storedModifiedAt] not modified since land in [FolderScan.unchangedPaths] unopened.
      */
     fun scan(
         folderPaths: List<String>,
-        minDurationMs: Long = Constants.MIN_TRACK_DURATION_MS,
         scope: LibraryScope = LibraryScope(),
         allowedExtensions: Set<String> = Constants.SUPPORTED_EXTENSIONS,
         existingPaths: Set<String> = emptySet(),
@@ -37,7 +36,7 @@ class FileSystemScanner @Inject constructor() {
                 // A sheet beside it may cut a file into tracks without the file itself changing.
                 !besideSheet && storedAt != null && !isNewerFileDate(file.lastModified(), storedAt) ->
                     unchangedPaths += path
-                else -> extractMetadata(file, minDurationMs)?.let(tracks::add)
+                else -> extractMetadata(file)?.let(tracks::add)
             }
         }
 
@@ -60,7 +59,7 @@ class FileSystemScanner @Inject constructor() {
         val file = File(filePath)
         if (!file.isFile || file.extension.lowercase() !in request.allowedExtensions) return null
         if (!request.scope.admitsFile(file.absolutePath)) return null
-        return extractMetadata(file, request.minDurationMs)
+        return extractMetadata(file)
     }
 
     private fun walkAudioFiles(
@@ -93,15 +92,13 @@ class FileSystemScanner @Inject constructor() {
 
     // MediaMetadataRetriever throws on files it cannot open; such a file is skipped.
     @Suppress("TooGenericExceptionCaught")
-    private fun extractMetadata(file: File, minDurationMs: Long): ScannedTrackData? {
+    private fun extractMetadata(file: File): ScannedTrackData? {
         val retriever = MediaMetadataRetriever()
         return try {
             retriever.setDataSource(file.absolutePath)
 
             val durationStr = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
             val duration = durationStr?.toLongOrNull() ?: return null
-
-            if (duration < minDurationMs) return null
 
             val fileNameNoExt = file.nameWithoutExtension
             val title = resolveTitle(

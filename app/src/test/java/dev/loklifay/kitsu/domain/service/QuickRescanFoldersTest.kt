@@ -15,6 +15,7 @@ import dev.loklifay.kitsu.data.scanner.ScanRequest
 import dev.loklifay.kitsu.data.scanner.ScannedTrackData
 import dev.loklifay.kitsu.data.scanner.cue.CueSplitter
 import dev.loklifay.kitsu.domain.repository.PlaylistRepository
+import dev.loklifay.kitsu.domain.service.replace.FileMutations
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
@@ -44,6 +45,7 @@ class QuickRescanFoldersTest {
         albumTagProbe = mockk<AlbumTagProbe>(relaxed = true),
         cueSplitter = CueSplitter(),
         transactions = ImmediateTransactions,
+        fileMutations = FileMutations(),
     )
 
     private val inserted = mutableListOf<String>()
@@ -76,7 +78,7 @@ class QuickRescanFoldersTest {
 
     @Test
     fun `a file dropped into a walked folder is added`() = runTest {
-        every { fileSystemScanner.scan(any(), any(), any(), any(), any(), any(), any()) } returns
+        every { fileSystemScanner.scan(any(), any(), any(), any(), any(), any()) } returns
             FolderScan(tracks = listOf(scannedTrack(downloaded)), unchangedPaths = emptyList())
 
         scanner.quickRescan(folderRequest())
@@ -91,7 +93,6 @@ class QuickRescanFoldersTest {
         verify {
             fileSystemScanner.scan(
                 folderPaths = listOf(musicDir.absolutePath),
-                minDurationMs = any(),
                 scope = any(),
                 allowedExtensions = any(),
                 existingPaths = match { known.absolutePath in it },
@@ -105,7 +106,7 @@ class QuickRescanFoldersTest {
     fun `reading MediaStore alone walks nothing`() = runTest {
         scanner.quickRescan(ScanRequest())
 
-        verify(exactly = 0) { fileSystemScanner.scan(any(), any(), any(), any(), any(), any(), any()) }
+        verify(exactly = 0) { fileSystemScanner.scan(any(), any(), any(), any(), any(), any()) }
     }
 
     private fun folderRequest() = ScanRequest(customFolderPaths = listOf(musicDir.absolutePath), scanMediaStore = false)

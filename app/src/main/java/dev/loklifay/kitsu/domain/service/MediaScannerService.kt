@@ -30,6 +30,7 @@ import dev.loklifay.kitsu.domain.model.ErrorCategory
 import dev.loklifay.kitsu.domain.model.ScanProgress
 import dev.loklifay.kitsu.domain.model.ScanResult
 import dev.loklifay.kitsu.domain.repository.PlaylistRepository
+import dev.loklifay.kitsu.domain.service.replace.FileMutations
 import dev.loklifay.kitsu.util.KitsuLog
 import java.io.File
 import javax.inject.Inject
@@ -57,6 +58,7 @@ class MediaScannerService @Inject constructor(
     private val albumTagProbe: AlbumTagProbe,
     private val cueSplitter: CueSplitter,
     private val transactions: TransactionRunner,
+    private val fileMutations: FileMutations,
 ) {
 
     private val _scanProgress = MutableStateFlow<ScanProgress>(ScanProgress.Idle)
@@ -92,19 +94,16 @@ class MediaScannerService @Inject constructor(
             _scanProgress.value = ScanProgress.Preparing("Found ~$totalEstimate audio files")
             if (token.cancelled) return@withContext ScanResult()
 
+            // Taken before any file is read: a row edited after this is newer than what the scan reads.
+            val fingerprints = trackDao.getScanFingerprints().associateBy { it.key }
             val mediaStoreTracks = if (scanMediaStore) {
                 _scanProgress.value = ScanProgress.Scanning(0, totalEstimate, "Scanning MediaStore...")
-                mediaStoreScanner.scan(
-                    minDurationMs = minDurationMs,
-                    scope = request.scope,
-                    allowedExtensions = allowedExtensions,
-                )
+                mediaStoreScanner.scan(scope = request.scope, allowedExtensions = allowedExtensions)
             } else {
                 emptyList()
             }
             if (token.cancelled) return@withContext ScanResult()
 
-            val fingerprints = trackDao.getScanFingerprints().associateBy { it.key }
             val existingPaths = mediaStoreTracks.map { it.filePath }.toSet()
             val folderScan = if (customFolderPaths.isNotEmpty()) {
                 _scanProgress.value = ScanProgress.Scanning(
@@ -118,9 +117,9 @@ class MediaScannerService @Inject constructor(
             }
             if (token.cancelled) return@withContext ScanResult()
 
-            val allTracks = libraryTracksOf(mergeAndDeduplicate(mediaStoreTracks, folderScan.tracks), request)
+            val read = libraryTracksOf(mergeAndDeduplicate(mediaStoreTracks, folderScan.tracks), request)
 
-            val result = persistToDatabase(allTracks, fingerprints, token, forceUpdateMetadata, foldersAsAlbums)
+            val result = persistToDatabase(read, fingerprints, token, forceUpdateMetadata, foldersAsAlbums)
             retryArtworkOfUnopened(folderScan.unchangedPaths.mapNotNull { fingerprints[TrackKey(it, 0)] }, token)
 
             val tracksRemoved = pruneLibrary(request).removed + result.tracksRemoved
@@ -156,7 +155,6 @@ class MediaScannerService @Inject constructor(
     ): FolderScan = fileSystemScanner.scan(
         stop = stop,
         folderPaths = request.customFolderPaths,
-        minDurationMs = request.minDurationMs,
         scope = request.scope,
         allowedExtensions = request.allowedExtensions,
         existingPaths = existingPaths,
@@ -170,14 +168,18 @@ class MediaScannerService @Inject constructor(
     )
 
     /**
-     * Duration filters apply per cut track, so scan and prune agree row by row.
+     * Duration filters apply per cut track, so scan and prune agree row by row. A file read with a known length
+     * counts as read even when no track of it passes: its rows are reconciled to none.
      */
-    private fun libraryTracksOf(scanned: List<ScannedTrackData>, request: ScanRequest): List<ScannedTrackData> {
+    private fun libraryTracksOf(scanned: List<ScannedTrackData>, request: ScanRequest): LibraryRead {
         val tagged = scanned.map(ScannedTrackData::withHiddenTags)
-        return (if (request.readCueSheets) cueSplitter.split(tagged) else tagged).filter { track ->
+        val admitted = (if (request.readCueSheets) cueSplitter.split(tagged) else tagged).filter { track ->
             track.duration >= request.minDurationMs &&
                 (request.maxDurationMs <= 0 || track.duration <= request.maxDurationMs)
         }
+        // A zero length says nothing about the file, so its rows are not reconciled against it.
+        val measured = scanned.filter { it.duration > 0 }
+        return LibraryRead(admitted, (measured + admitted).mapTo(HashSet()) { it.filePath })
     }
 
     fun cancelScan() {
@@ -192,7 +194,6 @@ class MediaScannerService @Inject constructor(
     // A scan touches the file system and MediaStore; every failure ends as a Scan error state.
     @Suppress("TooGenericExceptionCaught")
     suspend fun quickRescan(request: ScanRequest = ScanRequest()): ScanResult = withContext(Dispatchers.IO) {
-        val minDurationMs = request.minDurationMs
         val allowedExtensions = request.allowedExtensions
         val startTime = System.currentTimeMillis()
         val token = ScanToken().also { activeScan = it }
@@ -201,11 +202,7 @@ class MediaScannerService @Inject constructor(
             _scanProgress.value = ScanProgress.Preparing("Quick rescan...")
 
             val currentTracks = if (request.scanMediaStore) {
-                mediaStoreScanner.scan(
-                    minDurationMs = minDurationMs,
-                    scope = request.scope,
-                    allowedExtensions = allowedExtensions,
-                )
+                mediaStoreScanner.scan(scope = request.scope, allowedExtensions = allowedExtensions)
             } else {
                 emptyList()
             }
@@ -226,12 +223,12 @@ class MediaScannerService @Inject constructor(
                 emptyList()
             }
             if (token.cancelled) return@withContext ScanResult()
-            val newTracks = libraryTracksOf(mergeAndDeduplicate(fromMediaStore, fromFolders), request)
+            val read = libraryTracksOf(mergeAndDeduplicate(fromMediaStore, fromFolders), request)
 
-            val result = if (newTracks.isNotEmpty()) {
+            val result = if (read.tracks.isNotEmpty()) {
                 persistToDatabase(
-                    newTracks,
-                    loadFingerprints(newTracks),
+                    read,
+                    loadFingerprints(read.tracks.map { it.filePath }),
                     token,
                     foldersAsAlbums = request.foldersAsAlbums,
                 )
@@ -266,20 +263,22 @@ class MediaScannerService @Inject constructor(
     ): List<ScannedTrackData> = (mediaStoreTracks + fsTracks).distinctBy { it.filePath }
 
     /**
-     * Adds one file (a Wi-Fi upload, a trim) unless the scope would prune it.
+     * Adds one file (a Wi-Fi upload, a trim) unless the scope would prune it; rows the filters no longer admit go.
      * Reports no progress and ignores [cancelScan]: a full scan may be running beside it.
      */
     suspend fun scanSingleFile(filePath: String, request: ScanRequest): Boolean {
+        val fingerprints = loadFingerprints(listOf(File(filePath).absolutePath))
         val data = fileSystemScanner.scanSingleFile(filePath, request) ?: return false
-        val tracks = libraryTracksOf(listOf(data), request).ifEmpty { return false }
+        val read = libraryTracksOf(listOf(data), request)
+        if (read.tracks.isEmpty() && fingerprints.isEmpty()) return false
         persistToDatabase(
-            tracks,
-            loadFingerprints(tracks),
+            read,
+            fingerprints,
             token = null,
             forceUpdateMetadata = request.forceUpdateMetadata,
             foldersAsAlbums = request.foldersAsAlbums,
         )
-        return true
+        return read.tracks.isNotEmpty()
     }
 
     /**
@@ -339,12 +338,13 @@ class MediaScannerService @Inject constructor(
     // One unreadable file must not abort the whole scan.
     @Suppress("TooGenericExceptionCaught")
     private suspend fun persistToDatabase(
-        tracks: List<ScannedTrackData>,
+        read: LibraryRead,
         fingerprints: Map<TrackKey, ScanFingerprint>,
         token: ScanToken?,
         forceUpdateMetadata: Boolean = false,
         foldersAsAlbums: Boolean = false,
     ): ScanResult {
+        val tracks = read.tracks
         var tracksAdded = 0
         var tracksUpdated = 0
 
@@ -387,17 +387,22 @@ class MediaScannerService @Inject constructor(
             }
         }
 
-        suspend fun write(trackData: ScannedTrackData, existingId: Long?, folderId: Long?, artistIds: List<Long>) {
+        suspend fun write(
+            trackData: ScannedTrackData,
+            existing: ScanFingerprint?,
+            folderId: Long?,
+            artistIds: List<Long>,
+        ) {
             val verified = trackData.withVerifiedAlbum(albumTagProbe)
             val albumId = verified.toAlbumIdentity()?.let {
                 graphWriter.getOrCreateAlbum(it, foldersAsAlbums, albumIdCache)
             }
             val artworkUri = cacheArtwork(verified.filePath, albumId, albumsWithArtwork, coversByPath)
-            if (existingId == null) {
+            if (existing == null) {
                 pendingInserts += newTrack(verified, albumId, folderId, artworkUri)
                 pendingInsertArtists += artistIds
             } else {
-                pendingUpdates += PendingUpdate(existingId, verified, albumId, folderId, artworkUri, artistIds)
+                pendingUpdates += PendingUpdate(existing, verified, albumId, folderId, artworkUri, artistIds)
             }
         }
 
@@ -429,7 +434,7 @@ class MediaScannerService @Inject constructor(
                     isNewerFileDate(trackData.dateModified, fingerprint.dateModified)
                 if (fileChanged) staleSilence += trackData.filePath
                 if (fingerprint == null || forceUpdateMetadata || fileChanged) {
-                    write(trackData, existingId = fingerprint?.id, folderId, artistIds)
+                    write(trackData, fingerprint, folderId, artistIds)
                 } else if (fingerprint.artworkMissing) {
                     retryArtwork(trackData.filePath, fingerprint.albumId, albumsWithArtwork)
                 }
@@ -448,7 +453,7 @@ class MediaScannerService @Inject constructor(
         // Cancelling stops the walk, not the write: what was already read belongs in the library.
         flushPending()
         // Only a finished run has seen every track each file now makes.
-        val superseded = if (finished) dropSupersededRows(tracks, fingerprints) else 0
+        val superseded = if (finished) dropSupersededRows(read, fingerprints) else 0
 
         graphWriter.refreshCounts(albumIdCache.values + previousAlbumIds, artistIdCache.values, folderIdCache.values)
         if (superseded > 0) graphWriter.onTracksRemoved()
@@ -462,22 +467,18 @@ class MediaScannerService @Inject constructor(
 
     /**
      * Rows of the files just read that those files no longer make: the whole image once a sheet cuts
-     * it, the sheet's tracks once it is gone, a track the sheet dropped. Returns how many went.
+     * it, the sheet's tracks once it is gone, a track the sheet dropped, a file the filters now refuse.
      */
-    private suspend fun dropSupersededRows(
-        tracks: List<ScannedTrackData>,
-        fingerprints: Map<TrackKey, ScanFingerprint>,
-    ): Int {
-        val made = tracks.mapTo(HashSet()) { TrackKey(it.filePath, it.cueTrack) }
-        val read = tracks.mapTo(HashSet()) { it.filePath }
-        val superseded = fingerprints.values.filter { it.filePath in read && it.key !in made }.map { it.id }
+    private suspend fun dropSupersededRows(read: LibraryRead, fingerprints: Map<TrackKey, ScanFingerprint>): Int {
+        val made = read.tracks.mapTo(HashSet()) { TrackKey(it.filePath, it.cueTrack) }
+        val superseded = fingerprints.values.filter { it.filePath in read.paths && it.key !in made }.map { it.id }
         superseded.chunked(DELETE_CHUNK_SIZE).forEach { trackDao.deleteByIds(it) }
         return superseded.size
     }
 
     /** Per-file lookups for a handful of files, one table projection otherwise. */
-    private suspend fun loadFingerprints(tracks: List<ScannedTrackData>): Map<TrackKey, ScanFingerprint> {
-        val paths = tracks.map { it.filePath }.distinct()
+    private suspend fun loadFingerprints(filePaths: List<String>): Map<TrackKey, ScanFingerprint> {
+        val paths = filePaths.distinct()
         if (paths.size > SINGLE_LOOKUP_LIMIT) return trackDao.getScanFingerprints().associateBy { it.key }
         return paths.flatMap { trackDao.getAllByFilePath(it) }
             .map {
@@ -561,7 +562,7 @@ class MediaScannerService @Inject constructor(
 
     /**
      * Puts the rescanned tags onto each row as it is now, so a flag set during the scan stays. A row that
-     * moved or went away since the scan began is left to the next scan. Returns how many were written.
+     * moved, was rewritten or went away since the scan began is left to the next scan.
      */
     private suspend fun writeUpdates(pending: List<PendingUpdate>, previousAlbumIds: MutableSet<Long>): Int =
         transactions.inTransaction {
@@ -569,6 +570,7 @@ class MediaScannerService @Inject constructor(
             val applied = pending.mapNotNull { update ->
                 current[update.id]
                     ?.takeIf { it.filePath == update.data.filePath && it.cueTrack == update.data.cueTrack }
+                    ?.takeIf { it.dateModified == update.expectedDateModified }
                     ?.let { row -> update to row }
             }
             if (applied.isEmpty()) return@inTransaction 0
@@ -621,25 +623,34 @@ class MediaScannerService @Inject constructor(
      * it lags uploads and drops unmounted volumes, and CASCADE would take their playlist entries and history.
      */
     private suspend fun pruneLibrary(request: ScanRequest): PruneResult {
-        val knownPaths = trackDao.getAllFilePaths()
+        val knownPaths = trackDao.getAllFilePaths().toSet()
 
         // A library holds far more files than folders, so each folder is checked on disk once.
         val folderExists = mutableMapOf<String, Boolean>()
-        val doomed = knownPaths.filterTo(mutableSetOf()) { path ->
-            !request.scope.admitsFile(path) || fileIsMissing(path, folderExists)
-        }
-        for (batch in doomed.chunked(DELETE_CHUNK_SIZE)) {
-            trackDao.deleteByFilePaths(batch)
-        }
+        val (outOfScope, inScope) = knownPaths.partition { !request.scope.admitsFile(it) }
+        val missing = inScope.filter { fileIsMissing(it, folderExists) }
+        val dropped = outOfScope.chunked(DELETE_CHUNK_SIZE).sumOf { trackDao.deleteByFilePaths(it) } +
+            deleteMissing(missing)
         val outsideFilters = trackDao.getIdsOutsideDurationRange(request.minDurationMs, request.maxDurationMs)
         val filteredOut = outsideFilters.chunked(DELETE_CHUNK_SIZE).sumOf { trackDao.deleteByIds(it) }
-        val removed = knownPaths.count { it in doomed } + filteredOut
+        val removed = dropped + filteredOut
 
         graphWriter.addFolderAncestors()
         syncFolderScope(request)
         if (removed > 0) graphWriter.onTracksRemoved() else albumDao.deleteOrphans()
         artworkCacheService.deleteUnreferenced()
-        return PruneResult(removed = removed, knownPaths = knownPaths.toSet())
+        return PruneResult(removed = removed, knownPaths = knownPaths)
+    }
+
+    /**
+     * A move holds both paths from the rename to the row update, so a file is confirmed gone under its hold, and a row
+     * that followed its file meanwhile no longer matches the path.
+     */
+    private suspend fun deleteMissing(paths: List<String>): Int = paths.chunked(HELD_CHUNK_SIZE).sumOf { chunk ->
+        fileMutations.ofAll(chunk.map(::File)) {
+            val gone = chunk.filter { fileIsMissing(it, mutableMapOf()) }
+            if (gone.isEmpty()) 0 else trackDao.deleteByFilePaths(gone)
+        }
     }
 
     /** Only when the parent exists: a missing folder or volume (an unmounted SD card) is usually transient. */
@@ -661,14 +672,21 @@ class MediaScannerService @Inject constructor(
         }
     }
 
+    /** [expectedDateModified] is the row's date before the file was read; an edit since then moved it. */
     private class PendingUpdate(
-        val id: Long,
+        existing: ScanFingerprint,
         val data: ScannedTrackData,
         val albumId: Long?,
         val folderId: Long?,
         val artworkUri: String?,
         val artistIds: List<Long>,
-    )
+    ) {
+        val id = existing.id
+        val expectedDateModified = existing.dateModified
+    }
+
+    /** What a run admits, and every file it read whole, admitted or not. */
+    private class LibraryRead(val tracks: List<ScannedTrackData>, val paths: Set<String>)
 
     /** What [pruneLibrary] took away, plus every path the library held before it ran. */
     private data class PruneResult(val removed: Int, val knownPaths: Set<String>)
@@ -688,6 +706,9 @@ class MediaScannerService @Inject constructor(
         private const val TAG = "MediaScannerService"
         private const val DELETE_CHUNK_SIZE = 500
         private const val QUERY_CHUNK_SIZE = 500
+
+        /** Files held at once; thousands of nested holds would stall every other writer. */
+        private const val HELD_CHUNK_SIZE = 32
 
         /**
          * Tracks written per transaction; limits commits and FTS trigger passes while the library fills visibly.

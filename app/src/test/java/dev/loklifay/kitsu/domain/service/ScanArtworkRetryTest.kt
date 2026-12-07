@@ -15,6 +15,7 @@ import dev.loklifay.kitsu.data.scanner.ScanRequest
 import dev.loklifay.kitsu.data.scanner.ScannedTrackData
 import dev.loklifay.kitsu.data.scanner.cue.CueSplitter
 import dev.loklifay.kitsu.domain.repository.PlaylistRepository
+import dev.loklifay.kitsu.domain.service.replace.FileMutations
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -44,6 +45,7 @@ class ScanArtworkRetryTest {
         albumTagProbe = mockk<AlbumTagProbe>(relaxed = true),
         cueSplitter = CueSplitter(),
         transactions = ImmediateTransactions,
+        fileMutations = FileMutations(),
     )
 
     private val scanned = ScannedTrackData(
@@ -60,7 +62,7 @@ class ScanArtworkRetryTest {
     @BeforeEach
     fun setUp() {
         every { mediaStoreScanner.estimateTotalCount(any()) } returns 1
-        every { mediaStoreScanner.scan(any(), any(), any()) } returns listOf(scanned)
+        every { mediaStoreScanner.scan(any(), any()) } returns listOf(scanned)
         coEvery { trackDao.getAllFilePaths() } returns listOf(FILE_PATH)
     }
 
@@ -112,10 +114,10 @@ class ScanArtworkRetryTest {
 
     @Test
     fun `an unchanged file the folder walk left unopened is asked for its cover from its row`() = runTest {
-        every { mediaStoreScanner.scan(any(), any(), any()) } returns emptyList()
+        every { mediaStoreScanner.scan(any(), any()) } returns emptyList()
         givenStoredTrack(artworkUri = null, filePath = FOLDER_FILE_PATH)
         every {
-            fileSystemScanner.scan(any(), any(), any(), any(), any(), any(), any())
+            fileSystemScanner.scan(any(), any(), any(), any(), any(), any())
         } returns FolderScan(tracks = emptyList(), unchangedPaths = listOf(FOLDER_FILE_PATH))
         every { artworkCacheService.extractAndCache(FOLDER_FILE_PATH) } returns CACHED_URI
 

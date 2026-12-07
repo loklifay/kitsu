@@ -18,6 +18,7 @@ import dev.loklifay.kitsu.data.scanner.ScannedTrackData
 import dev.loklifay.kitsu.data.scanner.cue.CueSplitter
 import dev.loklifay.kitsu.data.scanner.cue.flacWithComment
 import dev.loklifay.kitsu.domain.repository.PlaylistRepository
+import dev.loklifay.kitsu.domain.service.replace.FileMutations
 import io.mockk.coJustRun
 import io.mockk.every
 import io.mockk.mockk
@@ -61,7 +62,7 @@ class ScanCueSheetTest {
         sheet = File(musicDir, "image.cue")
         mediaStoreScanner = mockk {
             every { estimateTotalCount(any()) } returns 1
-            every { scan(any(), any(), any()) } returns listOf(scannedImage())
+            every { scan(any(), any()) } returns listOf(scannedImage())
             every { cueSheetPaths() } returns emptyList()
         }
         scanner = scannerOf(mockk<FileSystemScanner>(relaxed = true))
@@ -93,6 +94,7 @@ class ScanCueSheetTest {
         albumTagProbe = mockk<AlbumTagProbe>(relaxed = true),
         cueSplitter = CueSplitter(),
         transactions = RoomTransactionRunner(database),
+        fileMutations = FileMutations(),
     )
 
     @After
@@ -156,6 +158,16 @@ class ScanCueSheetTest {
         scanner.scanLibrary(ScanRequest(readCueSheets = false))
 
         assertEquals(listOf(0), database.trackDao().getAllByFilePath(image.absolutePath).map { it.cueTrack })
+    }
+
+    @Test
+    fun `with sheets not read an image over the maximum length leaves no track behind`() = runTest {
+        sheet.writeText(sheetText("Song A", "Song B", "Song C"))
+        scanner.scanLibrary(ScanRequest())
+
+        scanner.scanLibrary(ScanRequest(readCueSheets = false, maxDurationMs = IMAGE_LENGTH_MS / 2))
+
+        assertEquals(emptyList<Int>(), database.trackDao().getAllByFilePath(image.absolutePath).map { it.cueTrack })
     }
 
     @Test

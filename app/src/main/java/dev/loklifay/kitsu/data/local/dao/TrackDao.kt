@@ -40,8 +40,8 @@ interface TrackDao {
 
     suspend fun update(track: TrackEntity) = updateRow(track.withSortKeys())
 
-    /** A moved or renamed file; the rest of the row is left to whoever wrote it last. */
-    suspend fun moveFile(trackId: Long, file: File, folderId: Long?) =
+    /** A moved or renamed file; the rest of the row is left to whoever wrote it last. Returns the rows written. */
+    suspend fun moveFile(trackId: Long, file: File, folderId: Long?): Int =
         updateFileLocation(trackId, file.absolutePath, file.name, file.name.toSortKey(), folderId)
 
     @Query(
@@ -54,7 +54,7 @@ interface TrackDao {
         fileName: String,
         fileNameKey: String,
         folderId: Long?,
-    )
+    ): Int
 
     suspend fun updateAll(tracks: List<TrackEntity>) = updateRows(tracks.map { it.withSortKeys() })
 
@@ -607,7 +607,7 @@ interface TrackDao {
     fun getDuplicateCandidates(): Flow<List<TrackEntity>>
 
     @Query("DELETE FROM tracks WHERE file_path IN (:filePaths)")
-    suspend fun deleteByFilePaths(filePaths: List<String>)
+    suspend fun deleteByFilePaths(filePaths: List<String>): Int
 
     /**
      * Rows the scan filters no longer admit, e.g. after the minimum duration was raised. By row, not by

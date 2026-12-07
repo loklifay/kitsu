@@ -15,6 +15,7 @@ import dev.loklifay.kitsu.data.scanner.ScanRequest
 import dev.loklifay.kitsu.data.scanner.ScannedTrackData
 import dev.loklifay.kitsu.data.scanner.cue.CueSplitter
 import dev.loklifay.kitsu.domain.repository.PlaylistRepository
+import dev.loklifay.kitsu.domain.service.replace.FileMutations
 import io.mockk.coJustRun
 import io.mockk.every
 import io.mockk.mockk
@@ -74,6 +75,7 @@ class ScanBatchWriteTest {
             albumTagProbe = mockk<AlbumTagProbe>(relaxed = true),
             cueSplitter = CueSplitter(),
             transactions = RoomTransactionRunner(database),
+            fileMutations = FileMutations(),
         )
     }
 
@@ -155,6 +157,47 @@ class ScanBatchWriteTest {
         assertEquals(0, result.tracksUpdated)
     }
 
+    @Test
+    fun `tags edited while a forced scan reads the file are not overwritten by the older reading`() = runTest {
+        givenMediaStoreHolds(listOf(track(1)))
+        scanner.scanLibrary(ScanRequest())
+        val trackId = requireNotNull(database.trackDao().getByFilePath(path(1))).id
+        givenWhileReading { editTags(trackId) }
+
+        val result = scanner.scanLibrary(ScanRequest(forceUpdateMetadata = true))
+
+        assertEdited(trackId)
+        assertEquals(0, result.tracksUpdated)
+    }
+
+    @Test
+    fun `tags edited while MediaStore is being read survive the forced scan`() = runTest {
+        givenMediaStoreHolds(listOf(track(1)))
+        scanner.scanLibrary(ScanRequest())
+        val trackId = requireNotNull(database.trackDao().getByFilePath(path(1))).id
+        every { mediaStoreScanner.scan(any(), any()) } answers {
+            runBlocking { editTags(trackId) }
+            listOf(track(1))
+        }
+
+        scanner.scanLibrary(ScanRequest(forceUpdateMetadata = true))
+
+        assertEdited(trackId)
+    }
+
+    /** What the tag editor leaves: new tags and length, stamped with the rewritten file's date. */
+    private suspend fun editTags(trackId: Long) {
+        val row = requireNotNull(database.trackDao().getTrackById(trackId))
+        database.trackDao().update(row.copy(title = "Edited", duration = EDITED_DURATION_MS, dateModified = EDITED_AT))
+    }
+
+    private suspend fun assertEdited(trackId: Long) {
+        val stored = requireNotNull(database.trackDao().getTrackById(trackId))
+        assertEquals("Edited", stored.title)
+        assertEquals(EDITED_DURATION_MS, stored.duration)
+        assertEquals(EDITED_AT, stored.dateModified)
+    }
+
     /** Runs [write] from inside the scan, after it took its fingerprints and before it writes the rows. */
     private fun givenWhileReading(write: suspend () -> Unit) {
         every { artworkCacheService.extractAndCache(any()) } answers {
@@ -165,7 +208,7 @@ class ScanBatchWriteTest {
 
     private fun givenMediaStoreHolds(tracks: List<ScannedTrackData>) {
         every { mediaStoreScanner.estimateTotalCount(any()) } returns tracks.size
-        every { mediaStoreScanner.scan(any(), any(), any()) } returns tracks
+        every { mediaStoreScanner.scan(any(), any()) } returns tracks
     }
 
     private fun track(index: Int) = ScannedTrackData(
@@ -192,5 +235,7 @@ class ScanBatchWriteTest {
         const val FOLDER = "/storage/emulated/0/NoSuchMusicFolder"
         const val TRACK_DURATION_MS = 200_000L
         const val MODIFIED_AT = 1_700_000_000_000L
+        const val EDITED_AT = MODIFIED_AT + 5_000L
+        const val EDITED_DURATION_MS = 150_000L
     }
 }

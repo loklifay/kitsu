@@ -16,6 +16,7 @@ import dev.loklifay.kitsu.data.scanner.ScanRequest
 import dev.loklifay.kitsu.data.scanner.ScannedTrackData
 import dev.loklifay.kitsu.data.scanner.cue.CueSplitter
 import dev.loklifay.kitsu.domain.repository.PlaylistRepository
+import dev.loklifay.kitsu.domain.service.replace.FileMutations
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -46,13 +47,14 @@ class ScanChangeDetectionTest {
         albumTagProbe = mockk<AlbumTagProbe>(relaxed = true),
         cueSplitter = CueSplitter(),
         transactions = ImmediateTransactions,
+        fileMutations = FileMutations(),
     )
 
     @BeforeEach
     fun setUp() {
-        every { mediaStoreScanner.scan(any(), any(), any()) } returns emptyList()
+        every { mediaStoreScanner.scan(any(), any()) } returns emptyList()
         every {
-            fileSystemScanner.scan(any(), any(), any(), any(), any(), any(), any())
+            fileSystemScanner.scan(any(), any(), any(), any(), any(), any())
         } returns FolderScan(tracks = emptyList(), unchangedPaths = emptyList())
         coEvery { trackDao.getScanFingerprints() } returns listOf(
             ScanFingerprint(
@@ -73,7 +75,6 @@ class ScanChangeDetectionTest {
         verify {
             fileSystemScanner.scan(
                 folderPaths = any(),
-                minDurationMs = any(),
                 scope = any(),
                 allowedExtensions = any(),
                 existingPaths = any(),
@@ -90,7 +91,6 @@ class ScanChangeDetectionTest {
         verify {
             fileSystemScanner.scan(
                 folderPaths = any(),
-                minDurationMs = any(),
                 scope = any(),
                 allowedExtensions = any(),
                 existingPaths = any(),
@@ -102,7 +102,7 @@ class ScanChangeDetectionTest {
 
     @Test
     fun `a file changed on disk loses the silence found in its old audio`() = runTest {
-        every { mediaStoreScanner.scan(any(), any(), any()) } returns
+        every { mediaStoreScanner.scan(any(), any()) } returns
             listOf(scanned(dateModified = MODIFIED_AT + 60_000L))
 
         scanner.scanLibrary(ScanRequest())
@@ -112,7 +112,7 @@ class ScanChangeDetectionTest {
 
     @Test
     fun `a forced rescan of an unchanged file keeps its silence`() = runTest {
-        every { mediaStoreScanner.scan(any(), any(), any()) } returns
+        every { mediaStoreScanner.scan(any(), any()) } returns
             listOf(scanned(dateModified = MODIFIED_AT))
 
         scanner.scanLibrary(ScanRequest(forceUpdateMetadata = true))
@@ -134,7 +134,7 @@ class ScanChangeDetectionTest {
             ),
         )
         coEvery { trackDao.getTracksByIds(listOf(TRACK_ID)) } returns listOf(row(dateModified = rewrittenAt))
-        every { mediaStoreScanner.scan(any(), any(), any()) } returns listOf(scanned(dateModified = MODIFIED_AT))
+        every { mediaStoreScanner.scan(any(), any()) } returns listOf(scanned(dateModified = MODIFIED_AT))
         // The scanner clears the list it hands over, so the dates are copied out as it is written.
         val writtenDates = mutableListOf<Long>()
         coEvery { trackDao.updateAll(any()) } answers {
