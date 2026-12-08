@@ -1,7 +1,6 @@
 package dev.loklifay.kitsu
 
 import android.annotation.SuppressLint
-import android.app.Activity
 import android.app.ActivityManager
 import android.app.PendingIntent
 import android.app.PictureInPictureParams
@@ -12,15 +11,11 @@ import android.content.res.Configuration
 import android.graphics.drawable.Icon
 import android.os.Build
 import android.os.Bundle
-import android.provider.MediaStore
 import android.util.Rational
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.result.IntentSenderRequest
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.RequiresApi
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -31,10 +26,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.toSize
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.lifecycleScope
 import dagger.hilt.android.AndroidEntryPoint
 import dev.loklifay.kitsu.data.datastore.AccessibilityPreferences
 import dev.loklifay.kitsu.data.datastore.AppearancePreferences
@@ -43,11 +36,7 @@ import dev.loklifay.kitsu.data.datastore.PreferenceKeys
 import dev.loklifay.kitsu.data.datastore.PrivacyPreferences
 import dev.loklifay.kitsu.data.datastore.ThemePreferences
 import dev.loklifay.kitsu.data.datastore.UserPreferencesRepository
-import dev.loklifay.kitsu.domain.model.ownsFile
-import dev.loklifay.kitsu.domain.service.FileVersion
 import dev.loklifay.kitsu.domain.service.PlaylistShortcutService
-import dev.loklifay.kitsu.domain.service.TrackDeletion
-import dev.loklifay.kitsu.domain.service.replace.InterruptedWrites
 import dev.loklifay.kitsu.service.HeadsetKeyMonitor
 import dev.loklifay.kitsu.service.InputEventLog
 import dev.loklifay.kitsu.service.InputSource
@@ -56,16 +45,15 @@ import dev.loklifay.kitsu.ui.DarkBackdrops
 import dev.loklifay.kitsu.ui.KitsuApp
 import dev.loklifay.kitsu.ui.LocalDarkBackdrops
 import dev.loklifay.kitsu.ui.LocalThemeReveal
-import dev.loklifay.kitsu.ui.LocalTrackDeleter
 import dev.loklifay.kitsu.ui.LocalWideLayout
+import dev.loklifay.kitsu.ui.MediaStoreConsent
+import dev.loklifay.kitsu.ui.MediaStoreConsentHost
 import dev.loklifay.kitsu.ui.PreferredKitsuTheme
 import dev.loklifay.kitsu.ui.SystemBarsAppearance
 import dev.loklifay.kitsu.ui.ThemeReveal
 import dev.loklifay.kitsu.ui.ThemeRevealOverlay
-import dev.loklifay.kitsu.ui.TrackDeleter
+import dev.loklifay.kitsu.ui.TrackDeleterHost
 import dev.loklifay.kitsu.ui.components.common.InterruptedWriteConsent
-import dev.loklifay.kitsu.ui.components.common.ToastManager
-import dev.loklifay.kitsu.ui.components.common.ToastType
 import dev.loklifay.kitsu.ui.components.miniplayer.PipPlayerContent
 import dev.loklifay.kitsu.ui.followSecureMode
 import dev.loklifay.kitsu.ui.isWideWindow
@@ -84,14 +72,10 @@ import dev.loklifay.kitsu.ui.theme.isDark
 import dev.loklifay.kitsu.util.Constants
 import dev.loklifay.kitsu.util.KitsuLog
 import dev.loklifay.kitsu.util.MediaAccess
-import dev.loklifay.kitsu.util.audioContentUriOf
 import dev.loklifay.kitsu.widget.WidgetActionReceiver
-import java.io.File
 import java.util.Locale
 import javax.inject.Inject
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
@@ -124,16 +108,13 @@ class MainActivity : ComponentActivity() {
     lateinit var playbackManager: PlaybackManager
 
     @Inject
-    lateinit var trackDeletion: TrackDeletion
-
-    @Inject
     lateinit var headsetKeyMonitor: HeadsetKeyMonitor
 
     @Inject
     lateinit var inputEventLog: InputEventLog
 
     @Inject
-    lateinit var interruptedWrites: InterruptedWrites
+    lateinit var mediaStoreConsent: MediaStoreConsent
 
     @Inject
     lateinit var mediaAccess: MediaAccess
@@ -244,79 +225,9 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        // Android 11+ deletes through a consent dialog that must be launched from an Activity.
-        // The paths the dialog is about: a row moved meanwhile is not one the user agreed to delete.
-        var pendingDeletes by remember { mutableStateOf<Map<Long, String>>(emptyMap()) }
-        val deleteErrorMsg = stringResource(R.string.delete_track_error)
-        val cueTracksKeptMsg = stringResource(R.string.delete_cue_tracks_kept)
-        val deletedMessage = { count: Int ->
-            resources.getQuantityString(R.plurals.delete_tracks_success, count, count)
-        }
-        val deleteLauncher = rememberLauncherForActivityResult(
-            ActivityResultContracts.StartIntentSenderForResult(),
-        ) { result ->
-            val approved = pendingDeletes
-            pendingDeletes = emptyMap()
-            if (result.resultCode == Activity.RESULT_OK && approved.isNotEmpty()) {
-                lifecycleScope.launch {
-                    // The files are gone: a queued one would play as a "Source error".
-                    playbackManager.queue.removals.removeTracksById(trackDeletion.forgetDeleted(approved))
-                    ToastManager.show(deletedMessage(approved.size), ToastType.SUCCESS)
-                }
-            }
-        }
-        val trackDeleter = remember(deleteLauncher) {
-            TrackDeleter { requested, unchanged ->
-                // A cue track's file is the whole image: deleting it would take every other track along.
-                val (tracks, cueTracks) = requested.partition { it.ownsFile }
-                if (cueTracks.isNotEmpty()) ToastManager.show(cueTracksKeptMsg, ToastType.WARNING)
-                if (tracks.isEmpty()) return@TrackDeleter
-                lifecycleScope.launch {
-                    // What MediaStore knows goes through one consent dialog; the rest is deleted directly.
-                    val storeUris = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                        withContext(Dispatchers.IO) {
-                            tracks.mapNotNull { track -> audioContentUriOf(track.filePath)?.let { track to it } }
-                        }.toMap()
-                    } else {
-                        emptyMap()
-                    }
-                    val direct = tracks.filter { it !in storeUris }
-                    if (direct.isNotEmpty()) {
-                        // Only a file that is gone takes its row along: a kept file keeps its favourite and playlists.
-                        val deleted = withContext(Dispatchers.IO) {
-                            trackDeletion.delete(direct.map { it.id }, unchanged)
-                        }
-                        playbackManager.queue.removals.removeTracksById(deleted)
-                        if (deleted.size == direct.size) {
-                            ToastManager.show(deletedMessage(deleted.size), ToastType.SUCCESS)
-                        } else {
-                            ToastManager.show(deleteErrorMsg, ToastType.ERROR)
-                        }
-                    }
-                    // The system deletes these itself after the dialog, past any hold of ours: the files they
-                    // were checked against are compared once more right before it is asked.
-                    val stillAsChecked = withContext(Dispatchers.IO) {
-                        unchanged.all { (path, version) -> FileVersion.of(File(path)) == version }
-                    }
-                    if (storeUris.isNotEmpty() && !stillAsChecked) {
-                        val kept = storeUris.size
-                        ToastManager.show(
-                            resources.getQuantityString(R.plurals.duplicates_changed_kept, kept, kept),
-                            ToastType.WARNING,
-                        )
-                    } else if (storeUris.isNotEmpty() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                        pendingDeletes = storeUris.keys.associate { it.id to it.filePath }
-                        val request = MediaStore.createDeleteRequest(contentResolver, storeUris.values.toList())
-                        deleteLauncher.launch(IntentSenderRequest.Builder(request.intentSender).build())
-                    }
-                }
-            }
-        }
-
         PreferredKitsuTheme(themePrefs, appearancePrefs, accessibilityPrefs) {
-            InterruptedWriteConsent(interruptedWrites.awaitingConsent) {
-                lifecycleScope.launch(Dispatchers.IO) { interruptedWrites.settle() }
-            }
+            MediaStoreConsentHost(mediaStoreConsent)
+            InterruptedWriteConsent()
             // In the theme's own density: the UI scale setting makes a window narrower in dp.
             val windowSize = with(LocalDensity.current) {
                 LocalWindowInfo.current.containerSize.toSize().toDpSize()
@@ -325,17 +236,18 @@ class MainActivity : ComponentActivity() {
             val themeReveal = remember { ThemeReveal(window) }
             SystemBarsAppearance(this@MainActivity, themePrefs.mode.isDark(), darkBackdrops)
             CompositionLocalProvider(
-                LocalTrackDeleter provides trackDeleter,
                 LocalWideLayout provides isWideWindow(windowSize),
                 LocalDarkBackdrops provides darkBackdrops,
                 LocalThemeReveal provides themeReveal,
             ) {
-                TrackTrimmerHost {
-                    LoudnessTagWritingHost {
-                        KitsuApp(
-                            onPlayerExpandedChange = { isPlayerExpanded = it },
-                            inPictureInPicture = inPipMode,
-                        )
+                TrackDeleterHost {
+                    TrackTrimmerHost {
+                        LoudnessTagWritingHost {
+                            KitsuApp(
+                                onPlayerExpandedChange = { isPlayerExpanded = it },
+                                inPictureInPicture = inPipMode,
+                            )
+                        }
                     }
                 }
                 // Over the app rather than instead of it: the shell's startup work runs underneath.

@@ -2,7 +2,6 @@ package dev.loklifay.kitsu.domain.service.trim
 
 import android.content.ContentValues
 import android.content.Context
-import android.content.IntentSender
 import android.media.MediaFormat
 import android.media.MediaScannerConnection
 import android.net.Uri
@@ -60,7 +59,7 @@ sealed interface TrimResult {
     ) : TrimResult
 
     /** Android 11+ asks the user before an app may rewrite a file it did not create; run again after consent. */
-    data class NeedsPermission(val intentSender: IntentSender) : TrimResult
+    data class NeedsConsent(val uri: Uri) : TrimResult
 
     data class Failed(val reason: TrimFailure) : TrimResult
 }
@@ -178,7 +177,9 @@ class AudioTrimmer @Inject constructor(
             !source.isFile -> TrimResult.Failed(TrimFailure.NOT_FOUND)
             plan.isEmpty -> TrimResult.Failed(TrimFailure.NOTHING_LEFT)
             replacing && engine == Engine.REENCODE -> TrimResult.Failed(TrimFailure.REPLACE_NEEDS_LOSSLESS)
-            replacing && !source.canWrite() -> writeConsent(mediaUri)?.let { TrimResult.NeedsPermission(it) }
+            replacing && !source.canWrite() -> mediaUri?.takeIf(::needsWriteConsent)?.let {
+                TrimResult.NeedsConsent(it)
+            }
             else -> null
         }
     }
@@ -273,16 +274,12 @@ class AudioTrimmer @Inject constructor(
         TrimResult.Failed(TrimFailure.WRITE_FAILED)
     }
 
-    /** The consent request when the platform will not let the app rewrite [uri] yet, or null. */
-    private fun writeConsent(uri: Uri?): IntentSender? {
-        uri ?: return null
-        return try {
-            context.contentResolver.openFileDescriptor(uri, "rw")?.close()
-            null
-        } catch (e: SecurityException) {
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) throw e
-            MediaStore.createWriteRequest(context.contentResolver, listOf(uri)).intentSender
-        }
+    private fun needsWriteConsent(uri: Uri): Boolean = try {
+        context.contentResolver.openFileDescriptor(uri, "rw")?.close()
+        false
+    } catch (e: SecurityException) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) throw e
+        true
     }
 
     /** Through [FileReplacer], which never leaves the source half written; it throws when it could not. */

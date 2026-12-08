@@ -60,7 +60,7 @@ class WifiEditing @Inject constructor(
                 val result = tagEditorService.updateMetadata(trackId, opened = null, changes, coverUri)
                 when (result) {
                     TagEditResult.Success -> WebEdit.Done()
-                    is TagEditResult.NeedsPermission -> WebEdit.NeedsConsent
+                    is TagEditResult.NeedsConsent -> WebEdit.NeedsConsent
                     is TagEditResult.Error -> WebEdit.Failed(result.failure.toWebError())
                 }
             } finally {
@@ -77,7 +77,7 @@ class WifiEditing @Inject constructor(
             } else {
                 WebEdit.Done(result.succeeded, result.total)
             }
-            is BatchTagEditResult.NeedsPermission -> WebEdit.NeedsConsent
+            is BatchTagEditResult.NeedsConsent -> WebEdit.NeedsConsent
         }
 
     /** The fields to fill, or the options to choose between, as in the app's auto-tag. */
@@ -114,7 +114,7 @@ class WifiEditing @Inject constructor(
         return when (result) {
             is TrimResult.Done ->
                 WebEdit.Done(result.files, result.files, File(result.outputPath).name, result.tagsLost)
-            is TrimResult.NeedsPermission -> WebEdit.NeedsConsent
+            is TrimResult.NeedsConsent -> WebEdit.NeedsConsent
             is TrimResult.Failed -> WebEdit.Failed(result.reason.toWebError())
         }
     }
@@ -125,7 +125,7 @@ class WifiEditing @Inject constructor(
             ?: return Result.failure(NoSuchElementException("track $trackId"))
         return when (val result = audioTrimmer.renderForSharing(track.filePath, spec.planFor(track.duration))) {
             is TrimResult.Done -> Result.success(File(result.outputPath))
-            is TrimResult.NeedsPermission, is TrimResult.Failed ->
+            is TrimResult.NeedsConsent, is TrimResult.Failed ->
                 Result.failure(IllegalStateException("render of track $trackId failed"))
         }
     }

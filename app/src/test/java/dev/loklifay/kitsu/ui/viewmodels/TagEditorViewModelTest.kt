@@ -95,6 +95,7 @@ class TagEditorViewModelTest {
         musicBrainzDao = mockk(relaxed = true),
         remoteArtworkService = remoteArtworkService,
         preferences = preferences,
+        consent = mockk(),
         ioDispatcher = dispatcher,
         savedStateHandle = SavedStateHandle(mapOf("trackId" to 1L)),
     ).also { testScheduler.advanceUntilIdle() }

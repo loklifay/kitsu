@@ -22,7 +22,6 @@ import dev.loklifay.kitsu.ui.components.common.ToastManager
 import dev.loklifay.kitsu.ui.components.common.ToastType
 import dev.loklifay.kitsu.ui.components.common.lucide
 import dev.loklifay.kitsu.ui.components.common.rememberHideWithUndo
-import dev.loklifay.kitsu.ui.deleteNeedsInAppConfirm
 import dev.loklifay.kitsu.ui.invoke
 import dev.loklifay.kitsu.ui.screens.playlists.components.PlaylistPickerSheet
 import dev.loklifay.kitsu.ui.viewmodels.PlayerViewModel
@@ -82,7 +81,7 @@ fun rememberTrackScreenActions(
         onRemove = when {
             onRemoveFromPlaylist != null -> onRemoveFromPlaylist
             canRemove -> { track: Track ->
-                if (deleteNeedsInAppConfirm) dialogs.deleteConfirm = track else trackDeleter(track)
+                if (trackDeleter.confirmsInApp) dialogs.deleteConfirm = track else trackDeleter(track)
             }
             else -> null
         },

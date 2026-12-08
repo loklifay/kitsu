@@ -25,7 +25,6 @@ import dev.loklifay.kitsu.ui.components.common.ToastManager
 import dev.loklifay.kitsu.ui.components.common.ToastType
 import dev.loklifay.kitsu.ui.components.common.lucide
 import dev.loklifay.kitsu.ui.delete
-import dev.loklifay.kitsu.ui.deleteNeedsInAppConfirm
 import dev.loklifay.kitsu.ui.screens.loudness.LocalLoudnessTagWriting
 import dev.loklifay.kitsu.ui.screens.playlists.components.PlaylistPickerSheet
 import dev.loklifay.kitsu.ui.screens.trim.LocalTrackTrimmer
@@ -115,7 +114,7 @@ fun TrackSelectionBar(
         }.takeIf { onRemoveFromPlaylist == null },
         onDelete = {
             val ids = selection.ids
-            if (deleteNeedsInAppConfirm) {
+            if (deleter.confirmsInApp) {
                 trackActionsViewModel.withTracks(ids) { confirmDelete = it }
             } else {
                 onClear()

@@ -83,7 +83,6 @@ import dev.loklifay.kitsu.ui.components.common.ToastType
 import dev.loklifay.kitsu.ui.components.common.lucide
 import dev.loklifay.kitsu.ui.components.common.lucideFilled
 import dev.loklifay.kitsu.ui.components.common.rememberFileFacts
-import dev.loklifay.kitsu.ui.deleteNeedsInAppConfirm
 import dev.loklifay.kitsu.ui.theme.KitsuRadius
 import dev.loklifay.kitsu.ui.viewmodels.AuditionState
 import dev.loklifay.kitsu.ui.viewmodels.DeletionPlan
@@ -322,7 +321,7 @@ private fun FolderChoiceSheet(folders: List<String>, onPick: (String) -> Unit, o
     }
 }
 
-/** What the plan would delete, and the one button that does it, with one system consent for every file. */
+/** What the plan would delete, and the one button that does it. */
 @Composable
 private fun PlanBar(
     plan: DeletionPlan,
@@ -332,6 +331,7 @@ private fun PlanBar(
 ) {
     val fileFacts = rememberFileFacts()
     val marked = groups.flatMap { it.tracks }.filter { it.id in plan.marked }
+    val deleter = LocalTrackDeleter.current
     var confirm by remember { mutableStateOf(false) }
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainer,
@@ -376,7 +376,7 @@ private fun PlanBar(
                     ),
                     enabled = marked.isNotEmpty(),
                     destructive = true,
-                    onClick = { if (deleteNeedsInAppConfirm) confirm = true else onDelete(marked) },
+                    onClick = { if (deleter.confirmsInApp) confirm = true else onDelete(marked) },
                 ),
                 dismiss = DialogAction(stringResource(R.string.action_cancel), onClick = onCancel),
             )
@@ -462,6 +462,7 @@ private fun DuplicateGroupCard(
     modifier: Modifier = Modifier,
 ) {
     var confirmDelete by remember { mutableStateOf<Track?>(null) }
+    val deleter = LocalTrackDeleter.current
     val bestId = remember(group) { keptCopy(group, KeepRule.BEST_QUALITY)?.id }
 
     Surface(
@@ -489,7 +490,7 @@ private fun DuplicateGroupCard(
                 CopyRow(
                     track = track,
                     best = track.id == bestId,
-                    onDelete = { if (deleteNeedsInAppConfirm) confirmDelete = track else onDelete(track) },
+                    onDelete = { if (deleter.confirmsInApp) confirmDelete = track else onDelete(track) },
                     planMark = marked?.let { track.id in it },
                     onToggleMark = { onToggleMark(track.id) },
                     listening = listening,

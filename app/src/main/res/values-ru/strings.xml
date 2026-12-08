@@ -1897,6 +1897,12 @@
         <item quantity="many">Удалено %d треков</item>
         <item quantity="other">Удалено %d трека</item>
     </plurals>
+    <plurals name="delete_tracks_partial">
+        <item quantity="one">Удалено %1$d из %2$d трека, остальные оставлены</item>
+        <item quantity="few">Удалено %1$d из %2$d треков, остальные оставлены</item>
+        <item quantity="many">Удалено %1$d из %2$d треков, остальные оставлены</item>
+        <item quantity="other">Удалено %1$d из %2$d трека, остальные оставлены</item>
+    </plurals>
     <string name="duplicates_keep_title">Оставить в каждой группе</string>
     <string name="duplicates_keep_hint">В каждой группе останется одна копия, остальные будут помечены на удаление. Пометки можно поправить, ничего не удаляется до кнопки.</string>
     <string name="duplicates_keep_best">Лучшее качество</string>

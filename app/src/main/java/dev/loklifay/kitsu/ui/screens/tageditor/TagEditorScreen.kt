@@ -1,9 +1,7 @@
 package dev.loklifay.kitsu.ui.screens.tageditor
 
-import android.app.Activity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.DrawableRes
@@ -136,14 +134,6 @@ fun TagEditorScreen(
         uri?.let { viewModel.setArtwork(ArtworkEdit.Replace(it)) }
     }
 
-    // On Android 11+ MediaStore refuses a write to a file the app does not own until the user
-    // consents; the refusal carries the IntentSender that asks, and the save is replayed after it.
-    val consentLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.StartIntentSenderForResult(),
-    ) { activityResult ->
-        if (activityResult.resultCode == Activity.RESULT_OK) viewModel.save() else viewModel.clearSaveResult()
-    }
-
     val initial = state.initial
     val idsPending = state.musicBrainz != null
     val changeCount by remember(initial, artworkEdit, idsPending) {
@@ -191,10 +181,7 @@ fun TagEditorScreen(
                 )
                 viewModel.clearSaveResult()
             }
-            is TagEditResult.NeedsPermission -> {
-                consentLauncher.launch(IntentSenderRequest.Builder(result.intentSender).build())
-            }
-            null -> {}
+            is TagEditResult.NeedsConsent, null -> {}
         }
     }
 

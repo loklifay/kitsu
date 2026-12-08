@@ -1,9 +1,5 @@
 package dev.loklifay.kitsu.ui.screens.trim
 
-import android.app.Activity
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.IntentSenderRequest
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -92,16 +88,9 @@ fun BatchTrimSheet(
     LaunchedEffect(trackIds) { viewModel.load(trackIds) }
     LaunchedEffect(headMs, tailMs) { viewModel.setCut(headMs, tailMs) }
     DisposableEffect(viewModel) { onDispose { viewModel.close() } }
-    val consent = rememberLauncherForActivityResult(
-        ActivityResultContracts.StartIntentSenderForResult(),
-    ) { result ->
-        viewModel.onConsent(result.resultCode == Activity.RESULT_OK)
-    }
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
             when (event) {
-                is BatchTrimEvent.NeedsPermission ->
-                    consent.launch(IntentSenderRequest.Builder(event.intentSender).build())
                 BatchTrimEvent.Started -> {
                     context.showToast(R.string.trim_batch_started, ToastType.SUCCESS)
                     dismiss()

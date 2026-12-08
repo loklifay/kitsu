@@ -21,6 +21,8 @@ import dev.loklifay.kitsu.domain.service.RemoteArtworkService
 import dev.loklifay.kitsu.domain.service.TagEditResult
 import dev.loklifay.kitsu.domain.service.TagEditorService
 import dev.loklifay.kitsu.domain.service.TrackMetadata
+import dev.loklifay.kitsu.ui.ConsentKind
+import dev.loklifay.kitsu.ui.MediaStoreConsent
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Job
@@ -66,6 +68,7 @@ class TagEditorViewModel @Inject constructor(
     private val musicBrainzDao: TrackMusicBrainzDao,
     private val remoteArtworkService: RemoteArtworkService,
     private val preferences: UserPreferencesRepository,
+    private val consent: MediaStoreConsent,
     @param:IoDispatcher private val ioDispatcher: CoroutineDispatcher,
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
@@ -149,13 +152,20 @@ class TagEditorViewModel @Inject constructor(
         val artwork = _artworkEdit.value
 
         viewModelScope.launch(ioDispatcher) {
-            val result = tagEditorService.updateMetadata(
-                trackId = current.trackId,
-                opened = current.openedVersion,
-                updates = updates,
-                newArtwork = (artwork as? ArtworkEdit.Replace)?.uri,
-                removeArtwork = artwork == ArtworkEdit.Remove,
-            )
+            val write = suspend {
+                tagEditorService.updateMetadata(
+                    trackId = current.trackId,
+                    opened = current.openedVersion,
+                    updates = updates,
+                    newArtwork = (artwork as? ArtworkEdit.Replace)?.uri,
+                    removeArtwork = artwork == ArtworkEdit.Remove,
+                )
+            }
+            val result = when (val first = write()) {
+                is TagEditResult.NeedsConsent ->
+                    if (consent.ask(ConsentKind.WRITE, listOf(first.uri)).allGranted) write() else null
+                else -> first
+            }
             _state.update {
                 it.copy(
                     isSaving = false,
@@ -165,7 +175,7 @@ class TagEditorViewModel @Inject constructor(
         }
     }
 
-    /** Drops a refused write after the consent dialog is dismissed, so the effect does not re-fire. */
+    /** Drops a shown result, so the effect does not re-fire. */
     fun clearSaveResult() = _state.update { it.copy(saveResult = null) }
 
     /** A file MediaStore has never seen cannot be written through it; this asks the platform to look. */

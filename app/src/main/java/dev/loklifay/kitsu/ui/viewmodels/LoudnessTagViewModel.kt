@@ -1,9 +1,6 @@
 package dev.loklifay.kitsu.ui.viewmodels
 
 import android.content.Context
-import android.content.IntentSender
-import android.os.Build
-import android.provider.MediaStore
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -13,6 +10,8 @@ import dev.loklifay.kitsu.domain.model.LoudnessSource
 import dev.loklifay.kitsu.domain.service.loudness.LoudnessTagWorker
 import dev.loklifay.kitsu.domain.service.loudness.LoudnessTagWrite
 import dev.loklifay.kitsu.domain.service.loudness.LoudnessTagWriter
+import dev.loklifay.kitsu.ui.ConsentKind
+import dev.loklifay.kitsu.ui.MediaStoreConsent
 import javax.inject.Inject
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -39,7 +38,6 @@ sealed interface LoudnessTagRequest {
 }
 
 sealed interface LoudnessTagEvent {
-    data class NeedsPermission(val intentSender: IntentSender) : LoudnessTagEvent
     data object Started : LoudnessTagEvent
 
     /** The write could not be handed to the worker; nothing runs. */
@@ -54,6 +52,7 @@ sealed interface LoudnessTagEvent {
 class LoudnessTagViewModel @Inject constructor(
     private val writer: LoudnessTagWriter,
     private val preferences: UserPreferencesRepository,
+    private val consent: MediaStoreConsent,
     @param:ApplicationContext private val context: Context,
 ) : ViewModel() {
 
@@ -66,7 +65,6 @@ class LoudnessTagViewModel @Inject constructor(
     private var planned: List<LoudnessTagWrite> = emptyList()
     private var source = LoudnessSource.TAGS
     private var preparing: Job? = null
-    private var pending: (suspend () -> Boolean)? = null
 
     /** [trackIds] null means the whole library. */
     fun prepare(trackIds: List<Long>?) {
@@ -96,21 +94,10 @@ class LoudnessTagViewModel @Inject constructor(
         dismiss()
         viewModelScope.launch {
             val uris = writer.urisNeedingConsent(writes)
-            pending = suspend { enqueue(writes) }
-            if (uris.isEmpty() || Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
-                onConsent(granted = true)
-            } else {
-                val request = MediaStore.createWriteRequest(context.contentResolver, uris)
-                _events.emit(LoudnessTagEvent.NeedsPermission(request.intentSender))
-            }
+            // A refusal of any batch writes nothing.
+            if (uris.isNotEmpty() && consent.ask(ConsentKind.WRITE, uris).refused) return@launch
+            _events.emit(if (enqueue(writes)) LoudnessTagEvent.Started else LoudnessTagEvent.NotStarted)
         }
-    }
-
-    fun onConsent(granted: Boolean) {
-        val enqueue = pending ?: return
-        pending = null
-        if (!granted) return
-        viewModelScope.launch { _events.emit(if (enqueue()) LoudnessTagEvent.Started else LoudnessTagEvent.NotStarted) }
     }
 
     fun dismiss() {

@@ -107,7 +107,6 @@ import dev.loklifay.kitsu.ui.components.common.artistLabel
 import dev.loklifay.kitsu.ui.components.common.lucide
 import dev.loklifay.kitsu.ui.components.common.rememberArtistNavigation
 import dev.loklifay.kitsu.ui.components.common.rememberHideWithUndo
-import dev.loklifay.kitsu.ui.deleteNeedsInAppConfirm
 import dev.loklifay.kitsu.ui.invoke
 import dev.loklifay.kitsu.ui.screens.library.components.TrackContextMenu
 import dev.loklifay.kitsu.ui.screens.library.components.TrackDialogState
@@ -1115,7 +1114,7 @@ fun PlayerScreen(
         onShowFileInfo = { trackDialogs.fileInfo = it },
         onAddToPlaylist = { trackDialogs.playlistPicker = it },
         onRemove = { candidate ->
-            if (deleteNeedsInAppConfirm) {
+            if (trackDeleter.confirmsInApp) {
                 trackDialogs.deleteConfirm = candidate
             } else {
                 trackDeleter(candidate)

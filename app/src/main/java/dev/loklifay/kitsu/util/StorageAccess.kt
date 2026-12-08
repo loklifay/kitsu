@@ -8,7 +8,10 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import androidx.core.content.ContextCompat
+import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
+import javax.inject.Inject
+import javax.inject.Singleton
 
 /**
  * True when the app may write anywhere on shared storage without MediaStore. Every caller has a
@@ -42,6 +45,16 @@ fun Context.audioContentUriOf(filePath: String): Uri? {
         }
     }
     return null
+}
+
+/** What decides how a file is deleted, held so the decision can be tested off the device. */
+@Singleton
+class SharedStorage @Inject constructor(@param:ApplicationContext private val context: Context) {
+
+    /** Below Android 11, or with all-files access, a delete needs no system dialog: Kitsu asks itself. */
+    fun deletesDirectly(): Boolean = Build.VERSION.SDK_INT < Build.VERSION_CODES.R || context.hasAllFilesAccess()
+
+    fun audioContentUriOf(filePath: String): Uri? = context.audioContentUriOf(filePath)
 }
 
 /**

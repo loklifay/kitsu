@@ -1,9 +1,5 @@
 package dev.loklifay.kitsu.ui.screens.loudness
 
-import android.app.Activity
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.IntentSenderRequest
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
@@ -45,10 +41,7 @@ class LoudnessTagWriting internal constructor(private val open: (List<Long>?) ->
     fun writeAll() = open(null)
 }
 
-/**
- * Null outside [LoudnessTagWritingHost]. Provided once around the app: the system consent request goes
- * through an activity result launcher that no single screen owns.
- */
+/** Null outside [LoudnessTagWritingHost], which is provided once around the app. */
 val LocalLoudnessTagWriting = staticCompositionLocalOf<LoudnessTagWriting?> { null }
 
 @Composable
@@ -57,16 +50,9 @@ fun LoudnessTagWritingHost(viewModel: LoudnessTagViewModel = hiltViewModel(), co
     val writing = remember(viewModel) { LoudnessTagWriting(viewModel::prepare) }
     val request by viewModel.request.collectAsStateWithLifecycle()
     val askNotifications = rememberNotificationPermission()
-    val consent = rememberLauncherForActivityResult(
-        ActivityResultContracts.StartIntentSenderForResult(),
-    ) { result ->
-        viewModel.onConsent(result.resultCode == Activity.RESULT_OK)
-    }
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
             when (event) {
-                is LoudnessTagEvent.NeedsPermission ->
-                    consent.launch(IntentSenderRequest.Builder(event.intentSender).build())
                 LoudnessTagEvent.Started -> context.showToast(R.string.loudness_tags_started, ToastType.SUCCESS)
                 LoudnessTagEvent.NotStarted ->
                     context.showToast(R.string.background_task_not_started, ToastType.ERROR)

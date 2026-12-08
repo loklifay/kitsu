@@ -7,36 +7,45 @@ import dev.loklifay.kitsu.domain.model.Track
 import dev.loklifay.kitsu.domain.service.BatchTagEditResult
 import dev.loklifay.kitsu.domain.service.TagEditorService
 import dev.loklifay.kitsu.domain.service.TrackMetadataUpdate
+import dev.loklifay.kitsu.ui.ConsentKind
+import dev.loklifay.kitsu.ui.MediaStoreConsent
+import dev.loklifay.kitsu.util.KitsuLog
 import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
-/** Runs one batch tag edit; on Android 11+ a consent refusal is handed up once for the batch and the edit replayed. */
+/** Runs one batch tag edit; on Android 11+ the files that need consent are asked for and the edit replayed. */
 @HiltViewModel
-class BatchTagEditorViewModel @Inject constructor(private val tagEditorService: TagEditorService) : ViewModel() {
+class BatchTagEditorViewModel @Inject constructor(
+    private val tagEditorService: TagEditorService,
+    private val consent: MediaStoreConsent,
+) : ViewModel() {
 
     private val _running = MutableStateFlow(false)
     val running: StateFlow<Boolean> = _running.asStateFlow()
 
     /** The outcome the sheet has not shown yet; held so a closed sheet does not miss it. */
-    private val _result = MutableStateFlow<BatchTagEditResult?>(null)
-    val result: StateFlow<BatchTagEditResult?> = _result.asStateFlow()
-
-    private var pending: Pair<List<Track>, TrackMetadataUpdate>? = null
+    private val _result = MutableStateFlow<BatchTagEditResult.Applied?>(null)
+    val result: StateFlow<BatchTagEditResult.Applied?> = _result.asStateFlow()
 
     fun apply(tracks: List<Track>, updates: TrackMetadataUpdate) {
         if (_running.value || tracks.isEmpty()) return
-        pending = tracks to updates
-        run()
-    }
-
-    fun onConsent(granted: Boolean) {
-        if (granted) {
-            run()
-        } else {
-            pending = null
+        _running.value = true
+        val trackIds = tracks.map { it.id }
+        viewModelScope.launch {
+            val first = tagEditorService.batchUpdate(trackIds, updates)
+            // A refusal of any batch drops the whole edit: nothing is replayed.
+            val outcome = when {
+                first !is BatchTagEditResult.NeedsConsent -> first
+                consent.ask(ConsentKind.WRITE, first.uris).allGranted -> tagEditorService.batchUpdate(trackIds, updates)
+                else -> null
+            }
+            if (outcome is BatchTagEditResult.NeedsConsent) {
+                KitsuLog.w(TAG, "${outcome.uris.size} files still refused the write after consent")
+            }
+            _result.value = outcome as? BatchTagEditResult.Applied
             _running.value = false
         }
     }
@@ -45,16 +54,7 @@ class BatchTagEditorViewModel @Inject constructor(private val tagEditorService: 
         _result.value = null
     }
 
-    private fun run() {
-        val (tracks, updates) = pending ?: return
-        _running.value = true
-        viewModelScope.launch {
-            val outcome = tagEditorService.batchUpdate(tracks.map { it.id }, updates)
-            if (outcome is BatchTagEditResult.Applied) {
-                pending = null
-                _running.value = false
-            }
-            _result.value = outcome
-        }
+    private companion object {
+        const val TAG = "BatchTagEditor"
     }
 }

@@ -1,7 +1,6 @@
 package dev.loklifay.kitsu.ui.viewmodels
 
 import android.content.Context
-import android.content.IntentSender
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -22,6 +21,8 @@ import dev.loklifay.kitsu.domain.service.trim.TrimResult
 import dev.loklifay.kitsu.domain.service.trim.TrimmedLyrics
 import dev.loklifay.kitsu.domain.service.trim.trimDetailBars
 import dev.loklifay.kitsu.service.PlaybackManager
+import dev.loklifay.kitsu.ui.ConsentKind
+import dev.loklifay.kitsu.ui.MediaStoreConsent
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -91,7 +92,6 @@ data class TrimEditorState(
 }
 
 sealed interface TrimEditorEvent {
-    data class NeedsPermission(val intentSender: IntentSender) : TrimEditorEvent
     data class Saved(
         val outputPath: String,
         val mode: TrimMode,
@@ -114,6 +114,7 @@ class TrimEditorViewModel @Inject constructor(
     private val waveformCacheService: WaveformCacheService,
     private val hapticService: HapticService,
     private val trimmedLyrics: TrimmedLyrics,
+    private val consent: MediaStoreConsent,
     playbackManager: PlaybackManager,
     preferences: UserPreferencesRepository,
 ) : ViewModel() {
@@ -301,8 +302,14 @@ class TrimEditorViewModel @Inject constructor(
         _state.update { it.copy(saving = true) }
         viewModelScope.launch {
             val peaks = _detailedPeaks.value ?: state.waveform?.toFloatArray()
-            val result =
+            val trim = suspend {
                 audioTrimmer.trim(track.id, track.filePath, planOf(state), state.mode, peaks, state.sourceVersion)
+            }
+            val result = when (val first = trim()) {
+                is TrimResult.NeedsConsent ->
+                    if (consent.ask(ConsentKind.WRITE, listOf(first.uri)).allGranted) trim() else null
+                else -> first
+            }
             val event = when (result) {
                 is TrimResult.Done ->
                     TrimEditorEvent.Saved(
@@ -312,11 +319,11 @@ class TrimEditorViewModel @Inject constructor(
                         tagsLost = result.tagsLost,
                         movedLyrics = result.movedLyrics,
                     )
-                is TrimResult.NeedsPermission -> TrimEditorEvent.NeedsPermission(result.intentSender)
                 is TrimResult.Failed -> TrimEditorEvent.Failed(result.reason)
+                is TrimResult.NeedsConsent, null -> null
             }
             _state.update { it.copy(saving = false) }
-            _events.emit(event)
+            event?.let { _events.emit(it) }
         }
     }
 
@@ -331,7 +338,7 @@ class TrimEditorViewModel @Inject constructor(
             val event = when (val result = audioTrimmer.renderForSharing(track.filePath, planOf(state))) {
                 is TrimResult.Done -> TrimEditorEvent.ReadyToShare(result.outputPath)
                 is TrimResult.Failed -> TrimEditorEvent.Failed(result.reason)
-                is TrimResult.NeedsPermission -> null
+                is TrimResult.NeedsConsent -> null
             }
             _state.update { it.copy(sharing = false) }
             event?.let { _events.emit(it) }

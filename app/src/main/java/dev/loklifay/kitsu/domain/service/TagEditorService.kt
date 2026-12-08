@@ -2,7 +2,6 @@ package dev.loklifay.kitsu.domain.service
 
 import android.content.ContentValues
 import android.content.Context
-import android.content.IntentSender
 import android.database.sqlite.SQLiteException
 import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
@@ -173,7 +172,7 @@ class TagEditorService @Inject constructor(
     private suspend fun editInSheet(track: TrackEntity, updates: TrackMetadataUpdate): TagEditResult =
         when (val written = cueTagWriter.write(listOf(track), updates).single()) {
             is CueTagWrite.Written -> TagEditResult.Success
-            is CueTagWrite.NeedsConsent -> TagEditResult.NeedsPermission(writeRequest(listOf(written.uri)))
+            is CueTagWrite.NeedsConsent -> TagEditResult.NeedsConsent(written.uri)
             is CueTagWrite.Stopped -> TagEditResult.Error(written.failure)
         }
 
@@ -193,8 +192,7 @@ class TagEditorService @Inject constructor(
         val write = writeTags(trackId, filePath, updates, artwork, removeArtwork && artwork == null)
         reindex(listOf(filePath))
         when (write) {
-            is TagWrite.NeedsConsent ->
-                return TagEditResult.NeedsPermission(writeRequest(listOf(write.uri)))
+            is TagWrite.NeedsConsent -> return TagEditResult.NeedsConsent(write.uri)
             is TagWrite.Stopped -> return TagEditResult.Error(write.failure)
             is TagWrite.Written -> Unit
         }
@@ -323,14 +321,8 @@ class TagEditorService @Inject constructor(
         false
     }
 
-    /** Only reached on Android 11+: no write asks for consent below it. */
-    private fun writeRequest(uris: List<Uri>): IntentSender {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) throw IllegalStateException("No write consent below API 30")
-        return MediaStore.createWriteRequest(context.contentResolver, uris).intentSender
-    }
-
     /**
-     * A refused batch returns one [BatchTagEditResult.NeedsPermission] for all refused files; re-run after
+     * A refused batch returns one [BatchTagEditResult.NeedsConsent] for all refused files; re-run after
      * consent. Cue tracks are edited in their sheets, one write per sheet.
      */
     suspend fun batchUpdate(trackIds: List<Long>, updates: TrackMetadataUpdate): BatchTagEditResult =
@@ -347,7 +339,7 @@ class TagEditorService @Inject constructor(
             val cueWrites = cueTagWriter.write(cueTracks, updates)
             val refused = held.flatMap { it.writes }.filterIsInstance<TagWrite.NeedsConsent>().map { it.uri } +
                 cueWrites.filterIsInstance<CueTagWrite.NeedsConsent>().map { it.uri }
-            if (refused.isNotEmpty()) return@withContext BatchTagEditResult.NeedsPermission(writeRequest(refused))
+            if (refused.isNotEmpty()) return@withContext BatchTagEditResult.NeedsConsent(refused)
             reindex(held.flatMap { it.paths })
             BatchTagEditResult.Applied(
                 succeeded = held.sumOf { it.appliedRows } +
@@ -604,7 +596,9 @@ data class TrackMetadataUpdate(
 sealed class TagEditResult {
     data object Success : TagEditResult()
     data class Error(val failure: TagEditFailure) : TagEditResult()
-    data class NeedsPermission(val intentSender: android.content.IntentSender) : TagEditResult()
+
+    /** Android 11+ only: the file is written once the user agrees to it; save again then. */
+    data class NeedsConsent(val uri: Uri) : TagEditResult()
 }
 
 /** [CHANGED]: the track's file moved too often, was removed, or is no longer the version the editor read. */
@@ -613,6 +607,6 @@ enum class TagEditFailure { INVALID_IMAGE, NOT_INDEXED, FILE_NOT_WRITTEN, LIBRAR
 sealed interface BatchTagEditResult {
     data class Applied(val succeeded: Int, val total: Int) : BatchTagEditResult
 
-    /** One consent request covering every track in the selection. */
-    data class NeedsPermission(val intentSender: android.content.IntentSender) : BatchTagEditResult
+    /** The files of the selection that need the user's consent first, on Android 11+ only. */
+    data class NeedsConsent(val uris: List<Uri>) : BatchTagEditResult
 }

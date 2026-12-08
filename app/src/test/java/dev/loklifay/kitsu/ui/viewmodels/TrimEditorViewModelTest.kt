@@ -90,6 +90,7 @@ class TrimEditorViewModelTest {
         waveformCacheService = waveformCacheService,
         hapticService = mockk(relaxed = true),
         trimmedLyrics = mockk(relaxed = true),
+        consent = mockk(),
         playbackManager = mockk(relaxed = true),
         preferences = mockk(relaxed = true),
     )

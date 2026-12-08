@@ -1831,6 +1831,10 @@
         <item quantity="one">%d track deleted</item>
         <item quantity="other">%d tracks deleted</item>
     </plurals>
+    <plurals name="delete_tracks_partial">
+        <item quantity="one">Deleted %1$d of %2$d track: the rest were kept</item>
+        <item quantity="other">Deleted %1$d of %2$d tracks: the rest were kept</item>
+    </plurals>
     <string name="duplicates_keep_title">Keep in every group</string>
     <string name="duplicates_keep_hint">One copy stays in every group and the others are marked for deletion. The marks can be changed; nothing is deleted until you press the button.</string>
     <string name="duplicates_keep_best">Best quality</string>

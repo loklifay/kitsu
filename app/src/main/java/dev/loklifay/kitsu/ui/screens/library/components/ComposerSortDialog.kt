@@ -1,9 +1,5 @@
 package dev.loklifay.kitsu.ui.screens.library.components
 
-import android.app.Activity
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.IntentSenderRequest
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -72,14 +68,9 @@ fun ComposerSortDialog(
         offered = viewModel.suggestions(value)
     }
 
-    val consent = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
-        writer.onConsent(it.resultCode == Activity.RESULT_OK)
-    }
     val dismiss by rememberUpdatedState(onDismiss)
     LaunchedEffect(result) {
         when (val outcome = result) {
-            is BatchTagEditResult.NeedsPermission ->
-                consent.launch(IntentSenderRequest.Builder(outcome.intentSender).build())
             is BatchTagEditResult.Applied -> {
                 ToastManager.show(
                     resources.getString(R.string.batch_edit_done, outcome.succeeded, outcome.total),

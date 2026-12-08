@@ -1,9 +1,5 @@
 package dev.loklifay.kitsu.ui.screens.tageditor
 
-import android.app.Activity
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.IntentSenderRequest
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -89,15 +85,10 @@ fun BatchTagEditorSheet(
     val yearValid = batchYearValid(edits[BatchTagField.YEAR] ?: BatchFieldEdit.Keep)
     val hasChanges = updates.fieldCount > 0
 
-    val consent = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
-        viewModel.onConsent(it.resultCode == Activity.RESULT_OK)
-    }
     val applied by rememberUpdatedState(onDone)
     val dismiss by rememberUpdatedState(onDismiss)
     LaunchedEffect(result) {
         when (val outcome = result) {
-            is BatchTagEditResult.NeedsPermission ->
-                consent.launch(IntentSenderRequest.Builder(outcome.intentSender).build())
             is BatchTagEditResult.Applied -> {
                 val allSucceeded = outcome.succeeded == outcome.total
                 ToastManager.show(

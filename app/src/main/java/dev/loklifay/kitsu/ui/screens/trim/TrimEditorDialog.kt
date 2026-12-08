@@ -1,10 +1,6 @@
 package dev.loklifay.kitsu.ui.screens.trim
 
-import android.app.Activity
 import android.view.ViewGroup
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.IntentSenderRequest
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -169,17 +165,12 @@ private fun TrimEditor(
     fun requestSave() {
         if (state.mode == TrimMode.REPLACE) confirmReplace = true else viewModel.save()
     }
-    val consent = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
-        if (result.resultCode == Activity.RESULT_OK) viewModel.save()
-    }
 
     LaunchedEffect(track.id) { viewModel.open(track) }
     DisposableEffect(viewModel) { onDispose { viewModel.close() } }
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
             when (event) {
-                is TrimEditorEvent.NeedsPermission ->
-                    consent.launch(IntentSenderRequest.Builder(event.intentSender).build())
                 is TrimEditorEvent.Saved -> {
                     val message = when (event.mode) {
                         TrimMode.COPY -> resources.getString(R.string.trim_saved_copy, File(event.outputPath).name)

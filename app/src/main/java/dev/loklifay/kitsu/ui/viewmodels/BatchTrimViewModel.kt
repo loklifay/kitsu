@@ -1,9 +1,8 @@
 package dev.loklifay.kitsu.ui.viewmodels
 
 import android.content.Context
-import android.content.IntentSender
+import android.net.Uri
 import android.os.Build
-import android.provider.MediaStore
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -16,6 +15,8 @@ import dev.loklifay.kitsu.domain.service.WaveformCacheService
 import dev.loklifay.kitsu.domain.service.trim.TrimMode
 import dev.loklifay.kitsu.domain.service.trim.TrimWorker
 import dev.loklifay.kitsu.service.PlaybackManager
+import dev.loklifay.kitsu.ui.ConsentKind
+import dev.loklifay.kitsu.ui.MediaStoreConsent
 import dev.loklifay.kitsu.util.audioContentUriOf
 import java.io.File
 import javax.inject.Inject
@@ -34,7 +35,6 @@ import kotlinx.coroutines.withContext
 class BatchTrimSample(val track: Track, val index: Int, val waveform: FloatArray?)
 
 sealed interface BatchTrimEvent {
-    data class NeedsPermission(val intentSender: IntentSender) : BatchTrimEvent
     data object Started : BatchTrimEvent
 
     /** The batch could not be handed to the worker; nothing runs. */
@@ -47,6 +47,7 @@ class BatchTrimViewModel @Inject constructor(
     @param:ApplicationContext private val context: Context,
     private val trackRepository: TrackRepository,
     private val waveformCacheService: WaveformCacheService,
+    private val consent: MediaStoreConsent,
     playbackManager: PlaybackManager,
     preferences: UserPreferencesRepository,
 ) : ViewModel() {
@@ -105,27 +106,15 @@ class BatchTrimViewModel @Inject constructor(
     private val _events = MutableSharedFlow<BatchTrimEvent>(extraBufferCapacity = 1)
     val events: SharedFlow<BatchTrimEvent> = _events.asSharedFlow()
 
-    private var pending: (suspend () -> Boolean)? = null
-
+    /** A refusal of any consent batch starts nothing. */
     fun start(trackIds: List<Long>, headMs: Long, tailMs: Long, mode: TrimMode) {
         preview.stop()
         viewModelScope.launch {
-            val enqueue = suspend { TrimWorker.enqueue(context, trackIds, headMs, tailMs, mode) }
-            val consent = if (mode == TrimMode.REPLACE) writeConsentFor(trackIds) else null
-            if (consent == null) {
-                _events.emit(if (enqueue()) BatchTrimEvent.Started else BatchTrimEvent.NotStarted)
-            } else {
-                pending = enqueue
-                _events.emit(BatchTrimEvent.NeedsPermission(consent))
-            }
+            val uris = if (mode == TrimMode.REPLACE) urisNeedingConsent(trackIds) else emptyList()
+            if (uris.isNotEmpty() && consent.ask(ConsentKind.WRITE, uris).refused) return@launch
+            val started = TrimWorker.enqueue(context, trackIds, headMs, tailMs, mode)
+            _events.emit(if (started) BatchTrimEvent.Started else BatchTrimEvent.NotStarted)
         }
-    }
-
-    fun onConsent(granted: Boolean) {
-        val enqueue = pending ?: return
-        pending = null
-        if (!granted) return
-        viewModelScope.launch { _events.emit(if (enqueue()) BatchTrimEvent.Started else BatchTrimEvent.NotStarted) }
     }
 
     /** Releases the preview player; the next batch starts from scratch. */
@@ -140,14 +129,11 @@ class BatchTrimViewModel @Inject constructor(
         preview.release()
     }
 
-    private suspend fun writeConsentFor(trackIds: List<Long>): IntentSender? = withContext(Dispatchers.IO) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return@withContext null
+    private suspend fun urisNeedingConsent(trackIds: List<Long>): List<Uri> = withContext(Dispatchers.IO) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return@withContext emptyList()
         val paths = _tracks.value.takeIf { it.isNotEmpty() }?.map { it.filePath }
             ?: trackRepository.getByIds(trackIds).map { it.filePath }
-        val uris = paths.mapNotNull { path ->
-            path.takeUnless { File(it).canWrite() }?.let { context.audioContentUriOf(it) }
-        }
-        if (uris.isEmpty()) null else MediaStore.createWriteRequest(context.contentResolver, uris).intentSender
+        paths.mapNotNull { path -> path.takeUnless { File(it).canWrite() }?.let { context.audioContentUriOf(it) } }
     }
 }
 
