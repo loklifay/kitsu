@@ -54,11 +54,73 @@ class MediaStoreConsentTest {
     }
 
     @Test
+    fun `more than one batch is confirmed with their count before the first is asked`() = runTest {
+        val steps = mutableListOf<String>()
+
+        val confirm: suspend (Int) -> Boolean = { count ->
+            steps += "confirm $count"
+            true
+        }
+
+        askInBatches((1..4500).toList(), confirmBatches = confirm) { batch ->
+            steps += "ask ${batch.size}"
+            true
+        }
+
+        assertEquals(listOf("confirm 3", "ask 2000", "ask 2000", "ask 500"), steps)
+    }
+
+    @Test
+    fun `batches turned down before the first dialog ask nothing and grant nothing`() = runTest {
+        var asks = 0
+
+        val outcome = askInBatches((1..4500).toList(), confirmBatches = { false }) { ++asks > 0 }
+
+        assertEquals(0, asks)
+        assertTrue(outcome.refused)
+        assertTrue(outcome.granted.isEmpty())
+    }
+
+    @Test
+    fun `a single batch is asked without a confirmation`() = runTest {
+        var confirmed = false
+        val confirm: suspend (Int) -> Boolean = {
+            confirmed = true
+            true
+        }
+
+        val outcome = askInBatches((1..2000).toList(), confirmBatches = confirm) { true }
+
+        assertFalse(confirmed)
+        assertTrue(outcome.allGranted)
+    }
+
+    @Test
+    fun `a batch warning answered no shows no system dialog`() = runTest {
+        val consent = MediaStoreConsent()
+        val uris = List(MEDIA_STORE_REQUEST_LIMIT + 1) { mockk<Uri>() }
+
+        val outcome = async { consent.ask(ConsentKind.DELETE, uris) }
+        runCurrent()
+        assertEquals(2, consent.batchWarning.value?.batches)
+        assertNull(consent.request.value)
+
+        consent.answerBatchWarning(proceed = false)
+        runCurrent()
+        assertNull(consent.batchWarning.value)
+        assertNull(consent.request.value)
+        assertTrue(outcome.await().refused)
+        assertTrue(outcome.await().granted.isEmpty())
+    }
+
+    @Test
     fun `the next dialog is asked for only once the previous one was answered`() = runTest {
         val consent = MediaStoreConsent()
         val uris = List(MEDIA_STORE_REQUEST_LIMIT + 1) { mockk<Uri>() }
 
         val outcome = async { consent.ask(ConsentKind.WRITE, uris) }
+        runCurrent()
+        consent.answerBatchWarning(proceed = true)
         runCurrent()
         assertEquals(MEDIA_STORE_REQUEST_LIMIT, consent.request.value?.uris?.size)
 

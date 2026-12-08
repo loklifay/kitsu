@@ -110,6 +110,7 @@
     <string name="action_file_info">File info</string>
     <string name="action_delete">Delete</string>
     <string name="action_cancel">Cancel</string>
+    <string name="action_continue">Continue</string>
     <string name="toast_dismiss">Dismiss</string>
     <string name="toast_expand">Show full message</string>
     <string name="toast_collapse">Collapse message</string>
@@ -1193,6 +1194,15 @@
     <string name="tag_editor_error_write">The tags could not be written to the file</string>
     <string name="interrupted_write_consent">Writing a file was interrupted. Allow Kitsu to put the original back</string>
     <string name="interrupted_write_declined">The file stays damaged; Kitsu will ask again on the next start</string>
+    <string name="media_store_batches_title">Consent in several steps</string>
+    <plurals name="media_store_batches_write">
+        <item quantity="one">The system will ask for consent %1$d time, %2$d files each.</item>
+        <item quantity="other">The system will ask for consent %1$d times, %2$d files each.</item>
+    </plurals>
+    <plurals name="media_store_batches_delete">
+        <item quantity="one">The system will ask for consent %1$d time, %2$d files each. What is deleted after each consent cannot be brought back.</item>
+        <item quantity="other">The system will ask for consent %1$d times, %2$d files each. What is deleted after each consent cannot be brought back.</item>
+    </plurals>
     <string name="tag_editor_error_library">The file was changed, but the library was not updated</string>
     <string name="tag_editor_error_changed">The file changed after the editor opened. Open it again to see its tags</string>
     <string name="tag_editor_title_label">Title</string>

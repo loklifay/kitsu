@@ -101,6 +101,7 @@
     <string name="action_file_info">Информация о файле</string>
     <string name="action_delete">Удалить</string>
     <string name="action_cancel">Отмена</string>
+    <string name="action_continue">Продолжить</string>
     <string name="toast_dismiss">Закрыть</string>
     <string name="toast_expand">Показать полностью</string>
     <string name="toast_collapse">Свернуть</string>
@@ -1147,6 +1148,19 @@
     <string name="tag_editor_error_write">Не удалось записать теги в файл</string>
     <string name="interrupted_write_consent">Запись файла прервалась. Разрешите Kitsu вернуть исходную версию</string>
     <string name="interrupted_write_declined">Файл остаётся повреждённым — Kitsu спросит снова при следующем запуске</string>
+    <string name="media_store_batches_title">Согласие в несколько шагов</string>
+    <plurals name="media_store_batches_write">
+        <item quantity="one">Система спросит согласие %1$d раз, по %2$d файлов за раз.</item>
+        <item quantity="few">Система спросит согласие %1$d раза, по %2$d файлов за раз.</item>
+        <item quantity="many">Система спросит согласие %1$d раз, по %2$d файлов за раз.</item>
+        <item quantity="other">Система спросит согласие %1$d раза, по %2$d файлов за раз.</item>
+    </plurals>
+    <plurals name="media_store_batches_delete">
+        <item quantity="one">Система спросит согласие %1$d раз, по %2$d файлов за раз. Удалённое после каждого согласия вернуть нельзя.</item>
+        <item quantity="few">Система спросит согласие %1$d раза, по %2$d файлов за раз. Удалённое после каждого согласия вернуть нельзя.</item>
+        <item quantity="many">Система спросит согласие %1$d раз, по %2$d файлов за раз. Удалённое после каждого согласия вернуть нельзя.</item>
+        <item quantity="other">Система спросит согласие %1$d раза, по %2$d файлов за раз. Удалённое после каждого согласия вернуть нельзя.</item>
+    </plurals>
     <string name="tag_editor_error_library">Файл изменён, но библиотека не обновилась</string>
     <string name="tag_editor_error_changed">Файл изменился после открытия редактора. Откройте его заново, чтобы увидеть теги</string>
     <string name="tag_editor_title_label">Название</string>
