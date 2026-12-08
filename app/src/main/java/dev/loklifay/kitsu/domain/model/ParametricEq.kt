@@ -134,12 +134,11 @@ fun ParametricBand.coefficients(sampleRate: Int): BiquadCoefficients {
  * The chain's gain in decibels at each of [frequencies]; the bands are in series, so they add.
  * Coefficients are built once for the whole curve.
  */
-fun List<ParametricBand>.responseCurveDb(frequencies: DoubleArray, sampleRate: Int): DoubleArray {
-    val coefficients = map { it.coefficients(sampleRate) }
-    return DoubleArray(frequencies.size) { point ->
-        coefficients.sumOf { it.magnitudeDb(frequencies[point], sampleRate) }
-    }
-}
+fun List<ParametricBand>.responseCurveDb(frequencies: DoubleArray, sampleRate: Int): DoubleArray =
+    map { it.coefficients(sampleRate) }.curveDb(frequencies, sampleRate)
+
+private fun List<BiquadCoefficients>.curveDb(frequencies: DoubleArray, sampleRate: Int) =
+    DoubleArray(frequencies.size) { point -> sumOf { it.magnitudeDb(frequencies[point], sampleRate) } }
 
 /**
  * The highest point of the chain's response, in decibels and never below 0: what a boost can add to
@@ -147,10 +146,16 @@ fun List<ParametricBand>.responseCurveDb(frequencies: DoubleArray, sampleRate: I
  */
 fun List<ParametricBand>.peakGainDb(sampleRate: Int): Double {
     if (isEmpty() || sampleRate <= 0) return 0.0
+    return peakGainDb(map { it.coefficients(sampleRate) }, sampleRate)
+}
+
+/** [peakGainDb] from [coefficients] already built from these bands at [sampleRate]. */
+fun List<ParametricBand>.peakGainDb(coefficients: List<BiquadCoefficients>, sampleRate: Int): Double {
+    if (isEmpty() || sampleRate <= 0) return 0.0
     val top = minOf(PEAK_SEARCH_TOP_HZ, (sampleRate / 2 * PEAK_SEARCH_NYQUIST_SHARE).toInt())
     val grid = logSpacedFrequencies(PEAK_SEARCH_POINTS, PEAK_SEARCH_BOTTOM_HZ, top) +
         map { it.frequencyHz.toDouble() }.filter { it < top }
-    return responseCurveDb(grid, sampleRate).maxOrNull()?.coerceAtLeast(0.0) ?: 0.0
+    return coefficients.curveDb(grid, sampleRate).maxOrNull()?.coerceAtLeast(0.0) ?: 0.0
 }
 
 /** Frequencies spread evenly on the log axis the curve is drawn on. */

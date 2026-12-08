@@ -475,6 +475,43 @@ class AudioDspProcessorTest {
         assertTrue(next.first() > 5_000.0)
     }
 
+    @Test
+    fun `a moved slider mid-stream sounds as if the chain had started with it`() {
+        val boost = AudioDspConfig(bands = listOf(ParametricBand(frequencyHz = 440, gainMb = 600, q = 1f)))
+        val moved = boost.copy(balance = 40, gainPercent = 80)
+        val first = DoubleArray(2 * 2_000) { 8_000.0 * sin(2 * PI * 440 * (it / 2) / 48_000) }
+        val second = DoubleArray(2 * 2_000) { 8_000.0 * sin(2 * PI * 440 * (it / 2 + 2_000) / 48_000) }
+
+        val changing = processor(boost)
+        val heard = processSteps(changing, first, drain = false) + run {
+            settings.config = moved
+            processSteps(changing, second)
+        }
+        val fresh = processor(moved)
+        val expected = processSteps(fresh, first, drain = false) + processSteps(fresh, second)
+
+        assertArrayEquals(expected.drop(first.size).toDoubleArray(), heard.drop(first.size).toDoubleArray())
+    }
+
+    @Test
+    fun `a stream at another rate gets filters built for that rate`() {
+        val boost = AudioDspConfig(bands = listOf(ParametricBand(frequencyHz = 1_000, gainMb = 600, q = 1f)))
+        val steps = DoubleArray(2 * 2_000) { 8_000.0 * sin(2 * PI * 1_000 * (it / 2) / 44_100) }
+        val other = AudioProcessor.AudioFormat(44_100, 2, C.ENCODING_PCM_FLOAT)
+
+        val processor = processor(boost)
+        processSteps(processor, steps)
+        processor.configure(other)
+        processor.flush(AudioProcessor.StreamMetadata.DEFAULT)
+        val resumed = processSteps(processor, steps)
+        val fresh = AudioDspProcessor(settings, replayGain).apply {
+            configure(other)
+            flush(AudioProcessor.StreamMetadata.DEFAULT)
+        }
+
+        assertArrayEquals(processSteps(fresh, steps), resumed)
+    }
+
     private val lowShelfCut = AudioDspConfig(
         bands = listOf(
             ParametricBand(frequencyHz = 1_000, gainMb = -1_200, q = FLAT_SHELF_Q, shape = BandShape.LOW_SHELF),

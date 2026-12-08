@@ -50,6 +50,9 @@ class AudioDspProcessor(
     private var streamFormat = AudioProcessor.AudioFormat.NOT_SET
 
     private var appliedConfig: AudioDspConfig? = null
+
+    /** Survives a flush: building the filters and finding their peak is the costly part of a new config. */
+    private var preparedEq: PreparedEq? = null
     private var coefficients: List<BiquadCoefficients> = emptyList()
     private var outputScale = 1.0
     private var leftBalance = 1.0
@@ -229,14 +232,17 @@ class AudioDspProcessor(
         if (config === appliedConfig) return
         appliedConfig = config
 
+        val sampleRate = inputAudioFormat.sampleRate
         val bands = config.bands.filter { it.gainMb != 0 } + bassBands(bassGainMb(config.bassBoost))
-        coefficients = bands.map { it.coefficients(inputAudioFormat.sampleRate) }
+        val eq = preparedEq?.takeIf { it.bands == bands && it.sampleRate == sampleRate }
+            ?: PreparedEq(bands, sampleRate).also { preparedEq = it }
+        coefficients = eq.coefficients
         mono = config.mono
-        crossfeed.configure(config.crossfeed, inputAudioFormat.sampleRate)
+        crossfeed.configure(config.crossfeed, sampleRate)
         sideGain = 1.0 + strength(config.virtualizer) * (MAX_WIDTH - 1.0)
         val output = config.gainPercent.coerceIn(0, AudioDspConfig.MAX_GAIN_PERCENT) /
             AudioDspConfig.MAX_GAIN_PERCENT.toDouble()
-        outputScale = output * headroom(bands.peakGainDb(inputAudioFormat.sampleRate), sideGain)
+        outputScale = output * headroom(eq.peakDb, sideGain)
         leftBalance = channelGain(-config.balance)
         rightBalance = channelGain(config.balance)
         // Zeroing the filters' memory under a moving slider is a click; it survives while the band count does.
@@ -353,6 +359,12 @@ class AudioDspProcessor(
             value = output
         }
         return value
+    }
+
+    /** The filters for [bands] (gains and bass shelf) at [sampleRate], and the peak they can add. */
+    private class PreparedEq(val bands: List<ParametricBand>, val sampleRate: Int) {
+        val coefficients = bands.map { it.coefficients(sampleRate) }
+        val peakDb = bands.peakGainDb(coefficients, sampleRate)
     }
 
     private companion object {

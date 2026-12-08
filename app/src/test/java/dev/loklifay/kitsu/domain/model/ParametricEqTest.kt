@@ -90,6 +90,20 @@ class ParametricEqTest {
     }
 
     @Test
+    fun `the peak found from ready coefficients is the peak found from the bands`() {
+        val bands = listOf(
+            ParametricBand(frequencyHz = 100, gainMb = 1_000, q = 0.7f, shape = BandShape.LOW_SHELF),
+            ParametricBand(frequencyHz = 3_150, gainMb = 450, q = 8f),
+            ParametricBand(frequencyHz = 23_000, gainMb = 900, q = 1f),
+        )
+
+        for (rate in listOf(44_100, sampleRate, 96_000)) {
+            val coefficients = bands.map { it.coefficients(rate) }
+            assertEquals(bands.peakGainDb(rate), bands.peakGainDb(coefficients, rate))
+        }
+    }
+
+    @Test
     fun `the curve axis runs from end to end on a log scale`() {
         val frequencies = logSpacedFrequencies(count = 3, from = 20, to = 20_000)
 
