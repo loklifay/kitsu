@@ -10,6 +10,7 @@ import dev.loklifay.kitsu.data.search.nameContains
 import dev.loklifay.kitsu.data.search.sameName
 import dev.loklifay.kitsu.domain.model.ErrorCategory
 import dev.loklifay.kitsu.domain.model.MusicBrainzIds
+import dev.loklifay.kitsu.util.DecodePolicy
 import dev.loklifay.kitsu.util.KeyedMutex
 import dev.loklifay.kitsu.util.KitsuLog
 import dev.loklifay.kitsu.util.MusicBrainzThrottle
@@ -18,8 +19,8 @@ import dev.loklifay.kitsu.util.compressWebp
 import dev.loklifay.kitsu.util.decodeSampledBitmap
 import dev.loklifay.kitsu.util.md5Hex
 import dev.loklifay.kitsu.util.musicBrainzQuery
-import dev.loklifay.kitsu.util.scaleToMax
 import dev.loklifay.kitsu.util.toArtworkUri
+import dev.loklifay.kitsu.util.useShaped
 import dev.loklifay.kitsu.util.writeAtomically
 import java.io.File
 import java.io.IOException
@@ -259,13 +260,10 @@ class RemoteArtworkService @Inject constructor(
     private suspend fun store(bytes: ByteArray, target: File, failures: SourceFailures): String? =
         withContext(Dispatchers.IO) {
             try {
-                val bitmap = decodeSampledBitmap(bytes, MAX_COVER_SIZE) ?: return@withContext null
-                val scaled = scaleToMax(bitmap, MAX_COVER_SIZE)
-                val written = writeAtomically(target) { out ->
-                    scaled.compressWebp(COVER_QUALITY, out)
+                val bitmap = decodeSampledBitmap(bytes, MAX_COVER_SIZE, DecodePolicy.FIT) ?: return@withContext null
+                val written = bitmap.useShaped(MAX_COVER_SIZE, DecodePolicy.FIT) { scaled ->
+                    writeAtomically(target) { out -> scaled.compressWebp(COVER_QUALITY, out) }
                 }
-                if (scaled !== bitmap) scaled.recycle()
-                bitmap.recycle()
                 if (!written) {
                     failures.occurred = true
                     return@withContext null

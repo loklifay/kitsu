@@ -35,6 +35,7 @@ import dev.loklifay.kitsu.domain.service.replace.FileMutations
 import dev.loklifay.kitsu.domain.service.tags.AudioTags
 import dev.loklifay.kitsu.domain.service.tags.ExtendedTagKeys
 import dev.loklifay.kitsu.domain.service.tags.FileExtendedTags
+import dev.loklifay.kitsu.util.DecodePolicy
 import dev.loklifay.kitsu.util.KitsuLog
 import dev.loklifay.kitsu.util.MusicBrainzThrottle
 import dev.loklifay.kitsu.util.audioContentUriOf
@@ -412,7 +413,7 @@ class TagEditorService @Inject constructor(
     }
 
     private fun asJpeg(imageUri: Uri): ByteArray? = try {
-        decodeSampledBitmap(context, imageUri, MAX_EMBEDDED_ARTWORK_SIZE)
+        decodeSampledBitmap(context, imageUri, MAX_EMBEDDED_ARTWORK_SIZE, DecodePolicy.FIT)
             ?.encodeScaled(MAX_EMBEDDED_ARTWORK_SIZE, Bitmap.CompressFormat.JPEG, ARTWORK_JPEG_QUALITY)
     } catch (e: IOException) {
         KitsuLog.w(TAG, "Failed to read the picked cover", e, category = ErrorCategory.FILE_SYSTEM)

@@ -33,8 +33,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.merge
@@ -71,6 +74,8 @@ class NowPlayingPublisher @Inject constructor(
 
     private var lyricsJob: Job? = null
 
+    private val startedTrack = MutableStateFlow<Track?>(null)
+
     @Volatile
     private var lyrics = WidgetLyrics()
 
@@ -104,6 +109,7 @@ class NowPlayingPublisher @Inject constructor(
         this.host = host
         host.sessionPlayer.addListener(playerListener)
         retimePositionTicker()
+        lyricsJob = scope.launch { followWidgetLyrics() }
         // Both pull in Retrofit, Moshi and OkHttp; built lazily here they stay off the main thread.
         scope.launch(ioDispatcher) {
             scrobblerService.get()
@@ -188,7 +194,22 @@ class NowPlayingPublisher @Inject constructor(
     private fun onTrackStarted(mediaItem: MediaItem) {
         val track = mediaItem.toTrack(durationMs = host?.sessionPlayer?.duration?.coerceAtLeast(0) ?: 0L)
         scrobblerService.get().onTrackStarted(track)
-        loadLyricsForWidget(track)
+        // A repeated track keeps its lyrics: the flow below emits only for a different one.
+        if (track == startedTrack.value) return
+        lyrics = WidgetLyrics()
+        startedTrack.value = track
+    }
+
+    /** Read only while a 4×4 widget, the one that prints them, is placed; placing one loads them at once. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private suspend fun followWidgetLyrics() {
+        combine(startedTrack, widgetPublisher.lyricsWidgetPlaced) { track, placed -> track.takeIf { placed } }
+            .flatMapLatest { track -> track?.let(::widgetLyricsOf) ?: flowOf(WidgetLyrics()) }
+            .collect {
+                if (it == lyrics) return@collect
+                lyrics = it
+                publish()
+            }
     }
 
     /**
@@ -196,27 +217,19 @@ class NowPlayingPublisher @Inject constructor(
      * offset or prefetched answer reaches the widget.
      */
     @OptIn(ExperimentalCoroutinesApi::class)
-    private fun loadLyricsForWidget(track: Track) {
-        lyrics = WidgetLyrics()
-        lyricsJob?.cancel()
-        lyricsJob = scope.launch {
-            val resolver = lyricsResolver.get()
-            val lines = merge(
-                flowOf(track.id),
-                userLyrics.changes.filter { it.trackId == track.id },
-                resolver.cachedAnswerChanges(track),
-            )
-                .mapLatest { withContext(ioDispatcher) { resolver.resolveOffline(track)?.lines.orEmpty() } }
-            combine(
-                lines,
-                lyricsOffsets.observe(track.id),
-                preferences.preferenceFlow(PreferenceKeys.WIDGET_LYRICS_TRANSLATION, false),
-            ) { current, offsetMs, translation -> WidgetLyrics(current, offsetMs ?: 0L, translation) }
-                .collect {
-                    lyrics = it
-                    publish()
-                }
-        }
+    private fun widgetLyricsOf(track: Track): Flow<WidgetLyrics> {
+        val resolver = lyricsResolver.get()
+        val lines = merge(
+            flowOf(track.id),
+            userLyrics.changes.filter { it.trackId == track.id },
+            resolver.cachedAnswerChanges(track),
+        )
+            .mapLatest { withContext(ioDispatcher) { resolver.resolveOffline(track)?.lines.orEmpty() } }
+        return combine(
+            lines,
+            lyricsOffsets.observe(track.id),
+            preferences.preferenceFlow(PreferenceKeys.WIDGET_LYRICS_TRANSLATION, false),
+        ) { current, offsetMs, translation -> WidgetLyrics(current, offsetMs ?: 0L, translation) }
     }
 }
 

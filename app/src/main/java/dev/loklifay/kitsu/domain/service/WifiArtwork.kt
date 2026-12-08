@@ -6,6 +6,7 @@ import android.net.Uri
 import android.util.LruCache
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dev.loklifay.kitsu.data.local.entity.TrackEntity
+import dev.loklifay.kitsu.util.DecodePolicy
 import dev.loklifay.kitsu.util.KeyedMutex
 import dev.loklifay.kitsu.util.KitsuLog
 import dev.loklifay.kitsu.util.decodeSampledBitmap
@@ -31,11 +32,11 @@ class WifiArtwork @Inject constructor(@param:ApplicationContext private val cont
     suspend fun render(track: TrackEntity, targetSize: Int): ByteArray? {
         val fromUri = track.artworkUri?.let { uri ->
             renderCached(track.id, uriKey(uri, targetSize), targetSize) {
-                decodeSampledBitmap(context, Uri.parse(uri), targetSize)
+                decodeSampledBitmap(context, Uri.parse(uri), targetSize, DecodePolicy.FIT)
             }
         }
         return fromUri ?: renderCached(track.id, embeddedKey(File(track.filePath), targetSize), targetSize) {
-            embeddedPictureOf(track.filePath)?.let { decodeSampledBitmap(it, targetSize) }
+            embeddedPictureOf(track.filePath)?.let { decodeSampledBitmap(it, targetSize, DecodePolicy.FIT) }
         }
     }
 

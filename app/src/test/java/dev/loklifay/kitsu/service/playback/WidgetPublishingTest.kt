@@ -18,6 +18,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestCoroutineScheduler
@@ -46,6 +47,7 @@ class WidgetPublishingTest {
         every { player.currentMediaItem } returns null
         every { player.addListener(capture(listener)) } returns Unit
         every { widgetPublisher.hasProgressWidgets() } returns progressWidgets
+        every { widgetPublisher.lyricsWidgetPlaced } returns MutableStateFlow(false)
         val service = mockk<Service> { every { applicationContext } returns appContext }
         val publisher = NowPlayingPublisher(
             service = service,

@@ -22,6 +22,7 @@ import dev.loklifay.kitsu.domain.service.replace.FileMutations
 import dev.loklifay.kitsu.service.EndlessShufflePlayer
 import dev.loklifay.kitsu.service.PlaybackHost
 import dev.loklifay.kitsu.widget.WidgetPublisher
+import io.mockk.clearMocks
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -29,6 +30,8 @@ import io.mockk.mockk
 import io.mockk.slot
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
@@ -63,6 +66,22 @@ class WidgetLyricWindowTest {
         translation: Boolean = false,
         fetchedLater: LyricsResult? = null,
     ): Pair<String, String> {
+        start(positionMs, cached, offsetMs, translation, fetchedLater)
+
+        val line = slot<String>()
+        val nextLine = slot<String>()
+        coVerify { widgetPublisher.publishProgress(any(), capture(line), capture(nextLine)) }
+        return line.captured to nextLine.captured
+    }
+
+    private fun start(
+        positionMs: Long,
+        cached: LyricsResult?,
+        offsetMs: Long? = null,
+        translation: Boolean = false,
+        fetchedLater: LyricsResult? = null,
+        lyricsWidgetPlaced: StateFlow<Boolean> = MutableStateFlow(true),
+    ) {
         if (fetchedLater == null) {
             coEvery { lyricsService.cachedLyrics(any(), any(), any()) } returns cached
             every { lyricsService.cachedAnswerChanges(any(), any(), any()) } returns emptyFlow()
@@ -85,6 +104,7 @@ class WidgetLyricWindowTest {
         every { player.currentMediaItem } returns TRACK
         every { player.addListener(capture(listener)) } returns Unit
         every { widgetPublisher.hasProgressWidgets() } returns true
+        every { widgetPublisher.lyricsWidgetPlaced } returns lyricsWidgetPlaced
 
         NowPlayingPublisher(
             service = mockk<Service> { every { applicationContext } returns appContext },
@@ -112,11 +132,6 @@ class WidgetLyricWindowTest {
         )
         listener.captured.onMediaItemTransition(TRACK, Player.MEDIA_ITEM_TRANSITION_REASON_AUTO)
         scheduler.advanceTimeBy(1_500)
-
-        val line = slot<String>()
-        val nextLine = slot<String>()
-        coVerify { widgetPublisher.publishProgress(any(), capture(line), capture(nextLine)) }
-        return line.captured to nextLine.captured
     }
 
     private val appContext = ApplicationProvider.getApplicationContext<Context>()
@@ -223,6 +238,26 @@ class WidgetLyricWindowTest {
         val window = publishedAt(16_000, LyricsResult(provider = "lrclib", isInstrumental = true))
 
         assertEquals("" to "", window)
+    }
+
+    @Test
+    fun `no lyrics are read while no 4x4 widget is placed`() {
+        start(16_000, synced("[00:12.34]Первая\n[00:15.00]Вторая"), lyricsWidgetPlaced = MutableStateFlow(false))
+
+        coVerify(exactly = 0) { lyricsService.cachedLyrics(any(), any(), any()) }
+    }
+
+    @Test
+    fun `a 4x4 widget placed mid-track gets the sung line at once`() {
+        val placed = MutableStateFlow(false)
+        start(16_000, synced("[00:12.34]Первая\n[00:15.00]Вторая\n[00:20.00]Третья"), lyricsWidgetPlaced = placed)
+        clearMocks(widgetPublisher, lyricsService, answers = false)
+
+        placed.value = true
+        scheduler.advanceTimeBy(100)
+
+        coVerify(exactly = 1) { lyricsService.cachedLyrics(any(), any(), any()) }
+        coVerify { widgetPublisher.publish(any(), "Вторая", "Третья") }
     }
 
     private fun synced(lrc: String) = LyricsResult(syncedLyrics = lrc, provider = "lrclib")

@@ -8,11 +8,13 @@ import android.net.Uri
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dev.loklifay.kitsu.data.local.dao.PlaylistDao
 import dev.loklifay.kitsu.domain.model.ErrorCategory
+import dev.loklifay.kitsu.util.DecodePolicy
 import dev.loklifay.kitsu.util.KitsuLog
-import dev.loklifay.kitsu.util.centreCroppedSquare
 import dev.loklifay.kitsu.util.decodeSampledBitmap
 import dev.loklifay.kitsu.util.drawCentreCropped
+import dev.loklifay.kitsu.util.recycleAfter
 import dev.loklifay.kitsu.util.toArtworkUri
+import dev.loklifay.kitsu.util.useShaped
 import dev.loklifay.kitsu.util.writeAtomically
 import java.io.File
 import java.io.IOException
@@ -33,20 +35,20 @@ class PlaylistCoverService @Inject constructor(
     suspend fun generateMosaic(artworkUris: List<String>, playlistId: Long): String? = withContext(Dispatchers.IO) {
         val bitmaps = artworkUris.take(MAX_TILES).mapNotNull { loadBitmap(Uri.parse(it)) }
         if (bitmaps.isEmpty()) return@withContext null
-        val mosaic = Bitmap.createBitmap(MOSAIC_SIZE, MOSAIC_SIZE, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(mosaic)
-        bitmaps.zip(tilesFor(bitmaps.size)).forEach { (bitmap, tile) ->
-            canvas.drawCentreCropped(bitmap, tile)
-            bitmap.recycle()
+        try {
+            Bitmap.createBitmap(MOSAIC_SIZE, MOSAIC_SIZE, Bitmap.Config.ARGB_8888).recycleAfter { mosaic ->
+                val canvas = Canvas(mosaic)
+                bitmaps.zip(tilesFor(bitmaps.size)).forEach { (bitmap, tile) -> canvas.drawCentreCropped(bitmap, tile) }
+                saveCover(mosaic, playlistId, "mosaic")
+            }
+        } finally {
+            bitmaps.forEach(Bitmap::recycle)
         }
-        saveCover(mosaic, playlistId, "mosaic")
     }
 
     suspend fun setCoverFromUri(sourceUri: Uri, playlistId: Long): String? = withContext(Dispatchers.IO) {
         val bitmap = loadBitmap(sourceUri) ?: return@withContext null
-        val square = bitmap.centreCroppedSquare(MOSAIC_SIZE)
-        bitmap.recycle()
-        saveCover(square, playlistId, "custom")
+        bitmap.useShaped(MOSAIC_SIZE, DecodePolicy.CROP) { square -> saveCover(square, playlistId, "custom") }
     }
 
     /** A copy of the track's cover in the playlist's own store: the track's file goes with its last track. */
@@ -91,8 +93,6 @@ class PlaylistCoverService @Inject constructor(
         } catch (e: IOException) {
             KitsuLog.w(TAG, "Could not save the playlist cover", e, category = ErrorCategory.FILE_SYSTEM)
             false
-        } finally {
-            cover.recycle()
         }
         if (!written) return null
         val uri = file.toArtworkUri()
@@ -133,7 +133,7 @@ class PlaylistCoverService @Inject constructor(
         File(coverDir, "playlist_${playlistId}_${kind}_${System.currentTimeMillis()}.jpg")
 
     private fun loadBitmap(uri: Uri): Bitmap? = try {
-        decodeSampledBitmap(context, uri, MOSAIC_SIZE)
+        decodeSampledBitmap(context, uri, MOSAIC_SIZE, DecodePolicy.CROP)
     } catch (e: IOException) {
         KitsuLog.i(TAG, "Cannot read the cover $uri: ${e.message}")
         null

@@ -10,13 +10,14 @@ import dev.loklifay.kitsu.data.local.dao.AlbumDao
 import dev.loklifay.kitsu.data.local.dao.TrackDao
 import dev.loklifay.kitsu.domain.model.ErrorCategory
 import dev.loklifay.kitsu.util.Constants
+import dev.loklifay.kitsu.util.DecodePolicy
 import dev.loklifay.kitsu.util.KitsuLog
 import dev.loklifay.kitsu.util.compressWebp
 import dev.loklifay.kitsu.util.decodeSampledBitmap
 import dev.loklifay.kitsu.util.embeddedPictureOf
 import dev.loklifay.kitsu.util.md5Hex
-import dev.loklifay.kitsu.util.scaleToMax
 import dev.loklifay.kitsu.util.toArtworkUri
+import dev.loklifay.kitsu.util.useShaped
 import dev.loklifay.kitsu.util.writeAtomically
 import java.io.File
 import java.io.IOException
@@ -77,16 +78,14 @@ class ArtworkCacheService @Inject constructor(
     }
 
     private fun writeCover(picture: ByteArray, target: File): Boolean {
-        val bitmap = decodeSampledBitmap(picture, MAX_ARTWORK_SIZE) ?: return false
-        val scaled = scaleToMax(bitmap, MAX_ARTWORK_SIZE)
+        val bitmap = decodeSampledBitmap(picture, MAX_ARTWORK_SIZE, DecodePolicy.FIT) ?: return false
         return try {
-            writeAtomically(target) { out -> scaled.compressWebp(ARTWORK_QUALITY, out) }
+            bitmap.useShaped(MAX_ARTWORK_SIZE, DecodePolicy.FIT) { scaled ->
+                writeAtomically(target) { out -> scaled.compressWebp(ARTWORK_QUALITY, out) }
+            }
         } catch (e: IOException) {
             KitsuLog.w(TAG, "Failed to store the cover ${target.name}", e, category = ErrorCategory.FILE_SYSTEM)
             false
-        } finally {
-            if (scaled !== bitmap) scaled.recycle()
-            bitmap.recycle()
         }
     }
 

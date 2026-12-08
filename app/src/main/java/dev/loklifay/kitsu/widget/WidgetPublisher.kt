@@ -8,6 +8,7 @@ import android.net.Uri
 import android.os.Build
 import androidx.annotation.VisibleForTesting
 import androidx.datastore.preferences.core.MutablePreferences
+import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetManager
@@ -17,14 +18,17 @@ import dev.loklifay.kitsu.data.datastore.UserPreferencesRepository
 import dev.loklifay.kitsu.domain.model.ErrorCategory
 import dev.loklifay.kitsu.domain.model.PlaybackState
 import dev.loklifay.kitsu.domain.service.DynamicColorService
+import dev.loklifay.kitsu.util.DecodePolicy
 import dev.loklifay.kitsu.util.KitsuLog
-import dev.loklifay.kitsu.util.centreCroppedSquare
 import dev.loklifay.kitsu.util.decodeSampledBitmap
+import dev.loklifay.kitsu.util.useShaped
 import java.io.File
 import java.io.FileOutputStream
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -45,6 +49,15 @@ class WidgetPublisher @Inject constructor(
 
     @Volatile
     private var lastCachedArtworkUri: String? = null
+
+    private val lyricsWidgetPlacedState by lazy { MutableStateFlow(placed(listOf(fullWidget)).isNotEmpty()) }
+
+    /** Whether a 4×4 widget, the only one that prints lyrics, is placed. */
+    val lyricsWidgetPlaced: StateFlow<Boolean> get() = lyricsWidgetPlacedState
+
+    fun setLyricsWidgetPlaced(placed: Boolean) {
+        lyricsWidgetPlacedState.value = placed
+    }
 
     /** State is written even with no widget, so one added later renders at once; only live widgets get a cover. */
     suspend fun publish(state: PlaybackState, lyricLine: String, lyricNextLine: String) {
@@ -72,6 +85,26 @@ class WidgetPublisher @Inject constructor(
         cacheArtworkForWidget(state.currentTrack?.artworkUri)
         writeLook(state.currentTrack?.artworkUri)
         push(targets)
+    }
+
+    /**
+     * Brings the cover and look up to the stored track for instances the launcher adds or restores:
+     * [publish] skips both while no widget is placed.
+     */
+    suspend fun prepareForNewWidgets() {
+        val state = context.widgetDataStore.data.first()
+        val artworkUri = state[WidgetStateKeys.ARTWORK_URI].orEmpty()
+        if (artworkUri == lastCachedArtworkUri || artworkFileHolds(artworkUri, state)) return
+        cacheArtworkForWidget(artworkUri)
+        writeLook(artworkUri)
+        push(placed(allWidgets))
+    }
+
+    /** The in-memory memo dies with the process; the file and its key do not. */
+    private suspend fun artworkFileHolds(artworkUri: String, state: Preferences): Boolean {
+        if (state[WidgetStateKeys.ARTWORK_FILE_URI].orEmpty() != artworkUri) return false
+        if (artworkUri.isEmpty()) return true
+        return withContext(Dispatchers.IO) { File(context.filesDir, WIDGET_ARTWORK_FILE).exists() }
     }
 
     suspend fun refreshLook() {
@@ -175,11 +208,11 @@ class WidgetPublisher @Inject constructor(
         val part = File(artFile.path + ".part")
         return try {
             // Decoded from the stream at about the widget's size; the full cover is never held in memory.
-            val decoded = decodeSampledBitmap(context, Uri.parse(artworkUri), WIDGET_ART_SIZE) ?: return false
-            val square = decoded.centreCroppedSquare(WIDGET_ART_SIZE)
-            decoded.recycle()
-            FileOutputStream(part).use { out -> square.compress(Bitmap.CompressFormat.JPEG, WIDGET_ART_QUALITY, out) }
-            square.recycle()
+            val decoded = decodeSampledBitmap(context, Uri.parse(artworkUri), WIDGET_ART_SIZE, DecodePolicy.CROP)
+                ?: return false
+            decoded.useShaped(WIDGET_ART_SIZE, DecodePolicy.CROP) { square ->
+                FileOutputStream(part).use { square.compress(Bitmap.CompressFormat.JPEG, WIDGET_ART_QUALITY, it) }
+            }
             part.renameTo(artFile)
         } catch (e: Exception) {
             KitsuLog.w(TAG, "Widget cover not written for $artworkUri", e, ErrorCategory.PLAYBACK)
@@ -198,9 +231,11 @@ private class WidgetBinding(val widget: () -> GlanceAppWidget, val receiver: Cla
 
 private class PlacedWidget(val widget: GlanceAppWidget, val ids: IntArray)
 
+private val fullWidget = WidgetBinding(::FullWidget, FullWidgetReceiver::class.java)
+
 private val progressWidgets = listOf(
     WidgetBinding(::LargeWidget, LargeWidgetReceiver::class.java),
-    WidgetBinding(::FullWidget, FullWidgetReceiver::class.java),
+    fullWidget,
 )
 
 private val allWidgets = listOf(

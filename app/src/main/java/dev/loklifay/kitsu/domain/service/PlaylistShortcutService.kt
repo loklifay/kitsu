@@ -16,9 +16,10 @@ import dev.loklifay.kitsu.R
 import dev.loklifay.kitsu.data.local.dao.PlaylistDao
 import dev.loklifay.kitsu.data.local.entity.PlaylistEntity
 import dev.loklifay.kitsu.domain.model.CollectionIcon
+import dev.loklifay.kitsu.util.DecodePolicy
 import dev.loklifay.kitsu.util.KitsuLog
-import dev.loklifay.kitsu.util.centreCroppedSquare
 import dev.loklifay.kitsu.util.decodeSampledBitmap
+import dev.loklifay.kitsu.util.shaped
 import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -99,7 +100,7 @@ class PlaylistShortcutService @Inject constructor(
     /** Square and no bigger than an adaptive icon: an unsampled 3000 px cover would be decoded in full. */
     private fun loadBitmap(uri: String): Bitmap? {
         val decoded = try {
-            decodeSampledBitmap(context, Uri.parse(uri), ICON_SIZE)
+            decodeSampledBitmap(context, Uri.parse(uri), ICON_SIZE, DecodePolicy.CROP)
         } catch (e: IOException) {
             KitsuLog.i(TAG, "No shortcut icon from $uri: ${e.message}")
             null
@@ -107,9 +108,7 @@ class PlaylistShortcutService @Inject constructor(
             KitsuLog.i(TAG, "No shortcut icon from $uri: ${e.message}")
             null
         } ?: return null
-        val icon = decoded.centreCroppedSquare(ICON_SIZE)
-        decoded.recycle()
-        return icon
+        return decoded.shaped(ICON_SIZE, DecodePolicy.CROP)
     }
 
     companion object {
