@@ -91,6 +91,7 @@ class TrimEditorViewModelTest {
         hapticService = mockk(relaxed = true),
         trimmedLyrics = mockk(relaxed = true),
         playbackManager = mockk(relaxed = true),
+        preferences = mockk(relaxed = true),
     )
 
     private companion object {

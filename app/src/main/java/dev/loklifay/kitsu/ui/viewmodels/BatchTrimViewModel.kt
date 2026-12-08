@@ -8,6 +8,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import dev.loklifay.kitsu.data.datastore.UserPreferencesRepository
 import dev.loklifay.kitsu.domain.model.Track
 import dev.loklifay.kitsu.domain.model.ownsFile
 import dev.loklifay.kitsu.domain.repository.TrackRepository
@@ -47,7 +48,11 @@ class BatchTrimViewModel @Inject constructor(
     private val trackRepository: TrackRepository,
     private val waveformCacheService: WaveformCacheService,
     playbackManager: PlaybackManager,
+    preferences: UserPreferencesRepository,
 ) : ViewModel() {
+
+    /** The scan's minimum length: a track cut below it does not stay in the library. */
+    val libraryMinMs: StateFlow<Long> = preferences.libraryMinMs(viewModelScope)
 
     private val _tracks = MutableStateFlow<List<Track>>(emptyList())
 
@@ -149,3 +154,11 @@ class BatchTrimViewModel @Inject constructor(
 /** How many of [tracks] a cut of [headMs] and [tailMs] would leave as they are, being no longer than it. */
 fun tracksTooShort(tracks: List<Track>, headMs: Long, tailMs: Long): Int =
     if (headMs + tailMs <= 0) 0 else tracks.count { it.duration <= headMs + tailMs }
+
+/** How many of [tracks] the cut would leave shorter than [libraryMinMs], without counting those it leaves alone. */
+fun tracksShorterThan(libraryMinMs: Long, tracks: List<Track>, headMs: Long, tailMs: Long): Int =
+    if (libraryMinMs <= 0 || headMs + tailMs <= 0) {
+        0
+    } else {
+        tracks.count { it.duration > headMs + tailMs && it.duration - headMs - tailMs < libraryMinMs }
+    }

@@ -79,6 +79,8 @@
     <string name="trim_save_replace">Replace</string>
     <string name="trim_save_copy">Save copy</string>
     <string name="trim_reencode_hint">This format cannot be cut as it is, so the result is re-encoded to AAC and saved as a new .m4a file. Tags and the cover are carried over.</string>
+    <string name="trim_replace_below_minimum">The track will be shorter than the library minimum (%1$d s) and will leave the library with its plays, playlist places and bookmarks.</string>
+    <string name="trim_copy_below_minimum">The copy will be shorter than the library minimum (%1$d s) and will not appear in the library.</string>
     <string name="trim_done">Track trimmed</string>
     <string name="trim_saved_copy">Saved as %1$s</string>
     <string name="trim_failed_unsupported">This file cannot be trimmed</string>
@@ -1979,6 +1981,18 @@
     <plurals name="trim_batch_too_short">
         <item quantity="one">%d track is no longer than the cut and stays as it is</item>
         <item quantity="other">%d tracks are no longer than the cut and stay as they are</item>
+    </plurals>
+    <plurals name="trim_split_below_minimum">
+        <item quantity="one">%1$d piece will be shorter than the library minimum (%2$d s) and will not appear in the library</item>
+        <item quantity="other">%1$d pieces will be shorter than the library minimum (%2$d s) and will not appear in the library</item>
+    </plurals>
+    <plurals name="trim_batch_replace_below_minimum">
+        <item quantity="one">%1$d track will be shorter than the library minimum (%2$d s) and will leave the library with its plays and playlist places</item>
+        <item quantity="other">%1$d tracks will be shorter than the library minimum (%2$d s) and will leave the library with their plays and playlist places</item>
+    </plurals>
+    <plurals name="trim_batch_copy_below_minimum">
+        <item quantity="one">%1$d copy will be shorter than the library minimum (%2$d s) and will not appear in the library</item>
+        <item quantity="other">%1$d copies will be shorter than the library minimum (%2$d s) and will not appear in the library</item>
     </plurals>
     <string name="onboarding_skip">Skip</string>
     <string name="onboarding_next">Next</string>

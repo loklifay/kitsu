@@ -158,6 +158,7 @@ private fun TrimEditor(
     // Held as State and read only in leaves and the waveform's draw phase: it ticks 25 times a second.
     val playhead = viewModel.preview.positionMs.collectAsStateWithLifecycle()
     val detailedPeaks by viewModel.detailedPeaks.collectAsStateWithLifecycle()
+    val libraryMinMs by viewModel.libraryMinMs.collectAsStateWithLifecycle()
     val previewing by viewModel.preview.playing.collectAsStateWithLifecycle()
     // Only whether there is a place to put an edge at; that flips rarely, the place itself does not.
     val hasPlayhead by remember { derivedStateOf { playhead.value >= 0 } }
@@ -259,7 +260,7 @@ private fun TrimEditor(
                 CutChips(state = state, onSelect = viewModel::select, onRemove = viewModel::removeCut)
             }
             val editing: @Composable ColumnScope.() -> Unit = {
-                OutputChoice(state = state, onModeChange = viewModel::setMode)
+                OutputChoice(state = state, libraryMinMs = libraryMinMs, onModeChange = viewModel::setMode)
                 EdgePanel(
                     state = state,
                     hasPlayhead = hasPlayhead,
@@ -764,7 +765,7 @@ private fun CutChips(state: TrimEditorState, onSelect: (TrimHandle) -> Unit, onR
 
 /** Pieces writes every stretch between the cuts as its own file. A format that only re-encodes cannot replace. */
 @Composable
-private fun OutputChoice(state: TrimEditorState, onModeChange: (TrimMode) -> Unit) {
+private fun OutputChoice(state: TrimEditorState, libraryMinMs: Long, onModeChange: (TrimMode) -> Unit) {
     val modes = buildList {
         if (state.lossless) add(TrimMode.REPLACE)
         add(TrimMode.COPY)
@@ -785,6 +786,21 @@ private fun OutputChoice(state: TrimEditorState, onModeChange: (TrimMode) -> Uni
                 text = stringResource(R.string.trim_reencode_hint),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 4.dp),
+            )
+        }
+        val shortFiles = state.filesShorterThan(libraryMinMs)
+        if (shortFiles > 0) {
+            val seconds = (libraryMinMs / MILLIS_PER_SECOND).toInt()
+            Text(
+                text = when (state.mode) {
+                    TrimMode.REPLACE -> stringResource(R.string.trim_replace_below_minimum, seconds)
+                    TrimMode.COPY -> stringResource(R.string.trim_copy_below_minimum, seconds)
+                    TrimMode.SPLIT ->
+                        pluralStringResource(R.plurals.trim_split_below_minimum, shortFiles, shortFiles, seconds)
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
                 modifier = Modifier.padding(horizontal = 4.dp),
             )
         }

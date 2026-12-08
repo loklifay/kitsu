@@ -63,6 +63,7 @@ import dev.loklifay.kitsu.ui.theme.KitsuRadius
 import dev.loklifay.kitsu.ui.viewmodels.BatchTrimEvent
 import dev.loklifay.kitsu.ui.viewmodels.BatchTrimSample
 import dev.loklifay.kitsu.ui.viewmodels.BatchTrimViewModel
+import dev.loklifay.kitsu.ui.viewmodels.tracksShorterThan
 import dev.loklifay.kitsu.ui.viewmodels.tracksTooShort
 import dev.loklifay.kitsu.util.formatDuration
 
@@ -84,6 +85,7 @@ fun BatchTrimSheet(
     val dismiss by rememberUpdatedState(onDismiss)
     val sample by viewModel.sample.collectAsStateWithLifecycle()
     val tracks by viewModel.tracks.collectAsStateWithLifecycle()
+    val libraryMinMs by viewModel.libraryMinMs.collectAsStateWithLifecycle()
     val previewing by viewModel.preview.playing.collectAsStateWithLifecycle()
     val playhead = viewModel.preview.positionMs.collectAsStateWithLifecycle()
     val askNotifications = rememberNotificationPermission()
@@ -112,6 +114,7 @@ fun BatchTrimSheet(
     val format = { steps: Int -> formatSteps(steps, seconds) }
     val anchors = QUICK_SECONDS.map { SliderAnchor(it * STEPS_PER_SECOND, format(it * STEPS_PER_SECOND)) }
     val tooShort = tracksTooShort(tracks, headMs, tailMs)
+    val belowMinimum = tracksShorterThan(libraryMinMs, tracks, headMs, tailMs)
 
     KitsuBottomSheet(onDismiss = onDismiss) {
         Column(
@@ -196,6 +199,24 @@ fun BatchTrimSheet(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 4.dp),
                 )
+                if (belowMinimum > 0) {
+                    val seconds = (libraryMinMs / MILLIS_PER_SECOND).toInt()
+                    Text(
+                        text = pluralStringResource(
+                            if (mode == TrimMode.REPLACE) {
+                                R.plurals.trim_batch_replace_below_minimum
+                            } else {
+                                R.plurals.trim_batch_copy_below_minimum
+                            },
+                            belowMinimum,
+                            belowMinimum,
+                            seconds,
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(horizontal = 4.dp),
+                    )
+                }
                 Spacer(modifier = Modifier.height(4.dp))
                 Button(
                     onClick = { askNotifications { viewModel.start(trackIds, headMs, tailMs, mode) } },
@@ -353,3 +374,5 @@ private const val SAMPLE_BAR_FILL = 0.6f
 private const val SAMPLE_MIN_LEVEL = 0.04f
 private const val SAMPLE_REMOVED_ALPHA = 0.35f
 private const val SAMPLE_SHADE_ALPHA = 0.12f
+
+private const val MILLIS_PER_SECOND = 1000L

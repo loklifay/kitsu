@@ -6,6 +6,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import dev.loklifay.kitsu.data.datastore.UserPreferencesRepository
+import dev.loklifay.kitsu.data.scanner.toScanRequest
 import dev.loklifay.kitsu.domain.model.Track
 import dev.loklifay.kitsu.domain.service.FileVersion
 import dev.loklifay.kitsu.domain.service.HapticService
@@ -20,13 +22,17 @@ import dev.loklifay.kitsu.domain.service.trim.TrimResult
 import dev.loklifay.kitsu.domain.service.trim.TrimmedLyrics
 import dev.loklifay.kitsu.service.PlaybackManager
 import javax.inject.Inject
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -67,6 +73,18 @@ data class TrimEditorState(
     val pieces: Int get() = cuts.count { it.first > startMs && it.last < endMs } + 1
 
     val keptMs: Long get() = (endMs - startMs) - cuts.sumOf { (it.last - it.first).coerceAtLeast(0) }
+
+    /** How many of the files a save writes the library would refuse, being shorter than [libraryMinMs]. */
+    fun filesShorterThan(libraryMinMs: Long): Int {
+        if (libraryMinMs <= 0 || !edited) return 0
+        val lengths = TrimPlan.of(durationMs, startMs, endMs, cuts).spans
+            .map { it.endUs.coerceAtMost(durationMs) - it.startUs }
+        return when {
+            mode == TrimMode.SPLIT -> lengths.count { it < libraryMinMs }
+            lengths.sum() < libraryMinMs -> 1
+            else -> 0
+        }
+    }
 }
 
 sealed interface TrimEditorEvent {
@@ -94,7 +112,11 @@ class TrimEditorViewModel @Inject constructor(
     private val hapticService: HapticService,
     private val trimmedLyrics: TrimmedLyrics,
     playbackManager: PlaybackManager,
+    preferences: UserPreferencesRepository,
 ) : ViewModel() {
+
+    /** The scan's minimum length: a result shorter than it does not stay in the library. */
+    val libraryMinMs: StateFlow<Long> = preferences.libraryMinMs(viewModelScope)
 
     /** Runs outside this view model; the screen has closed by the time the toast's undo is pressed. */
     fun undoLyricsMove(moved: MovedLyrics) = trimmedLyrics.undo(moved)
@@ -356,3 +378,10 @@ class TrimEditorViewModel @Inject constructor(
         const val MICROS_PER_MILLI = 1_000L
     }
 }
+
+/** The scan's minimum track length in milliseconds, read where a trim result is judged against it. */
+internal fun UserPreferencesRepository.libraryMinMs(scope: CoroutineScope): StateFlow<Long> =
+    scannerPreferences.map { it.toScanRequest().minDurationMs }
+        .stateIn(scope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), 0L)
+
+private const val STOP_TIMEOUT_MS = 5_000L

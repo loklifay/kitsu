@@ -70,6 +70,8 @@
     <string name="trim_save_replace">Заменить</string>
     <string name="trim_save_copy">Сохранить копию</string>
     <string name="trim_reencode_hint">Этот формат нельзя резать как есть, поэтому результат перекодируется в AAC и сохраняется новым файлом .m4a. Теги и обложка переносятся.</string>
+    <string name="trim_replace_below_minimum">Трек станет короче минимума библиотеки (%1$d с) и уйдёт из неё вместе с прослушиваниями, местами в плейлистах и закладками.</string>
+    <string name="trim_copy_below_minimum">Копия будет короче минимума библиотеки (%1$d с) и не появится в ней.</string>
     <string name="trim_done">Трек обрезан</string>
     <string name="trim_saved_copy">Сохранено как %1$s</string>
     <string name="trim_failed_unsupported">Этот файл не получается обрезать</string>
@@ -2065,6 +2067,24 @@
         <item quantity="few">%d трека не длиннее обрезки — не тронутся</item>
         <item quantity="many">%d треков не длиннее обрезки — не тронутся</item>
         <item quantity="other">%d трека не длиннее обрезки — не тронутся</item>
+    </plurals>
+    <plurals name="trim_split_below_minimum">
+        <item quantity="one">%1$d кусок будет короче минимума библиотеки (%2$d с) и не появится в ней</item>
+        <item quantity="few">%1$d куска будут короче минимума библиотеки (%2$d с) и не появятся в ней</item>
+        <item quantity="many">%1$d кусков будут короче минимума библиотеки (%2$d с) и не появятся в ней</item>
+        <item quantity="other">%1$d куска будут короче минимума библиотеки (%2$d с) и не появятся в ней</item>
+    </plurals>
+    <plurals name="trim_batch_replace_below_minimum">
+        <item quantity="one">%1$d трек станет короче минимума библиотеки (%2$d с) и уйдёт из неё вместе с прослушиваниями и местами в плейлистах</item>
+        <item quantity="few">%1$d трека станут короче минимума библиотеки (%2$d с) и уйдут из неё вместе с прослушиваниями и местами в плейлистах</item>
+        <item quantity="many">%1$d треков станут короче минимума библиотеки (%2$d с) и уйдут из неё вместе с прослушиваниями и местами в плейлистах</item>
+        <item quantity="other">%1$d трека станут короче минимума библиотеки (%2$d с) и уйдут из неё вместе с прослушиваниями и местами в плейлистах</item>
+    </plurals>
+    <plurals name="trim_batch_copy_below_minimum">
+        <item quantity="one">%1$d копия будет короче минимума библиотеки (%2$d с) и не появится в ней</item>
+        <item quantity="few">%1$d копии будут короче минимума библиотеки (%2$d с) и не появятся в ней</item>
+        <item quantity="many">%1$d копий будут короче минимума библиотеки (%2$d с) и не появятся в ней</item>
+        <item quantity="other">%1$d копии будут короче минимума библиотеки (%2$d с) и не появятся в ней</item>
     </plurals>
     <string name="onboarding_skip">Пропустить</string>
     <string name="onboarding_next">Далее</string>
