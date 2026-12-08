@@ -389,6 +389,128 @@ class QueueSourceFeederTest {
         assertEquals(listOf("9001", "9002", "9003"), mediaIds())
     }
 
+    @Test
+    fun `dismissing drops the lists still being added and those the player held`() {
+        tap(500)
+        lists[OTHER] = otherIds
+        lists[SECOND] = otherIds
+        headGate = CompletableDeferred()
+        feeder.addSource(OTHER, QUEUE_ID, next = false)
+        idle()
+        feeder.addSource(SECOND, QUEUE_ID, next = false)
+
+        feeder.dismiss()
+        exoPlayer.clearMediaItems()
+        idle()
+        checkNotNull(headGate).complete(Unit)
+        idle()
+
+        assertEquals(0, exoPlayer.mediaItemCount)
+        assertEquals(emptySet<Long>(), lists.keys)
+    }
+
+    /** The list's source positions in playback order. */
+    private fun ownPositions() = marks().mapNotNull { it?.takeIf { mark -> mark.first == GENERATION }?.second }
+
+    private fun timelineIndexOf(position: Int) =
+        (0 until exoPlayer.mediaItemCount).first { exoPlayer.getMediaItemAt(it).sourcePosition() == position }
+
+    @Test
+    fun `an item removed from the end of the window stays out when it grows`() {
+        tap(500)
+        val removed = ownPositions().last()
+        exoPlayer.removeMediaItem(timelineIndexOf(removed))
+        idle()
+
+        skip(150)
+
+        val positions = ownPositions()
+        assertTrue("grown to ${positions.last()}", positions.last() > removed + 50)
+        assertEquals((positions.first()..positions.last()).filter { it != removed }, positions)
+    }
+
+    @Test
+    fun `an item moved from the start to the end is not loaded again`() {
+        tap(500)
+        val moved = ownPositions()[1]
+        exoPlayer.moveMediaItem(timelineIndexOf(moved), exoPlayer.mediaItemCount - 1)
+        idle()
+
+        skip(150)
+
+        val positions = ownPositions()
+        assertEquals(positions.size, positions.toSet().size)
+        assertTrue("grown to ${positions.max()}", positions.max() > 700)
+    }
+
+    @Test
+    fun `the last item of the window played next is not loaded again`() {
+        tap(500)
+        val moved = ownPositions().last()
+        exoPlayer.moveMediaItem(timelineIndexOf(moved), exoPlayer.currentMediaItemIndex + 1)
+        idle()
+
+        skip(150)
+
+        val positions = ownPositions()
+        assertEquals(positions.size, positions.toSet().size)
+        assertEquals(1, positions.count { it == moved })
+        assertTrue("grown to ${positions.max()}", positions.max() > moved + 50)
+    }
+
+    @Test
+    fun `an item removed from the end of a shuffled window stays out when it grows`() {
+        // A stored seed, so the tapped track stands mid-walk.
+        seeds[GENERATION] = SEED
+        val sequence = QueueSequence(listIds, SEED)
+        exoPlayer.shuffleModeEnabled = true
+        tap(sequence.positionAt(500))
+        val removed = ownPositions().last()
+        exoPlayer.removeMediaItem(timelineIndexOf(removed))
+        idle()
+
+        skip(150)
+
+        val steps = ownPositions().map(sequence::stepOf)
+        val removedStep = sequence.stepOf(removed)
+        assertTrue("grown to step ${steps.last()}", steps.last() > removedStep + 50)
+        assertEquals((steps.first()..steps.last()).filter { it != removedStep }, steps)
+    }
+
+    @Test
+    fun `an item removed from the start of the window stays out when it grows backwards`() {
+        tap(500)
+        val removed = ownPositions().first()
+        exoPlayer.removeMediaItem(timelineIndexOf(removed))
+        idle()
+
+        repeat(140) {
+            exoPlayer.seekToPreviousMediaItem()
+            idle()
+        }
+
+        val positions = ownPositions()
+        assertTrue("grown back to ${positions.first()}", positions.first() < removed)
+        assertEquals((positions.first()..positions.last()).filter { it != removed }, positions)
+    }
+
+    @Test
+    fun `an item removed from the end and put back after the window grew is there once`() {
+        tap(500)
+        val removed = ownPositions().last()
+        val at = timelineIndexOf(removed)
+        exoPlayer.removeMediaItem(at)
+        idle()
+        skip(100)
+
+        exoPlayer.addMediaItem(at, sourced(removed))
+        idle()
+
+        val positions = ownPositions()
+        assertTrue("grown to ${positions.last()}", positions.last() > removed)
+        assertEquals((positions.first()..positions.last()).toList(), positions)
+    }
+
     private fun track(id: Long) = TrackEntity(
         id = id,
         title = "Track $id",
@@ -406,6 +528,7 @@ class QueueSourceFeederTest {
         const val STALE = 99L
         const val REPLAYED = 111L
         const val SECOND = 122L
+        const val SEED = 42L
         const val OTHER_QUEUE_ID = 2L
         const val OTHER_FIRST_ID = 100_001L
         const val LIST_SIZE = 2_000

@@ -45,6 +45,8 @@ class PlaybackQueueController(
     private val events: MutableSharedFlow<PlaybackEvent>,
     private val controller: () -> MediaBrowser?,
     private val deferUntilConnected: (PendingAction) -> Unit,
+    /** Drops every command still waiting for the session. */
+    private val dropDeferred: () -> Unit,
     private val unknownArtist: () -> String,
     private val isCasting: () -> Boolean,
     /** The library rows of some ids, in no particular order; a gone id is missing. */
@@ -72,17 +74,6 @@ class PlaybackQueueController(
     /** The list the current queue was started from, behind "show this track where it came from". */
     val playbackSource: StateFlow<PlaybackSource> = _playbackSource.asStateFlow()
 
-    val removals = QueueRemovals(
-        scope = scope,
-        queues = queues,
-        sources = sources,
-        controller = controller,
-        activeQueueId = { activeQueueId },
-        playbackOrder = ::getQueueEntries,
-        replace = ::replace,
-        cancelReplacement = ::cancelReplacement,
-    )
-
     /** Long lists, kept as the queue's source list; see [playIds]. */
     val sourceList = SourceListPlayback(ioDispatcher, queues, sources, externalMedia, tracksById, unknownArtist)
 
@@ -97,6 +88,19 @@ class PlaybackQueueController(
         tracksById = tracksById,
         sourceList = sourceList,
         replacement = { replacement },
+    )
+
+    val removals = QueueRemovals(
+        scope = scope,
+        queues = queues,
+        sources = sources,
+        controller = controller,
+        activeQueueId = { activeQueueId },
+        playbackOrder = ::getQueueEntries,
+        replace = ::replace,
+        cancelReplacement = ::cancelReplacement,
+        cancelInsertions = insertions::cancelPending,
+        dropDeferred = dropDeferred,
     )
 
     init {

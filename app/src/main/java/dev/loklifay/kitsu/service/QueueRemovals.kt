@@ -29,6 +29,8 @@ class QueueRemovals(
     private val playbackOrder: () -> List<QueueEntry>,
     private val replace: (suspend () -> Unit) -> Unit,
     private val cancelReplacement: () -> Unit,
+    private val cancelInsertions: () -> Unit,
+    private val dropDeferred: () -> Unit,
 ) {
 
     /**
@@ -114,9 +116,24 @@ class QueueRemovals(
                 sources.storedSourceListsOf(queueId.takeIf { it != 0L } ?: queues.activeQueueId())
             },
         )
-        cancelReplacement()
+        cancelPending()
         ctrl.clearMediaItems()
         return snapshot
+    }
+
+    /**
+     * Stops and forgets the queue: nothing loading, waiting to be inserted or waiting for the session lands later.
+     * The service does the stop because it also drops the resume point, which the pause listener would race.
+     */
+    fun dismiss() {
+        dropDeferred()
+        cancelPending()
+        controller()?.sendCustomCommand(SessionCommand(Constants.CUSTOM_ACTION_DISMISS, Bundle.EMPTY), Bundle.EMPTY)
+    }
+
+    private fun cancelPending() {
+        cancelReplacement()
+        cancelInsertions()
     }
 
     /**

@@ -6,8 +6,8 @@ import androidx.media3.session.MediaBrowser
 import androidx.media3.session.SessionCommand
 import dev.loklifay.kitsu.data.repository.QueueRepository
 import dev.loklifay.kitsu.data.repository.QueueSourceRepository
-import dev.loklifay.kitsu.data.repository.SourceList
 import dev.loklifay.kitsu.data.repository.SourceListWindow
+import dev.loklifay.kitsu.data.repository.StoredSourceList
 import dev.loklifay.kitsu.domain.model.PlaybackSource
 import dev.loklifay.kitsu.domain.model.QueueSequence
 import dev.loklifay.kitsu.domain.model.Track
@@ -73,8 +73,8 @@ class SourceListPlayback(
     }
 
     /**
-     * The queue as the user sees it: each source list's yet-to-come part follows its last item in [items].
-     * A repeating walk has no end to add up to, so it stays the window.
+     * The queue as the user sees it: each source list's yet-to-come part, from where the service stopped
+     * loading it, follows its last item in [items]. A repeating walk has no end to add up to, so it stays the window.
      */
     suspend fun wholeQueue(items: List<MediaItem>, repeatsAll: Boolean): List<Long> {
         val lastAt = HashMap<Long, Int>()
@@ -83,7 +83,8 @@ class SourceListPlayback(
             if (generation != null && item.sourcePosition() != null) lastAt[generation] = index
         }
         val queueId = queues.activeQueueId()
-        val lists = lastAt.keys.mapNotNull { sources.sourceListOf(queueId, it) }.associateBy(SourceList::generation)
+        val lists = sources.storedSourceListsOf(queueId).filter { it.generation in lastAt }
+            .associateBy(StoredSourceList::generation)
         val cyclic = repeatsAll && lists.size == 1
         return withContext(ioDispatcher) {
             buildList {
@@ -94,7 +95,10 @@ class SourceListPlayback(
                     val position = item.sourcePosition()
                     if (list == null || position == null) return@forEachIndexed
                     val sequence = QueueSequence(list.trackIds, list.seed)
-                    for (step in sequence.stepOf(position) + 1 until sequence.size) {
+                    // Endless shuffle walks round with no stored end; it goes on from the last item.
+                    val remaining = list.window.remaining
+                    val from = if (remaining >= 0) sequence.size - remaining else sequence.stepOf(position) + 1
+                    for (step in from until sequence.size) {
                         add(sequence.ids[sequence.positionAt(step)])
                     }
                 }

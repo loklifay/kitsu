@@ -83,6 +83,10 @@ class PlaybackQueueControllerTest {
         events = events,
         controller = { browser.takeIf { connected } },
         deferUntilConnected = { deferred.add(it) },
+        dropDeferred = {
+            deferred.forEach { it.drop() }
+            deferred.clear()
+        },
         unknownArtist = { "Unknown artist" },
         isCasting = { casting },
         // Reversed, as rows read by id come back in no particular order.

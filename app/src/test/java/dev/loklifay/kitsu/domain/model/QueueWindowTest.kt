@@ -112,6 +112,63 @@ class QueueWindowTest {
     }
 
     @Test
+    fun `growth starts past what was loaded, not past an item removed from the end`() {
+        val entries = window(40, 59)
+
+        val plan = planWindow(entries, 15, listed, cyclic = false, frontier = LoadFrontier(40, 60), limits = limits)
+
+        assertEquals((60 until 70).toList(), plan.append)
+        assertEquals(100 - 70, plan.remaining)
+    }
+
+    @Test
+    fun `an item moved to the end anchors growth but does not set where it starts`() {
+        val steps = listOf(40) + (42 until 60) + 41
+        val entries = steps.mapIndexed { index, step -> WindowEntry(index, step) }
+
+        val plan = planWindow(entries, 16, listed, cyclic = false, frontier = LoadFrontier(40, 60), limits = limits)
+
+        assertEquals((60 until 70).toList(), plan.append)
+        assertEquals(19, plan.appendAfter)
+    }
+
+    @Test
+    fun `growth backwards starts before what was loaded, not before an item removed from the start`() {
+        val entries = window(41, 60)
+
+        val plan = planWindow(entries, 1, listed, cyclic = false, frontier = LoadFrontier(40, 60), limits = limits)
+
+        assertEquals((30 until 40).toList(), plan.prepend)
+        assertEquals(30, plan.earlier)
+    }
+
+    @Test
+    fun `a finite walk with no frontier starts past its outermost steps`() {
+        val steps = listOf(40) + (42 until 60) + 41
+        val entries = steps.mapIndexed { index, step -> WindowEntry(index, step) }
+
+        val plan = planWindow(entries, 16, listed, cyclic = false, limits = limits)
+
+        assertEquals((60 until 70).toList(), plan.append)
+        assertEquals(LoadFrontier(40, 60), plan.frontier)
+    }
+
+    @Test
+    fun `a cyclic walk with no frontier goes on from its edge items, past the wrap`() {
+        val entries = ((95 until 100) + (0 until 5)).mapIndexed { index, step -> WindowEntry(index, step) }
+
+        val plan = planWindow(entries, 6, listed, cyclic = true, limits = limits)
+
+        assertEquals((5 until 15).toList(), plan.append)
+    }
+
+    @Test
+    fun `a cyclic frontier carried into a finite walk counts within the list`() {
+        assertEquals(LoadFrontier(95, 5), LoadFrontier(-5, 105).withinList(100))
+        assertEquals(LoadFrontier(0, 100), LoadFrontier(0, 100).withinList(100))
+    }
+
+    @Test
     fun `a seeded walk visits every position once and comes back the same`() {
         val shuffled = QueueSequence(LongArray(1000) { it.toLong() }, seed = 42L)
         val again = QueueSequence(LongArray(1000) { it.toLong() }, seed = 42L)

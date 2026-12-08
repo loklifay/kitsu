@@ -207,6 +207,7 @@ class SessionCommandCoordinator @Inject constructor(
     private fun dismissPlayback() {
         val player = host?.sessionPlayer ?: return
         val trackId = player.currentMediaItem?.libraryTrackId()
+        queueSourceFeeder.dismiss()
         player.clearMediaItems()
         player.stop()
         if (trackId != null) {

@@ -55,19 +55,29 @@ data class WindowPlan(
     val remaining: Int = 0,
     /** Steps of the walk before the window; -1 for a walk that never ends. */
     val earlier: Int = 0,
+    /** The frontier the plan grows from, before its own steps are loaded. */
+    val frontier: LoadFrontier = LoadFrontier(),
 ) {
     val isEmpty: Boolean get() = append.isEmpty() && prepend.isEmpty()
 }
 
 /**
+ * The stretch of the walk loaded so far: steps [from] until [to], whatever has been removed or moved since.
+ * A cyclic walk counts past either end. Null where it is unknown and read off the items present.
+ */
+data class LoadFrontier(val from: Int? = null, val to: Int? = null)
+
+/**
  * Keeps about `lowAhead + chunk` items between the playing one and this list's last sourced item, and grows
- * backwards near its first. Distances run to the list's own items, so items queued after it do not stop growth.
+ * backwards near its first. Distances run to the list's own items, so items queued after it do not stop growth;
+ * new steps come from [frontier], so an item removed or moved after it loaded is not loaded again.
  */
 fun planWindow(
     entries: List<WindowEntry>,
     current: Int,
     sequence: QueueSequence,
     cyclic: Boolean,
+    frontier: LoadFrontier = LoadFrontier(),
     limits: WindowLimits = WindowLimits(),
 ): WindowPlan {
     val firstAt = entries.indexOfFirst { it.sourcePosition != null }
@@ -75,8 +85,9 @@ fun planWindow(
     val lastAt = entries.indexOfLast { it.sourcePosition != null }
     val first = entries[firstAt]
     val last = entries[lastAt]
-    val nextStep = sequence.stepOf(checkNotNull(last.sourcePosition)) + 1
-    val previousStep = sequence.stepOf(checkNotNull(first.sourcePosition)) - 1
+    val (loadedFrom, loadedTo) = frontier.orSeed(entries.subList(firstAt, lastAt + 1), sequence, cyclic)
+    val nextStep = loadedTo
+    val previousStep = loadedFrom - 1
 
     val append = if (lastAt < current || lastAt - current >= limits.lowAhead) {
         emptyList()
@@ -92,17 +103,32 @@ fun planWindow(
         (start..previousStep).toList()
     }
 
-    val loadedTo = append.lastOrNull()?.plus(1) ?: nextStep
-    val loadedFrom = prepend.firstOrNull() ?: (previousStep + 1)
+    val grownTo = append.lastOrNull()?.plus(1) ?: nextStep
+    val grownFrom = prepend.firstOrNull() ?: loadedFrom
     return WindowPlan(
         append = append,
         appendAfter = last.timelineIndex,
         prepend = prepend,
         prependBefore = first.timelineIndex,
-        remaining = if (cyclic) -1 else (sequence.size - loadedTo).coerceAtLeast(0),
-        earlier = if (cyclic) -1 else loadedFrom.coerceAtLeast(0),
+        remaining = if (cyclic) -1 else (sequence.size - grownTo).coerceAtLeast(0),
+        earlier = if (cyclic) -1 else grownFrom.coerceAtLeast(0),
+        frontier = LoadFrontier(loadedFrom, loadedTo),
     )
 }
+
+/**
+ * (from, to), each side read off the items where it is unknown: a finite walk spans its outermost steps,
+ * a cyclic one its edge items in playback order, since its steps may have wrapped round.
+ */
+private fun LoadFrontier.orSeed(entries: List<WindowEntry>, sequence: QueueSequence, cyclic: Boolean): Pair<Int, Int> {
+    if (from != null && to != null) return Pair(from, to)
+    val steps = entries.mapNotNull { entry -> entry.sourcePosition?.let(sequence::stepOf) }
+    val seed = if (cyclic) steps.first() to steps.last() + 1 else steps.min() to steps.max() + 1
+    return (from ?: seed.first) to (to ?: seed.second)
+}
+
+/** A frontier carried from a cyclic walk into a finite one: the same places, counted within the list. */
+fun LoadFrontier.withinList(size: Int): LoadFrontier = LoadFrontier(from?.mod(size), to?.let { (it - 1).mod(size) + 1 })
 
 /**
  * Timeline indices of the source items far enough behind the playing one to let go, oldest first,

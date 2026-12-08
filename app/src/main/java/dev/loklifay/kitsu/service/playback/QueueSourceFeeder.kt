@@ -12,12 +12,15 @@ import dev.loklifay.kitsu.data.local.dao.TrackDao
 import dev.loklifay.kitsu.data.repository.QueueRepository
 import dev.loklifay.kitsu.data.repository.QueueSourceRepository
 import dev.loklifay.kitsu.di.IoDispatcher
+import dev.loklifay.kitsu.domain.model.LoadFrontier
 import dev.loklifay.kitsu.domain.model.QueueSequence
 import dev.loklifay.kitsu.domain.model.WindowEntry
 import dev.loklifay.kitsu.domain.model.WindowLimits
+import dev.loklifay.kitsu.domain.model.WindowPlan
 import dev.loklifay.kitsu.domain.model.orderWithRun
 import dev.loklifay.kitsu.domain.model.planTrim
 import dev.loklifay.kitsu.domain.model.planWindow
+import dev.loklifay.kitsu.domain.model.withinList
 import dev.loklifay.kitsu.service.PlaybackComponent
 import dev.loklifay.kitsu.service.PlaybackHost
 import dev.loklifay.kitsu.service.cast.CastCoordinator
@@ -68,6 +71,9 @@ class QueueSourceFeeder @Inject constructor(
 
     private val pendingAdds = ArrayDeque<PendingAdd>()
 
+    /** The add a pass is working on, out of [pendingAdds] until it is done. */
+    private var adding: PendingAdd? = null
+
     private var job: Job? = null
     private var again = false
 
@@ -116,6 +122,33 @@ class QueueSourceFeeder @Inject constructor(
         schedule()
     }
 
+    /**
+     * The queue was dismissed: lists still to be added go, and so do those whose items were in the player.
+     * Only generations known here are deleted, so a list the app writes for its next play is left alone.
+     */
+    fun dismiss() {
+        val owned = HashSet(seen)
+        owned += walks.keys
+        host?.sessionPlayer?.let { player ->
+            (0 until player.mediaItemCount).mapNotNullTo(owned) { player.getMediaItemAt(it).sourceGeneration() }
+        }
+        val pending = listOfNotNull(adding) + pendingAdds
+        val walked = queueId
+        job?.cancel()
+        job = null
+        adding = null
+        pendingAdds.clear()
+        walks.clear()
+        seen.clear()
+        scope.launch {
+            val active = queues.activeQueueId()
+            sources.deleteSourceLists(walked.takeIf { it != 0L } ?: active, owned.toList())
+            pending.forEach { add ->
+                sources.deleteSourceLists(add.queueId.takeIf { it != 0L } ?: active, listOf(add.generation))
+            }
+        }
+    }
+
     /** One pass at a time; a change during one runs another after it, so changes are never lost. */
     private fun schedule() {
         if (job?.isActive == true) {
@@ -141,7 +174,12 @@ class QueueSourceFeeder @Inject constructor(
         (0 until player.mediaItemCount).mapNotNullTo(seen) { player.getMediaItemAt(it).sourceGeneration() }
         val pending = pendingAdds.removeFirstOrNull()
         if (pending != null) {
-            add(host, pending, mark)
+            adding = pending
+            try {
+                add(host, pending, mark)
+            } finally {
+                adding = null
+            }
             again = true
         } else {
             tend(host, mark)
@@ -171,7 +209,7 @@ class QueueSourceFeeder @Inject constructor(
         // Several lists cannot all wrap round: the first would hold back the ones after it for good.
         val cyclic = present.size == 1 && isCyclic(host)
         val plans = present.map { walk ->
-            walk to planWindow(entriesOf(order, marks) { it == walk.generation }, current, walk.sequence, cyclic)
+            walk to plan(walk, entriesOf(order, marks) { it == walk.generation }, current, cyclic)
         }
         if (!plans.all { (walk, plan) -> record(walk, SourceWindow(plan.remaining, plan.earlier), mark) }) {
             return replan()
@@ -185,8 +223,22 @@ class QueueSourceFeeder @Inject constructor(
             insert(host, growth, cyclic, mark)
         } else {
             val known = present.mapTo(HashSet()) { it.generation }
-            player.removeRuns(planTrim(entriesOf(order, marks) { it in known }, current))
+            letGo(player, planTrim(entriesOf(order, marks) { it in known }, current), present)
         }
+    }
+
+    /** Walking back regrows what went from the items left, so a removal or move among those that went is lost. */
+    private fun letGo(player: Player, indices: List<Int>, present: List<Walk>) {
+        val trimmed = indices.mapNotNullTo(HashSet()) { player.getMediaItemAt(it).sourceGeneration() }
+        player.removeRuns(indices)
+        present.filter { it.generation in trimmed }.forEach { it.frontier = it.frontier.copy(from = null) }
+    }
+
+    /** [walk]'s window plan; its frontier is from then on the one the plan grows from. */
+    private fun plan(walk: Walk, entries: List<WindowEntry>, current: Int, cyclic: Boolean): WindowPlan {
+        if (walk.cyclic && !cyclic) walk.frontier = walk.frontier.withinList(walk.sequence.size)
+        walk.cyclic = cyclic
+        return planWindow(entries, current, walk.sequence, cyclic, walk.frontier).also { walk.frontier = it.frontier }
     }
 
     /** The player changed while a pass read: what it planned is dropped, and the next pass plans anew. */
@@ -241,7 +293,9 @@ class QueueSourceFeeder @Inject constructor(
         val sequence = withContext(ioDispatcher) { QueueSequence(stored.trackIds, seed) }
         val walk = Walk(queueId, pending.generation, sequence)
         val head = (0 until minOf(sequence.size, HEAD_STEPS)).toList()
-        val loaded = loadStretch(walk, head, before = false, cyclic = false)
+        val (stretch, loaded) = loadStretch(walk, head, before = false, cyclic = false)
+        walk.frontier = LoadFrontier(from = 0)
+        walk.loaded(stretch, before = false)
         if (queues.activeQueueId() != queueId) return appendStored(queueId, loaded, pending.next)
         if (!mark.isCurrent) {
             pendingAdds.addFirst(pending)
@@ -320,8 +374,9 @@ class QueueSourceFeeder @Inject constructor(
         val anchor = growth.anchor
         val before = growth.before
         val player = host.sessionPlayer
-        val loaded = loadStretch(growth.walk, growth.steps, before, cyclic)
+        val (stretch, loaded) = loadStretch(growth.walk, growth.steps, before, cyclic)
         if (!mark.isCurrent) return replan()
+        growth.walk.loaded(stretch, before)
         if (loaded.isEmpty()) return
         val order = playbackOrder(player.currentTimeline, player.shuffleModeEnabled)
         val at = if (before) anchor else anchor + 1
@@ -332,16 +387,21 @@ class QueueSourceFeeder @Inject constructor(
         }
     }
 
-    /** [steps] of the walk as items; a stretch whose tracks were all deleted since is passed over for the next. */
-    private suspend fun loadStretch(walk: Walk, steps: List<Int>, before: Boolean, cyclic: Boolean): List<MediaItem> {
+    /** [steps] as items, with the stretch they came from; a stretch whose tracks were all deleted is skipped. */
+    private suspend fun loadStretch(
+        walk: Walk,
+        steps: List<Int>,
+        before: Boolean,
+        cyclic: Boolean,
+    ): Pair<List<Int>, List<MediaItem>> {
         var stretch = steps
         var loaded = load(walk, stretch)
         repeat(MAX_EMPTY_STRETCHES) {
-            if (loaded.isNotEmpty()) return loaded
-            stretch = stretchBeyond(stretch, before, walk.sequence.size, cyclic) ?: return loaded
+            if (loaded.isNotEmpty()) return stretch to loaded
+            stretch = stretchBeyond(stretch, before, walk.sequence.size, cyclic) ?: return stretch to loaded
             loaded = load(walk, stretch)
         }
-        return loaded
+        return stretch to loaded
     }
 
     private suspend fun load(walk: Walk, steps: List<Int>): List<MediaItem> = withContext(ioDispatcher) {
@@ -362,6 +422,16 @@ class QueueSourceFeeder @Inject constructor(
 
     private class Walk(val queueId: Long, val generation: Long, val sequence: QueueSequence) {
         var window: SourceWindow? = null
+        var frontier = LoadFrontier()
+
+        /** Whether [frontier] counts past the ends of the list. */
+        var cyclic = false
+
+        /** Moves the frontier past [stretch], loaded before the window or after it. */
+        fun loaded(stretch: List<Int>, before: Boolean) {
+            if (stretch.isEmpty()) return
+            frontier = if (before) frontier.copy(from = stretch.first()) else frontier.copy(to = stretch.last() + 1)
+        }
     }
 
     private class PendingAdd(val generation: Long, val queueId: Long, val next: Boolean)

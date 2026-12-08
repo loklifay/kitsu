@@ -112,6 +112,7 @@ class PlaybackManager @Inject constructor(
             pendingActions.add(action)
             connect()
         },
+        dropDeferred = ::dropPendingActions,
         // Read per call: the interface language can change while the process lives.
         unknownArtist = { context.getString(R.string.unknown_artist) },
         tracksById = trackRepository::getByIds,
@@ -209,13 +210,8 @@ class PlaybackManager @Inject constructor(
         browser?.stop()
     }
 
-    /**
-     * Stops and forgets the queue (swiping the mini-player away). The service does it because it also
-     * drops the resume point, which a controller cannot do without racing the pause listener that writes it.
-     */
-    fun stopAndClear() {
-        browser?.sendCustomCommand(SessionCommand(Constants.CUSTOM_ACTION_DISMISS, Bundle.EMPTY), Bundle.EMPTY)
-    }
+    /** Stops and forgets the queue (swiping the mini-player away), with every command still pending. */
+    fun stopAndClear() = queue.removals.dismiss()
 
     /**
      * The current item and position, for consumers that follow the audio frame by frame. The controller

@@ -35,6 +35,8 @@ class QueueInsertions(
     private val sourceList: SourceListPlayback,
     private val replacement: () -> Job?,
 ) {
+    private val inFlight = mutableSetOf<Job>()
+
     /**
      * After the current track in playback order, in one command: only the service can place items in the shuffle
      * order. A list past [SourceListPlayback.DIRECT_LIMIT] goes in as a source list remembering [source].
@@ -65,6 +67,11 @@ class QueueInsertions(
         }
     }
 
+    /** Drops every insertion not sent yet, also those waiting for a play to finish; each learns it was not sent. */
+    fun cancelPending() {
+        inFlight.toList().forEach(Job::cancel)
+    }
+
     private fun send(onSent: (Boolean) -> Unit, command: suspend (MediaBrowser) -> Boolean) {
         val ctrl = controller()
         if (ctrl == null) {
@@ -72,9 +79,14 @@ class QueueInsertions(
             return
         }
         val earlier = replacement()
-        scope.launch {
+        val job = scope.launch {
             earlier?.join()
             onSent(command(ctrl))
+        }
+        inFlight += job
+        job.invokeOnCompletion { cause ->
+            inFlight -= job
+            if (cause != null) onSent(false)
         }
     }
 
