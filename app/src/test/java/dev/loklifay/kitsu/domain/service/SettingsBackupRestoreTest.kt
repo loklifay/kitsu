@@ -57,6 +57,7 @@ class SettingsBackupRestoreTest {
         mockk(relaxed = true),
         playlistCovers,
         userLyrics,
+        AppDataOperations(),
     )
 
     @Test
@@ -235,6 +236,7 @@ class SettingsBackupRestoreTest {
             mockk(relaxed = true),
             playlistCovers,
             userLyrics,
+            AppDataOperations(),
         )
         val json = """
             {"version":3,"appId":"dev.loklifay.kitsu","playlists":[],"exportTimestamp":0,

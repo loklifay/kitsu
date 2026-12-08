@@ -3,9 +3,10 @@ package dev.loklifay.kitsu.ui.viewmodels
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
-import dev.loklifay.kitsu.data.datastore.UserPreferencesRepository
 import dev.loklifay.kitsu.di.ApplicationScope
 import dev.loklifay.kitsu.di.IoDispatcher
+import dev.loklifay.kitsu.domain.service.AppDataOperation
+import dev.loklifay.kitsu.domain.service.AppDataOperations
 import dev.loklifay.kitsu.domain.service.AppDataReset
 import dev.loklifay.kitsu.domain.service.AudioEffectsService
 import dev.loklifay.kitsu.domain.service.BackupResult
@@ -34,13 +35,13 @@ import kotlinx.coroutines.launch
  */
 @HiltViewModel
 class AppDataViewModel @Inject constructor(
-    private val preferencesRepository: UserPreferencesRepository,
     private val waveformCacheService: WaveformCacheService,
     private val externalMediaResolver: ExternalMediaResolver,
     private val errorLoggingService: ErrorLoggingService,
     private val settingsExportService: SettingsExportService,
     private val localBackupService: LocalBackupService,
     private val appDataReset: AppDataReset,
+    private val appDataOperations: AppDataOperations,
     @param:ApplicationScope private val applicationScope: CoroutineScope,
     audioEffectsService: AudioEffectsService,
     @param:IoDispatcher private val ioDispatcher: CoroutineDispatcher,
@@ -64,6 +65,9 @@ class AppDataViewModel @Inject constructor(
     private val _backupResult = MutableStateFlow<BackupResult?>(null)
     val backupResult: StateFlow<BackupResult?> = _backupResult.asStateFlow()
 
+    /** The import or reset under way; the screen holds the others back until it ends. */
+    val busy: StateFlow<AppDataOperation?> = appDataOperations.busy
+
     /** The caches only: stored covers are library data the rows point at, not a cache. */
     fun clearCache() {
         viewModelScope.launch(ioDispatcher) {
@@ -78,18 +82,12 @@ class AppDataViewModel @Inject constructor(
     }
 
     fun clearAllPreferences(backupFirst: Boolean) {
-        viewModelScope.launch(ioDispatcher) {
-            if (!backedUp(backupFirst)) return@launch
-            preferencesRepository.clearAllPreferences()
-        }
+        launchOperation(AppDataOperation.ResetPreferences, backupFirst) { appDataReset.resetPreferences() }
     }
 
-    /** Full reset; see [AppDataReset]. Runs on the application scope. */
+    /** Full reset; see [AppDataReset]. */
     fun clearAllData(backupFirst: Boolean) {
-        applicationScope.launch(ioDispatcher) {
-            if (!backedUp(backupFirst)) return@launch
-            appDataReset.resetAll()
-        }
+        launchOperation(AppDataOperation.ResetAll, backupFirst) { appDataReset.resetAll() }
     }
 
     /** Opened and closed here, off the main thread; a document that gives no stream is a failed export. */
@@ -108,8 +106,7 @@ class AppDataViewModel @Inject constructor(
 
     /** Restoring overwrites every preference the file names, so a backup is offered first. */
     fun importSettings(openStream: () -> InputStream?, backupFirst: Boolean) {
-        viewModelScope.launch(ioDispatcher) {
-            if (!backedUp(backupFirst)) return@launch
+        launchOperation(AppDataOperation.Import, backupFirst) {
             _importResult.value = userFile(TAG, "Settings import") {
                 openStream()?.use { settingsExportService.importFromStream(it) }
             } ?: ImportResult.Error
@@ -122,6 +119,16 @@ class AppDataViewModel @Inject constructor(
 
     fun clearBackupResult() {
         _backupResult.value = null
+    }
+
+    /**
+     * On the application scope, so leaving the screen cannot stop it halfway; the backup is the operation's
+     * first step, and a failed one leaves everything as it was.
+     */
+    private fun launchOperation(operation: AppDataOperation, backupFirst: Boolean, block: suspend () -> Unit) {
+        applicationScope.launch(ioDispatcher) {
+            appDataOperations.run(operation) { if (backedUp(backupFirst)) block() }
+        }
     }
 
     /**

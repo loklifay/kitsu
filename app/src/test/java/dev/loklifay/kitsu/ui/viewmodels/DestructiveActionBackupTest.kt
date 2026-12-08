@@ -1,6 +1,6 @@
 package dev.loklifay.kitsu.ui.viewmodels
 
-import dev.loklifay.kitsu.data.datastore.UserPreferencesRepository
+import dev.loklifay.kitsu.domain.service.AppDataOperations
 import dev.loklifay.kitsu.domain.service.AppDataReset
 import dev.loklifay.kitsu.domain.service.BackupResult
 import dev.loklifay.kitsu.domain.service.ErrorLoggingService
@@ -29,7 +29,6 @@ import org.junit.jupiter.api.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class DestructiveActionBackupTest {
 
-    private val preferencesRepository = mockk<UserPreferencesRepository>(relaxed = true)
     private val waveformCacheService = mockk<WaveformCacheService>(relaxed = true)
     private val localBackupService = mockk<LocalBackupService>()
     private val appDataReset = mockk<AppDataReset>(relaxed = true)
@@ -40,13 +39,13 @@ class DestructiveActionBackupTest {
         val dispatcher = StandardTestDispatcher()
         Dispatchers.setMain(dispatcher)
         viewModel = AppDataViewModel(
-            preferencesRepository = preferencesRepository,
             waveformCacheService = waveformCacheService,
             externalMediaResolver = mockk(relaxed = true),
             errorLoggingService = mockk<ErrorLoggingService>(relaxed = true),
             settingsExportService = mockk<SettingsExportService>(relaxed = true),
             localBackupService = localBackupService,
             appDataReset = appDataReset,
+            appDataOperations = AppDataOperations(),
             applicationScope = CoroutineScope(dispatcher),
             audioEffectsService = mockk(relaxed = true),
             ioDispatcher = dispatcher,
@@ -86,7 +85,7 @@ class DestructiveActionBackupTest {
         testScheduler.advanceUntilIdle()
 
         coVerify(exactly = 0) { localBackupService.writeBackup() }
-        coVerify(exactly = 1) { preferencesRepository.clearAllPreferences() }
+        coVerify(exactly = 1) { appDataReset.resetPreferences() }
     }
 
     @Test

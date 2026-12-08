@@ -47,6 +47,7 @@ class SettingsExportService @Inject constructor(
     private val playbackManager: PlaybackManager,
     private val playlistCovers: PlaylistCoverService,
     private val userLyrics: UserLyrics,
+    private val operations: AppDataOperations,
 ) {
     // Not pretty-printed: the listening history runs to tens of thousands of entries.
     private val json = Json { ignoreUnknownKeys = true }
@@ -115,9 +116,15 @@ class SettingsExportService @Inject constructor(
         }
     }
 
-    /** Reads and checks everything first, then writes the library in one transaction and the settings after it. */
+    /**
+     * Reads and checks everything first, then writes the library in one transaction and the settings after it.
+     * Runs as an [AppDataOperation.Import], so no reset falls between the two.
+     */
+    suspend fun importFromStream(inputStream: InputStream): ImportResult =
+        operations.run(AppDataOperation.Import) { import(inputStream) }
+
     @Suppress("TooGenericExceptionCaught") // a malformed backup must surface as an error, not a crash
-    suspend fun importFromStream(inputStream: InputStream): ImportResult = withContext(Dispatchers.IO) {
+    private suspend fun import(inputStream: InputStream): ImportResult = withContext(Dispatchers.IO) {
         try {
             val export = readExport(inputStream)
 

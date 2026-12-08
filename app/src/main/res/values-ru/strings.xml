@@ -726,7 +726,9 @@
     <string name="advanced_clear_cache_desc">Удалить кэш волн и временные файлы</string>
     <string name="advanced_clear_data">Очистить все данные</string>
     <string name="advanced_clear_data_desc">Медиатека, плейлисты, история и настройки; музыкальные файлы останутся</string>
+    <string name="advanced_clear_data_running">Очистка данных...</string>
     <string name="advanced_reset_desc">Все настройки — по умолчанию; медиатека останется</string>
+    <string name="advanced_reset_running">Сброс настроек...</string>
     <string name="advanced_danger_note">Это нельзя отменить. Kitsu предложит сначала сохранить копию.</string>
     <string name="advanced_clear_cache_done">Кэш очищен</string>
     <string name="advanced_reset_title">Сбросить настройки?</string>
@@ -1307,6 +1309,7 @@
     <string name="advanced_export_desc">Настройки, плейлисты, избранное, история прослушиваний, закладки, очереди и профили звука</string>
     <string name="advanced_import">Импорт настроек (.ks)</string>
     <string name="advanced_import_desc">Восстановить их из файла .ks</string>
+    <string name="advanced_import_running">Импорт копии...</string>
     <string name="export_success">Настройки успешно экспортированы</string>
     <string name="export_failed">Не удалось экспортировать настройки</string>
     <string name="import_success">Импортировано настроек: %1$d, плейлистов: %2$d, треков: %3$d</string>

@@ -22,8 +22,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * The full reset: everything Kitsu stored goes, the music stays.
- * Every writer stops first so none puts rows back into the emptied database.
+ * The resets, queued with imports in [AppDataOperations]. The full one deletes everything Kitsu stored and
+ * keeps the music; every writer stops first so none puts rows back into the emptied database.
  */
 @Singleton
 class AppDataReset @Inject constructor(
@@ -43,9 +43,18 @@ class AppDataReset @Inject constructor(
     private val sleepTimer: SleepTimerService,
     private val wifiTransfer: WifiTransferService,
     private val scrobbler: ScrobblerService,
+    private val operations: AppDataOperations,
 ) {
 
+    suspend fun resetPreferences() {
+        operations.run(AppDataOperation.ResetPreferences) { preferences.clearAllPreferences() }
+    }
+
     suspend fun resetAll() {
+        operations.run(AppDataOperation.ResetAll) { wipe() }
+    }
+
+    private suspend fun wipe() {
         // Emptied so the queue's own save has nothing left to write back.
         withContext(Dispatchers.Main) {
             sleepTimer.cancel()

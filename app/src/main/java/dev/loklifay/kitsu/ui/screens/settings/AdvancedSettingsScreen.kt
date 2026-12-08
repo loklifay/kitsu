@@ -8,6 +8,7 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -22,6 +23,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -36,6 +38,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
@@ -50,6 +53,7 @@ import com.composables.icons.lucide.R as Lucide
 import dev.loklifay.kitsu.BuildConfig
 import dev.loklifay.kitsu.R
 import dev.loklifay.kitsu.data.datastore.PreferenceKeys
+import dev.loklifay.kitsu.domain.service.AppDataOperation
 import dev.loklifay.kitsu.domain.service.BackupResult
 import dev.loklifay.kitsu.domain.service.ImportResult
 import dev.loklifay.kitsu.domain.service.SettingsExportService
@@ -94,6 +98,7 @@ fun AdvancedSettingsScreen(
     val exportResult by dataViewModel.exportResult.collectAsStateWithLifecycle()
     val cacheCleared by dataViewModel.cacheCleared.collectAsStateWithLifecycle()
     val logCount by dataViewModel.logCount.collectAsStateWithLifecycle()
+    val busy by dataViewModel.busy.collectAsStateWithLifecycle()
     var showResetDialog by remember { mutableStateOf(false) }
     var showClearDataDialog by remember { mutableStateOf(false) }
     // Held as a Uri: the confirmation below outlives the picker.
@@ -269,6 +274,9 @@ fun AdvancedSettingsScreen(
                     subtitle = stringResource(R.string.advanced_import_desc),
                     icon = Lucide.drawable.lucide_ic_file_down,
                     onClick = { importLauncher.launch(arrayOf("*/*")) },
+                    busy = busy,
+                    operation = AppDataOperation.Import,
+                    runningText = R.string.advanced_import_running,
                 )
 
                 SectionNote(
@@ -310,6 +318,9 @@ fun AdvancedSettingsScreen(
                         subtitle = stringResource(R.string.advanced_reset_desc),
                         icon = Lucide.drawable.lucide_ic_rotate_ccw,
                         onClick = { showResetDialog = true },
+                        busy = busy,
+                        operation = AppDataOperation.ResetPreferences,
+                        runningText = R.string.advanced_reset_running,
                     )
                     HorizontalDivider(
                         modifier = Modifier.padding(horizontal = 16.dp),
@@ -320,6 +331,9 @@ fun AdvancedSettingsScreen(
                         subtitle = stringResource(R.string.advanced_clear_data_desc),
                         icon = Lucide.drawable.lucide_ic_trash_2,
                         onClick = { showClearDataDialog = true },
+                        busy = busy,
+                        operation = AppDataOperation.ResetAll,
+                        runningText = R.string.advanced_clear_data_running,
                     )
                 }
             }
@@ -468,14 +482,25 @@ private fun DangerZone(note: String, content: @Composable ColumnScope.() -> Unit
     }
 }
 
+/** While [busy] is set, the row of that operation shows its progress and the others wait, dimmed. */
 @Composable
-private fun DangerRow(title: String, subtitle: String, @DrawableRes icon: Int, onClick: () -> Unit) {
+private fun DangerRow(
+    title: String,
+    subtitle: String,
+    @DrawableRes icon: Int,
+    onClick: () -> Unit,
+    busy: AppDataOperation? = null,
+    operation: AppDataOperation? = null,
+    @StringRes runningText: Int? = null,
+) {
     val error = MaterialTheme.colorScheme.error
+    val running = busy != null && busy == operation
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .settingsSearchTarget(title)
-            .clickable(role = Role.Button, onClick = onClick)
+            .clickable(enabled = busy == null, role = Role.Button, onClick = onClick)
+            .alpha(if (busy == null || running) 1f else DISABLED_ALPHA)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -497,17 +522,21 @@ private fun DangerRow(title: String, subtitle: String, @DrawableRes icon: Int, o
         Column(modifier = Modifier.weight(1f)) {
             Text(text = title, style = MaterialTheme.typography.bodyLarge, color = error)
             Text(
-                text = subtitle,
+                text = if (running && runningText != null) stringResource(runningText) else subtitle,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        Icon(
-            imageVector = lucide(Lucide.drawable.lucide_ic_chevron_right),
-            contentDescription = null,
-            tint = error.copy(alpha = DANGER_BORDER_ALPHA),
-            modifier = Modifier.size(20.dp),
-        )
+        if (running) {
+            CircularProgressIndicator(modifier = Modifier.size(20.dp), color = error, strokeWidth = 2.dp)
+        } else {
+            Icon(
+                imageVector = lucide(Lucide.drawable.lucide_ic_chevron_right),
+                contentDescription = null,
+                tint = error.copy(alpha = DANGER_BORDER_ALPHA),
+                modifier = Modifier.size(20.dp),
+            )
+        }
     }
 }
 
@@ -546,3 +575,4 @@ private const val DANGER_TINT_ALPHA = 0.35f
 private const val DANGER_BORDER_ALPHA = 0.4f
 private const val DANGER_BADGE_ALPHA = 0.12f
 private const val DANGER_DIVIDER_ALPHA = 0.15f
+private const val DISABLED_ALPHA = 0.38f
