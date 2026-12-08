@@ -31,7 +31,7 @@ class QueueItems @Inject constructor(private val service: Service, private val t
      */
     suspend fun resolve(requested: List<MediaItem>): List<MediaItem> {
         val ids = requested.filter { it.localConfiguration == null }.mapNotNull { it.libraryTrackId() }
-        val rows = ids.distinct().chunked(ID_CHUNK).flatMap { trackDao.getTracksByIds(it) }.associateBy { it.id }
+        val rows = trackDao.getTrackMap(ids)
         val resolved = requested.mapNotNull { item ->
             val uri = item.requestMetadata.mediaUri
             when {
@@ -49,7 +49,6 @@ class QueueItems @Inject constructor(private val service: Service, private val t
 
     companion object {
         private const val TAG = "QueueItems"
-        private const val ID_CHUNK = 500
 
         fun needsResolving(items: List<MediaItem>): Boolean = items.any { it.localConfiguration == null }
     }

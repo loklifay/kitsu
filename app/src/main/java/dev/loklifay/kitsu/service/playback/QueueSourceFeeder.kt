@@ -407,7 +407,7 @@ class QueueSourceFeeder @Inject constructor(
     private suspend fun load(walk: Walk, steps: List<Int>): List<MediaItem> = withContext(ioDispatcher) {
         val positions = steps.map(walk.sequence::positionAt)
         val ids = positions.map { walk.sequence.ids[it] }
-        val rows = ids.distinct().chunked(ID_CHUNK).flatMap { trackDao.getTracksByIds(it) }.associateBy { it.id }
+        val rows = trackDao.getTrackMap(ids)
         positions.zip(ids).mapNotNull { (position, id) ->
             rows[id]?.let { items.of(it).fromSource(position, walk.generation) }
         }
@@ -452,8 +452,6 @@ class QueueSourceFeeder @Inject constructor(
     private class Growth(val walk: Walk, val steps: List<Int>, val anchor: Int, val before: Boolean)
 
     private companion object {
-        const val ID_CHUNK = 500
-
         /** How much of a list put next or queued goes in at once: the window's own growth step. */
         val HEAD_STEPS = WindowLimits().chunk
 

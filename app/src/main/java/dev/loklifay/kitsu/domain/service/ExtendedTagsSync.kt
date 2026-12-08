@@ -99,7 +99,7 @@ class ExtendedTagsSync @Inject constructor(
         if (reads.isEmpty()) return
         val byId = reads.associateBy { it.trackId }
         transactions.inTransaction {
-            val rows = byId.keys.chunked(SQL_BIND_CHUNK).flatMap { trackDao.getTracksByIds(it) }
+            val rows = trackDao.getTracksIn(byId.keys)
                 .filter { it.dateModified == byId.getValue(it.id).readFor }
             if (rows.isEmpty()) return@inTransaction
             writeRows(rows, byId)

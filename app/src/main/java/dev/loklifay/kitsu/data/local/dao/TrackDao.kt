@@ -628,6 +628,12 @@ interface TrackDao {
     @Query("SELECT * FROM tracks WHERE id IN (:ids)")
     suspend fun getTracksByIds(ids: List<Long>): List<TrackEntity>
 
+    /** Any number of [ids], read in [SQL_BIND_CHUNK] batches: each found row once, in no particular order. */
+    suspend fun getTracksIn(ids: Collection<Long>): List<TrackEntity> =
+        ids.distinct().chunked(SQL_BIND_CHUNK).flatMap { getTracksByIds(it) }
+
+    suspend fun getTrackMap(ids: Collection<Long>): Map<Long, TrackEntity> = getTracksIn(ids).associateBy { it.id }
+
     @Query("SELECT id, album_id AS albumId, folder_id AS folderId FROM tracks WHERE id IN (:ids)")
     suspend fun getPlacements(ids: List<Long>): List<TrackPlacement>
 

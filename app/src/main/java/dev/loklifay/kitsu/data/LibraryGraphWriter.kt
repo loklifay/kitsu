@@ -220,7 +220,7 @@ class LibraryGraphWriter @Inject constructor(
         val albumIds = mutableSetOf<Long>()
         val albumCache = mutableMapOf<String, Long>()
 
-        for (track in tracksByIds(trackIds)) {
+        for (track in trackDao.getTracksIn(trackIds)) {
             links[track.id] = getOrCreateArtists(track.artist, artistCache)
 
             val identity = albumIdentityOf(
@@ -308,9 +308,6 @@ class LibraryGraphWriter @Inject constructor(
 
     private suspend fun artistIdsOf(trackIds: Collection<Long>): List<Long> =
         trackIds.chunked(SQL_BIND_CHUNK).flatMap { artistDao.getArtistIdsOfTracks(it) }.distinct()
-
-    private suspend fun tracksByIds(ids: Collection<Long>): List<TrackEntity> =
-        ids.chunked(SQL_BIND_CHUNK).flatMap { trackDao.getTracksByIds(it) }
 
     private suspend fun placementsOf(ids: Collection<Long>): List<TrackPlacement> =
         ids.chunked(SQL_BIND_CHUNK).flatMap { trackDao.getPlacements(it) }

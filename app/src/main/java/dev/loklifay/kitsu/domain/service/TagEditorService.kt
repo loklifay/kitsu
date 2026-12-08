@@ -15,7 +15,6 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import dev.loklifay.kitsu.data.LibraryGraphWriter
 import dev.loklifay.kitsu.data.RetagOrigin
 import dev.loklifay.kitsu.data.local.KitsuDatabase
-import dev.loklifay.kitsu.data.local.SQL_BIND_CHUNK
 import dev.loklifay.kitsu.data.local.dao.ExtendedTagsCandidate
 import dev.loklifay.kitsu.data.local.dao.TrackDao
 import dev.loklifay.kitsu.data.local.dao.TrackLoudnessDao
@@ -288,8 +287,7 @@ class TagEditorService @Inject constructor(
         }
     }
 
-    private suspend fun tracksOf(ids: Collection<Long>) =
-        ids.chunked(SQL_BIND_CHUNK).flatMap { trackDao.getTracksByIds(it) }
+    private suspend fun tracksOf(ids: Collection<Long>) = trackDao.getTracksIn(ids)
 
     /** Asks the platform to index a file it does not know yet, which a tag edit needs first. */
     fun requestIndexing(filePath: String) = reindex(listOf(filePath))

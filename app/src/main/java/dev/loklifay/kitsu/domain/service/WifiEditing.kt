@@ -3,7 +3,6 @@ package dev.loklifay.kitsu.domain.service
 import android.content.Context
 import android.net.Uri
 import dagger.hilt.android.qualifiers.ApplicationContext
-import dev.loklifay.kitsu.data.local.SQL_BIND_CHUNK
 import dev.loklifay.kitsu.data.local.dao.TrackDao
 import dev.loklifay.kitsu.data.local.entity.TrackEntity
 import dev.loklifay.kitsu.domain.service.trim.AudioTrimmer
@@ -139,7 +138,7 @@ class WifiEditing @Inject constructor(
      */
     suspend fun trimBatch(trackIds: List<Long>, headMs: Long, tailMs: Long, mode: TrimMode): WebEdit {
         val tracks = withContext(Dispatchers.IO) {
-            val found = trackIds.chunked(SQL_BIND_CHUNK).flatMap { trackDao.getTracksByIds(it) }.associateBy { it.id }
+            val found = trackDao.getTrackMap(trackIds)
             trackIds.mapNotNull { id -> found[id]?.takeIf { it.cue == null } }
         }
         if (tracks.isEmpty() || mode == TrimMode.SPLIT) return WebEdit.Failed(WebEditError.BAD_REQUEST)

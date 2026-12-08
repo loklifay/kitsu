@@ -96,7 +96,7 @@ class LoudnessTagWriter @Inject constructor(
         for (sheet in cueWrites.groupBy { it.target.cueSheet }.values) {
             if (isStopped()) break
             val gains = sheet.associate { it.target.trackId to it.values }
-            val tracks = gains.keys.chunked(SQL_BIND_CHUNK).flatMap { trackDao.getTracksByIds(it) }
+            val tracks = trackDao.getTracksIn(gains.keys)
             val sheetWritten = cueTagWriter.writeReplayGain(tracks, gains).filterIsInstance<CueTagWrite.Written>()
                 .sumOf { it.tracks }
             written += sheetWritten

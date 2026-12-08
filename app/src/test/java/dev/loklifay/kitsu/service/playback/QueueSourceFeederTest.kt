@@ -81,6 +81,8 @@ class QueueSourceFeederTest {
             if (ids.any { it >= OTHER_FIRST_ID }) headGate?.await()
             ids.map(::track)
         }
+        coEvery { getTrackMap(any()) } coAnswers { callOriginal() }
+        coEvery { getTracksIn(any()) } coAnswers { callOriginal() }
     }
     private val castCoordinator = mockk<CastCoordinator> { every { isCasting } returns false }
     private val dispatcher = UnconfinedTestDispatcher()

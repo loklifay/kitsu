@@ -53,8 +53,7 @@ class TrackRepositoryImpl @Inject constructor(
     override fun getById(id: Long): Flow<Track?> = trackDao.getById(id).map { it?.toDomain() }
 
     override suspend fun getByIds(ids: List<Long>): List<Track> = withContext(Dispatchers.Default) {
-        // A day of history can name more tracks than SQLite will bind in one statement.
-        ids.chunked(SQL_BIND_CHUNK).flatMap { batch -> trackDao.getTracksByIds(batch).map { it.toDomain() } }
+        trackDao.getTracksIn(ids).map { it.toDomain() }
     }
 
     override fun getFavorites(limit: Int): Flow<List<Track>> =

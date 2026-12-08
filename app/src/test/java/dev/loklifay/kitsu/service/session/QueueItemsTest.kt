@@ -31,7 +31,10 @@ class QueueItemsTest {
     private val service = mockk<Service> {
         every { getString(any()) } answers { context.getString(firstArg()) }
     }
-    private val trackDao = mockk<TrackDao>()
+    private val trackDao = mockk<TrackDao> {
+        coEvery { getTrackMap(any()) } coAnswers { callOriginal() }
+        coEvery { getTracksIn(any()) } coAnswers { callOriginal() }
+    }
     private val items = QueueItems(service, trackDao)
 
     private fun track(id: Long) = TrackEntity(

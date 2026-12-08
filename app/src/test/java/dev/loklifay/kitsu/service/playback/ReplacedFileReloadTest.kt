@@ -73,6 +73,8 @@ class ReplacedFileReloadTest {
         val trackDao = mockk<TrackDao> {
             coEvery { getTrackById(TRACK) } returns row
             coEvery { getTracksByIds(any()) } answers { firstArg<List<Long>>().mapNotNull(moved::get) }
+            coEvery { getTrackMap(any()) } coAnswers { callOriginal() }
+            coEvery { getTracksIn(any()) } coAnswers { callOriginal() }
         }
         val queueItems = mockk<QueueItems> {
             every { of(row) } returns item(TRACK)

@@ -5,9 +5,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import dagger.hilt.android.scopes.ServiceScoped
-import dev.loklifay.kitsu.data.local.SQL_BIND_CHUNK
 import dev.loklifay.kitsu.data.local.dao.TrackDao
-import dev.loklifay.kitsu.data.local.entity.TrackEntity
 import dev.loklifay.kitsu.di.IoDispatcher
 import dev.loklifay.kitsu.domain.service.RelocatedFiles
 import dev.loklifay.kitsu.domain.service.Relocation
@@ -85,9 +83,7 @@ class ReplacedFileReload @Inject constructor(
                 .filter { relocation.covers(it) }
                 .mapNotNullTo(HashSet()) { it.libraryTrackId() }
             if (ids.isEmpty()) return@launch
-            val rows = withContext(ioDispatcher) {
-                ids.chunked(SQL_BIND_CHUNK).flatMap { trackDao.getTracksByIds(it) }
-            }.associateBy(TrackEntity::id)
+            val rows = withContext(ioDispatcher) { trackDao.getTrackMap(ids) }
             val items = rows.mapValues { (_, row) -> queueItems.of(row) }
             replaceAll(
                 player,
