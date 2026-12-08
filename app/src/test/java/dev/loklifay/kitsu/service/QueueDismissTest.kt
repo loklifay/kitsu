@@ -162,8 +162,25 @@ class QueueDismissTest {
         verify(exactly = 0) { browser.addMediaItems(any()) }
     }
 
+    @Test
+    fun `a track queued behind a play is not added to the queue switched to meanwhile`() {
+        rowsGate = CompletableDeferred()
+        val sent = mutableListOf<Boolean>()
+
+        queue.playIds(longArrayOf(1, 2), startIndex = 0)
+        queue.insertions.addToQueue(tracks(LIBRARY_SIZE).subList(9, 10)) { sent += it }
+        scheduler.runCurrent()
+        queue.switchQueue(OTHER_QUEUE_ID)
+        rowsGate?.complete(Unit)
+        scheduler.advanceUntilIdle()
+
+        verify(exactly = 0) { browser.addMediaItems(any()) }
+        assertEquals(listOf(false), sent)
+    }
+
     private companion object {
         const val LIBRARY_SIZE = 20
         const val QUEUE_ID = 1L
+        const val OTHER_QUEUE_ID = 2L
     }
 }

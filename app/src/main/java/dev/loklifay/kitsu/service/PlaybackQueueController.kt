@@ -359,8 +359,9 @@ class PlaybackQueueController(
             deferUntilConnected(PendingAction(run = { switchQueue(queueId) }))
             return
         }
-        // What the leaving queue was still loading must not land in the next one.
+        // What the leaving queue was still loading or about to insert must not land in the next one.
         cancelReplacement()
+        insertions.cancelPending()
         ctrl.sendCustomCommand(
             SessionCommand(Constants.CUSTOM_ACTION_SWITCH_QUEUE, Bundle.EMPTY),
             Bundle().apply { putLong(Constants.EXTRA_QUEUE_ID, queueId) },
