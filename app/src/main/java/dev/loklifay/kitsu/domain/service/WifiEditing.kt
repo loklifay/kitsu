@@ -11,6 +11,7 @@ import dev.loklifay.kitsu.domain.service.trim.TrimMode
 import dev.loklifay.kitsu.domain.service.trim.TrimPlan
 import dev.loklifay.kitsu.domain.service.trim.TrimResult
 import dev.loklifay.kitsu.domain.service.trim.TrimWorker
+import dev.loklifay.kitsu.domain.service.trim.trimDetailBars
 import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -99,11 +100,10 @@ class WifiEditing @Inject constructor(
     /** The editor's waveform at the app editor's resolution: about one bar per 25 ms. */
     suspend fun trimSourceOf(trackId: Long): WebTrimSource? {
         val track = withContext(Dispatchers.IO) { fileTrack(trackId) } ?: return null
-        val bars = (track.duration / DETAIL_MS_PER_BAR).toInt().coerceIn(MIN_DETAIL_BARS, MAX_DETAIL_BARS)
         return WebTrimSource(
             durationMs = track.duration,
             lossless = audioTrimmer.supportFor(track.filePath).lossless,
-            peaks = waveformCacheService.getDetailedWaveform(track.filePath, bars),
+            peaks = waveformCacheService.getDetailedWaveform(track.filePath, trimDetailBars(track.duration)),
         )
     }
 
@@ -184,9 +184,6 @@ class WifiEditing @Inject constructor(
 
     private companion object {
         const val COVER_UPLOAD_PREFIX = "wifi-cover-"
-        const val DETAIL_MS_PER_BAR = 25L
-        const val MIN_DETAIL_BARS = 1_000
-        const val MAX_DETAIL_BARS = 20_000
     }
 }
 
@@ -199,16 +196,7 @@ data class WebTrimSource(val durationMs: Long, val lossless: Boolean, val peaks:
 
 /** What the editor chose, in milliseconds of the source; [cuts] are pairs of start and end. */
 data class WebTrimSpec(val startMs: Long, val endMs: Long, val cuts: List<LongRange>, val mode: TrimMode) {
-    fun planFor(durationMs: Long): TrimPlan = TrimPlan.of(
-        sourceDurationUs = durationMs * MICROS_PER_MILLI,
-        startUs = startMs * MICROS_PER_MILLI,
-        endUs = endMs * MICROS_PER_MILLI,
-        cuts = cuts.map { it.first * MICROS_PER_MILLI..it.last * MICROS_PER_MILLI },
-    )
-
-    private companion object {
-        const val MICROS_PER_MILLI = 1_000L
-    }
+    fun planFor(durationMs: Long): TrimPlan = TrimPlan.ofMillis(durationMs, startMs, endMs, cuts)
 }
 
 sealed interface WebEdit {

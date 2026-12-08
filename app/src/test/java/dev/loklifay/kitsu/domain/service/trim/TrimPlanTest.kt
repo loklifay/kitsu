@@ -73,4 +73,29 @@ class TrimPlanTest {
             pieces.map { it.spans },
         )
     }
+
+    @Test
+    fun `a plan in milliseconds is the same plan in microseconds`() {
+        val cases = listOf(
+            TrimPlan.ofMillis(100, 0, 100) to TrimPlan.of(100_000, 0, 100_000),
+            TrimPlan.ofMillis(100, 0, 250) to TrimPlan.of(100_000, 0, 250_000),
+            TrimPlan.ofMillis(100, 10, 90, listOf(20L..40L, 30L..50L)) to
+                TrimPlan.of(100_000, 10_000, 90_000, listOf(20_000L..40_000L, 30_000L..50_000L)),
+            TrimPlan.ofMillis(100, 10, 100, listOf(40L..45L, 80L..100L)) to
+                TrimPlan.of(100_000, 10_000, 100_000, listOf(40_000L..45_000L, 80_000L..100_000L)),
+        )
+
+        cases.forEach { (millis, micros) -> assertEquals(micros.spans, millis.spans) }
+        assertEquals(listOf(KeptSpan(0, TrimPlan.OPEN_END)), cases[1].first.spans)
+    }
+
+    @Test
+    fun `the fine waveform has a bar per 25 ms within its bounds`() {
+        assertEquals(1_000, trimDetailBars(0))
+        assertEquals(1_000, trimDetailBars(25_000))
+        assertEquals(1_001, trimDetailBars(25_025))
+        assertEquals(19_999, trimDetailBars(499_975))
+        assertEquals(20_000, trimDetailBars(500_000))
+        assertEquals(20_000, trimDetailBars(3_600_000))
+    }
 }

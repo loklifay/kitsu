@@ -20,6 +20,7 @@ import dev.loklifay.kitsu.domain.service.trim.TrimPeaks
 import dev.loklifay.kitsu.domain.service.trim.TrimPlan
 import dev.loklifay.kitsu.domain.service.trim.TrimResult
 import dev.loklifay.kitsu.domain.service.trim.TrimmedLyrics
+import dev.loklifay.kitsu.domain.service.trim.trimDetailBars
 import dev.loklifay.kitsu.service.PlaybackManager
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
@@ -77,11 +78,13 @@ data class TrimEditorState(
     /** How many of the files a save writes the library would refuse, being shorter than [libraryMinMs]. */
     fun filesShorterThan(libraryMinMs: Long): Int {
         if (libraryMinMs <= 0 || !edited) return 0
-        val lengths = TrimPlan.of(durationMs, startMs, endMs, cuts).spans
-            .map { it.endUs.coerceAtMost(durationMs) - it.startUs }
+        val sourceUs = durationMs * TrimPlan.MICROS_PER_MILLI
+        val minUs = libraryMinMs * TrimPlan.MICROS_PER_MILLI
+        val lengths = TrimPlan.ofMillis(durationMs, startMs, endMs, cuts).spans
+            .map { it.endUs.coerceAtMost(sourceUs) - it.startUs }
         return when {
-            mode == TrimMode.SPLIT -> lengths.count { it < libraryMinMs }
-            lengths.sum() < libraryMinMs -> 1
+            mode == TrimMode.SPLIT -> lengths.count { it < minUs }
+            lengths.sum() < minUs -> 1
             else -> 0
         }
     }
@@ -165,8 +168,7 @@ class TrimEditorViewModel @Inject constructor(
         // One decode for both shapes; a cached coarse one shows at once while the fine one decodes.
         detailJob = viewModelScope.launch {
             waveformCacheService.cachedWaveform(track.filePath)?.let { showCoarse(track, it) }
-            val bars = (track.duration / DETAIL_MS_PER_BAR).toInt().coerceIn(MIN_DETAIL_BARS, MAX_DETAIL_BARS)
-            val waveforms = waveformCacheService.getWaveformWithDetail(track.filePath, bars)
+            val waveforms = waveformCacheService.getWaveformWithDetail(track.filePath, trimDetailBars(track.duration))
             waveforms.coarse?.let { showCoarse(track, it) }
             _detailedPeaks.value = waveforms.detailed
         }
@@ -336,12 +338,8 @@ class TrimEditorViewModel @Inject constructor(
         }
     }
 
-    private fun planOf(state: TrimEditorState): TrimPlan = TrimPlan.of(
-        sourceDurationUs = state.durationMs * MICROS_PER_MILLI,
-        startUs = state.startMs * MICROS_PER_MILLI,
-        endUs = state.endMs * MICROS_PER_MILLI,
-        cuts = state.cuts.map { it.first * MICROS_PER_MILLI..it.last * MICROS_PER_MILLI },
-    )
+    private fun planOf(state: TrimEditorState): TrimPlan =
+        TrimPlan.ofMillis(state.durationMs, state.startMs, state.endMs, state.cuts)
 
     /** Frees the preview player and the fine waveform. */
     fun close() {
@@ -372,10 +370,6 @@ class TrimEditorViewModel @Inject constructor(
     private companion object {
         const val MIN_KEPT_MS = 100L
         const val DEFAULT_CUT_MS = 5_000L
-        const val DETAIL_MS_PER_BAR = 25L
-        const val MIN_DETAIL_BARS = 1_000
-        const val MAX_DETAIL_BARS = 20_000
-        const val MICROS_PER_MILLI = 1_000L
     }
 }
 

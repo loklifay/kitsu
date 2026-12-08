@@ -49,11 +49,25 @@ class TrimPlan private constructor(val spans: List<KeptSpan>) {
             return TrimPlan(spans.filter { it.durationUs > 0 })
         }
 
+        /** [of] for an editor that works in milliseconds of the source. */
+        fun ofMillis(
+            sourceDurationMs: Long,
+            startMs: Long,
+            endMs: Long,
+            cuts: List<LongRange> = emptyList(),
+        ): TrimPlan = of(
+            sourceDurationUs = sourceDurationMs * MICROS_PER_MILLI,
+            startUs = startMs * MICROS_PER_MILLI,
+            endUs = endMs * MICROS_PER_MILLI,
+            cuts = cuts.map { it.first * MICROS_PER_MILLI..it.last * MICROS_PER_MILLI },
+        )
+
         /** The batch form: [headUs] off the start and [tailUs] off the end. */
         fun edges(sourceDurationUs: Long, headUs: Long, tailUs: Long): TrimPlan =
             of(sourceDurationUs, startUs = headUs, endUs = sourceDurationUs - tailUs)
 
         const val OPEN_END = Long.MAX_VALUE
+        const val MICROS_PER_MILLI = 1_000L
 
         private fun KeptSpan.minus(cutStart: Long, cutEnd: Long): List<KeptSpan> = when {
             cutEnd <= startUs || cutStart >= endUs -> listOf(this)
