@@ -3,6 +3,7 @@ package dev.loklifay.kitsu.ui.viewmodels
 import android.net.Uri
 import app.cash.turbine.test
 import dev.loklifay.kitsu.domain.model.Track
+import dev.loklifay.kitsu.domain.service.DeleteJournal
 import dev.loklifay.kitsu.domain.service.TrackDeletion
 import dev.loklifay.kitsu.ui.ConsentKind
 import dev.loklifay.kitsu.ui.ConsentOutcome
@@ -14,6 +15,8 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import java.io.File
+import java.nio.file.Files
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -22,6 +25,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 
@@ -34,6 +38,7 @@ class TrackDeleteViewModelTest {
         coEvery { delete(any(), any()) } answers { firstArg<Collection<Long>>().toSet() }
         coEvery { forgetDeleted(any()) } answers { firstArg<Map<Long, String>>().keys }
     }
+    private val journalDir = Files.createTempDirectory("kitsu-delete-journal").toFile()
     private val consent = mockk<MediaStoreConsent>()
     private val storage = mockk<SharedStorage> {
         every { deletesDirectly() } returns false
@@ -50,10 +55,12 @@ class TrackDeleteViewModelTest {
     @AfterEach
     fun tearDown() {
         Dispatchers.resetMain()
+        journalDir.deleteRecursively()
     }
 
     private fun viewModel() = TrackDeleteViewModel(
         trackDeletion = trackDeletion,
+        deleteJournal = DeleteJournal(File(journalDir, "journal"), trackDeletion),
         consent = consent,
         storage = storage,
         playbackManager = mockk(relaxed = true),
@@ -131,6 +138,40 @@ class TrackDeleteViewModelTest {
 
         coVerify(exactly = 1) { trackDeletion.delete(listOf(UNINDEXED.id), emptyMap()) }
     }
+
+    @Test
+    fun `a batch is journalled before its dialog and cleared once its consent is handled`() = runTest(dispatcher) {
+        var journalledDuringAsk = 0
+        coEvery { consent.ask(ConsentKind.DELETE, asked(INDEXED_URI), any()) } coAnswers {
+            thirdArg<suspend (List<Uri>) -> Boolean>().invoke(listOf(INDEXED_URI))
+            journalledDuringAsk = journalEntries()
+            ConsentOutcome(listOf(listOf(INDEXED_URI)), refused = false)
+        }
+
+        viewModel().delete(listOf(INDEXED), emptyMap())
+        testScheduler.advanceUntilIdle()
+
+        assertEquals(1, journalledDuringAsk)
+        assertEquals(0, journalEntries())
+        coVerify(exactly = 1) { trackDeletion.forgetDeleted(mapOf(INDEXED.id to INDEXED.filePath)) }
+    }
+
+    @Test
+    fun `a refused batch leaves nothing in the journal`() = runTest(dispatcher) {
+        var asked = false
+        coEvery { consent.ask(ConsentKind.DELETE, asked(INDEXED_URI), any()) } coAnswers {
+            asked = thirdArg<suspend (List<Uri>) -> Boolean>().invoke(listOf(INDEXED_URI))
+            ConsentOutcome(emptyList(), refused = true)
+        }
+
+        viewModel().delete(listOf(INDEXED), emptyMap())
+        testScheduler.advanceUntilIdle()
+
+        assertTrue(asked)
+        assertEquals(0, journalEntries())
+    }
+
+    private fun journalEntries() = File(journalDir, "journal").list().orEmpty().size
 
     private fun MockKMatcherScope.asked(vararg uris: Uri) = match<Collection<Uri>> { it.toList() == uris.toList() }
 

@@ -13,6 +13,7 @@ import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
+import dagger.Lazy
 import dagger.hilt.android.HiltAndroidApp
 import dev.loklifay.kitsu.data.LibraryGraphWriter
 import dev.loklifay.kitsu.data.datastore.PreferenceKeys
@@ -28,6 +29,7 @@ import dev.loklifay.kitsu.domain.model.LoudnessSource
 import dev.loklifay.kitsu.domain.repository.PlaylistRepository
 import dev.loklifay.kitsu.domain.service.AppIconManager
 import dev.loklifay.kitsu.domain.service.ArtworkCacheService
+import dev.loklifay.kitsu.domain.service.DeleteJournal
 import dev.loklifay.kitsu.domain.service.ErrorLoggingService
 import dev.loklifay.kitsu.domain.service.ExtendedTagsSync
 import dev.loklifay.kitsu.domain.service.HapticService
@@ -37,6 +39,7 @@ import dev.loklifay.kitsu.domain.service.PendingDeletions
 import dev.loklifay.kitsu.domain.service.PlaylistShortcutService
 import dev.loklifay.kitsu.domain.service.ReplayGainState
 import dev.loklifay.kitsu.domain.service.replace.InterruptedWrites
+import dev.loklifay.kitsu.service.PlaybackManager
 import dev.loklifay.kitsu.ui.components.common.ToastCategory
 import dev.loklifay.kitsu.ui.components.common.ToastManager
 import dev.loklifay.kitsu.ui.viewmodels.drawsWaveform
@@ -63,6 +66,7 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 @HiltAndroidApp
 class KitsuApplication :
@@ -128,6 +132,12 @@ class KitsuApplication :
     lateinit var interruptedWrites: InterruptedWrites
 
     @Inject
+    lateinit var deleteJournal: DeleteJournal
+
+    @Inject
+    lateinit var playbackManager: Lazy<PlaybackManager>
+
+    @Inject
     lateinit var replayGainState: ReplayGainState
 
     @Inject
@@ -166,6 +176,7 @@ class KitsuApplication :
         applicationScope.launch(Dispatchers.IO) { errorLoggingService.cleanupOldLogs() }
         // Every process start: a file damaged mid-write may be played from a widget before the UI opens.
         applicationScope.launch(Dispatchers.IO) { interruptedWrites.settle() }
+        settleInterruptedDeletes()
         applicationScope.launch(Dispatchers.IO) { artworkCacheService.migrateLegacyCache() }
         observePreferences()
         autoScanSchedule.start()
@@ -336,6 +347,16 @@ class KitsuApplication :
     }
 
     private fun hasMediaPermission(): Boolean = mediaAccess.granted.value
+
+    /** Without media access every file reads as missing, so a leftover delete waits for it. */
+    private fun settleInterruptedDeletes() {
+        if (!hasMediaPermission()) return
+        applicationScope.launch {
+            runCatching { withContext(Dispatchers.IO) { deleteJournal.reconcile() } }
+                .onSuccess { if (it.isNotEmpty()) playbackManager.get().queue.removals.removeTracksById(it) }
+                .onFailure { KitsuLog.w("KitsuApplication", "Settling interrupted deletes failed", it) }
+        }
+    }
 
     private fun initPrivacyAutoClear() {
         applicationScope.launch(Dispatchers.IO) {

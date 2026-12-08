@@ -7,6 +7,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import dev.loklifay.kitsu.di.IoDispatcher
 import dev.loklifay.kitsu.domain.model.Track
 import dev.loklifay.kitsu.domain.model.ownsFile
+import dev.loklifay.kitsu.domain.service.DeleteJournal
 import dev.loklifay.kitsu.domain.service.FileVersion
 import dev.loklifay.kitsu.domain.service.TrackDeletion
 import dev.loklifay.kitsu.service.PlaybackManager
@@ -47,6 +48,7 @@ class PendingDirectDelete(val tracks: List<Track>, val unchanged: Map<String, Fi
 @HiltViewModel
 class TrackDeleteViewModel @Inject constructor(
     private val trackDeletion: TrackDeletion,
+    private val deleteJournal: DeleteJournal,
     private val consent: MediaStoreConsent,
     private val storage: SharedStorage,
     private val playbackManager: PlaybackManager,
@@ -105,8 +107,14 @@ class TrackDeleteViewModel @Inject constructor(
     ) {
         val total = storeUris.size + direct.size
         var changed = false
-        val outcome = consent.ask(ConsentKind.DELETE, storeUris.keys) {
-            withContext(ioDispatcher) { stillAsChecked(unchanged) }.also { changed = !it }
+        val journalled = mutableListOf<String>()
+        val outcome = consent.ask(ConsentKind.DELETE, storeUris.keys) { batch ->
+            withContext(ioDispatcher) {
+                stillAsChecked(unchanged).also { asChecked ->
+                    changed = !asChecked
+                    if (asChecked) deleteJournal.record(batch.pathsIn(storeUris))?.let(journalled::add)
+                }
+            }
         }
         val approved = outcome.granted.flatten().map(storeUris::getValue)
         if (approved.isNotEmpty()) {
@@ -115,6 +123,7 @@ class TrackDeleteViewModel @Inject constructor(
             }
             playbackManager.queue.removals.removeTracksById(forgotten)
         }
+        withContext(ioDispatcher) { deleteJournal.clear(journalled) }
         if (changed) _events.emit(TrackDeleteEvent.ChangedKept(storeUris.size - approved.size))
         if (outcome.refused) {
             if (approved.isNotEmpty()) _events.emit(TrackDeleteEvent.Partly(approved.size, total))
@@ -147,6 +156,9 @@ class TrackDeleteViewModel @Inject constructor(
 
     private fun stillAsChecked(unchanged: Map<String, FileVersion>): Boolean =
         unchanged.all { (path, version) -> FileVersion.of(File(path)) == version }
+
+    private fun List<Uri>.pathsIn(storeUris: Map<Uri, Track>): Map<Long, String> =
+        associate { uri -> storeUris.getValue(uri).let { it.id to it.filePath } }
 
     private companion object {
         const val EVENT_BUFFER = 4
