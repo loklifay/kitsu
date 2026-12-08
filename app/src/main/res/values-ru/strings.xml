@@ -1307,6 +1307,7 @@
     <string name="advanced_backup">Резервное копирование</string>
     <string name="advanced_export">Экспорт настроек (.ks)</string>
     <string name="advanced_export_desc">Настройки, плейлисты, избранное, история прослушиваний, закладки, очереди и профили звука</string>
+    <string name="advanced_export_running">Экспорт...</string>
     <string name="advanced_import">Импорт настроек (.ks)</string>
     <string name="advanced_import_desc">Восстановить их из файла .ks</string>
     <string name="advanced_import_running">Импорт копии...</string>

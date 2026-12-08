@@ -65,7 +65,7 @@ class AppDataViewModel @Inject constructor(
     private val _backupResult = MutableStateFlow<BackupResult?>(null)
     val backupResult: StateFlow<BackupResult?> = _backupResult.asStateFlow()
 
-    /** The import or reset under way; the screen holds the others back until it ends. */
+    /** The export, import or reset under way; the screen holds the others back until it ends. */
     val busy: StateFlow<AppDataOperation?> = appDataOperations.busy
 
     /** The caches only: stored covers are library data the rows point at, not a cache. */
@@ -90,9 +90,12 @@ class AppDataViewModel @Inject constructor(
         launchOperation(AppDataOperation.ResetAll, backupFirst) { appDataReset.resetAll() }
     }
 
-    /** Opened and closed here, off the main thread; a document that gives no stream is a failed export. */
+    /**
+     * Opened and closed here, off the main thread and on the application scope, so leaving the screen cannot
+     * cut the file short; a document that gives no stream is a failed export.
+     */
     fun exportSettings(openStream: () -> OutputStream?) {
-        viewModelScope.launch(ioDispatcher) {
+        applicationScope.launch(ioDispatcher) {
             val written = userFile(TAG, "Settings export") {
                 openStream()?.use { settingsExportService.exportToStream(it) }
             }

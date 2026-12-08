@@ -52,9 +52,16 @@ class SettingsExportService @Inject constructor(
     // Not pretty-printed: the listening history runs to tens of thousands of entries.
     private val json = Json { ignoreUnknownKeys = true }
 
+    /**
+     * Runs as an [AppDataOperation.Export], so the file holds one state of the data; the safety backup an
+     * import or a reset writes first is part of that operation.
+     */
+    suspend fun exportToStream(outputStream: OutputStream): Boolean =
+        operations.run(AppDataOperation.Export) { export(outputStream) }
+
     @OptIn(ExperimentalSerializationApi::class)
     @Suppress("TooGenericExceptionCaught") // any IO/serialisation failure is reported as "export failed"
-    suspend fun exportToStream(outputStream: OutputStream): Boolean = withContext(Dispatchers.IO) {
+    private suspend fun export(outputStream: OutputStream): Boolean = withContext(Dispatchers.IO) {
         try {
             val prefs = dataStore.data.first()
             val prefsMap = mutableMapOf<String, String>()

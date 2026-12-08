@@ -6,6 +6,7 @@ import dev.loklifay.kitsu.domain.service.ImportResult
 import dev.loklifay.kitsu.domain.service.SettingsExportService
 import io.mockk.coEvery
 import io.mockk.mockk
+import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -20,12 +21,16 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 
-/** An import stopped between its library write and its settings write leaves the two out of step. */
+/**
+ * An import stopped between its library write and its settings write leaves the two out of step; an export
+ * stopped mid-write leaves a file that cannot be read back.
+ */
 @OptIn(ExperimentalCoroutinesApi::class)
 class AppDataOperationScopeTest {
 
     private val dispatcher = StandardTestDispatcher()
     private val importGate = CompletableDeferred<Unit>()
+    private val exportGate = CompletableDeferred<Unit>()
     private val imported = ImportResult.Success(
         prefsRestored = 1,
         playlistsRestored = 0,
@@ -36,6 +41,10 @@ class AppDataOperationScopeTest {
         coEvery { importFromStream(any()) } coAnswers {
             importGate.await()
             imported
+        }
+        coEvery { exportToStream(any()) } coAnswers {
+            exportGate.await()
+            true
         }
     }
     private lateinit var viewModel: AppDataViewModel
@@ -72,5 +81,17 @@ class AppDataOperationScopeTest {
         testScheduler.advanceUntilIdle()
 
         assertEquals(imported, viewModel.importResult.value)
+    }
+
+    @Test
+    fun `an export goes on after its screen is gone`() = runTest(dispatcher) {
+        viewModel.exportSettings { ByteArrayOutputStream() }
+        testScheduler.advanceUntilIdle()
+
+        viewModel.viewModelScope.cancel()
+        exportGate.complete(Unit)
+        testScheduler.advanceUntilIdle()
+
+        assertEquals(true, viewModel.exportResult.value)
     }
 }

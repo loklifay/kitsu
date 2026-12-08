@@ -12,16 +12,17 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-/** The operations that rewrite the stored data wholesale; they run one at a time. */
+/** The operations on the stored data as a whole; they run one at a time. */
 sealed interface AppDataOperation {
+    data object Export : AppDataOperation
     data object Import : AppDataOperation
     data object ResetPreferences : AppDataOperation
     data object ResetAll : AppDataOperation
 }
 
 /**
- * Runs imports and resets one after another, each from its first step to its last: a reset that
- * finished must not be followed by the rest of an import that started before it.
+ * Runs exports, imports and resets one at a time, each whole: no reset lands inside an import,
+ * and no export reads half of the data before a reset and half after it.
  */
 @Singleton
 class AppDataOperations @Inject constructor() {

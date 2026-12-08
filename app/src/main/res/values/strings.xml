@@ -1358,6 +1358,7 @@
     <string name="advanced_backup">Backup</string>
     <string name="advanced_export">Export settings (.ks)</string>
     <string name="advanced_export_desc">Settings, playlists, favourites, listening history, bookmarks, queues and audio profiles</string>
+    <string name="advanced_export_running">Exporting...</string>
     <string name="advanced_import">Import settings (.ks)</string>
     <string name="advanced_import_desc">Restore them from a .ks file</string>
     <string name="advanced_import_running">Importing the backup...</string>

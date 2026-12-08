@@ -261,11 +261,20 @@ fun AdvancedSettingsScreen(
 
         item {
             SettingsSection(title = stringResource(R.string.advanced_backup)) {
+                val exporting = busy == AppDataOperation.Export
                 SettingsTile(
                     title = stringResource(R.string.advanced_export),
                     icon = lucide(Lucide.drawable.lucide_ic_file_up),
-                    subtitle = stringResource(R.string.advanced_export_desc),
-                    onClick = { exportLauncher.launch("kitsu_${LocalDate.now()}.ks") },
+                    subtitle = stringResource(
+                        if (exporting) R.string.advanced_export_running else R.string.advanced_export_desc,
+                    ),
+                    enabled = busy == null || exporting,
+                    onClick = { exportLauncher.launch("kitsu_${LocalDate.now()}.ks") }.takeIf { busy == null },
+                    trailing = if (exporting) {
+                        { CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp) }
+                    } else {
+                        null
+                    },
                 )
 
                 // Red like the danger zone: an import replaces the library state it restores into.
