@@ -105,7 +105,7 @@ android {
     }
 
     androidResources {
-        // Only the app's own locales; keep in step with res/xml/locales_config.xml and the language menu.
+        // Only the app's own locales; keep in step with res/xml/locales_config.xml, the language menu and AppLanguage.
         localeFilters += listOf("en", "ru")
         // OkHttp reads its public suffix list only to parse cookies, and no client here has a CookieJar.
         // A CookieJar added later needs this line gone, or the first Set-Cookie it parses throws.

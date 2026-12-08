@@ -112,6 +112,11 @@ class WidgetPublisher @Inject constructor(
         push(placed(allWidgets))
     }
 
+    suspend fun refreshLanguage(languageTags: String) {
+        context.widgetDataStore.edit { it[WidgetStateKeys.LOCALES] = languageTags }
+        push(placed(allWidgets))
+    }
+
     /** The look the widgets draw in, written beside the playback state and read from the settings on every publish. */
     private suspend fun writeLook(artworkUri: String?) {
         val appearance = preferences.appearancePreferences.first()

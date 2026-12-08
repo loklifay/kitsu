@@ -2,6 +2,7 @@ package dev.loklifay.kitsu.service
 
 import android.annotation.SuppressLint
 import android.app.PendingIntent
+import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.service.quicksettings.Tile
@@ -10,6 +11,7 @@ import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import com.google.common.util.concurrent.ListenableFuture
 import dev.loklifay.kitsu.MainActivity
+import dev.loklifay.kitsu.util.AppLanguage
 
 /**
  * Shared tile base. The controller is held while the shade is open: a tile must show the session state
@@ -31,6 +33,10 @@ abstract class SessionTileService : TileService() {
 
     /** Runs on tap, once the session is there. Returns false to open the app instead. */
     protected abstract fun act(controller: MediaController): Boolean
+
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(AppLanguage.wrap(newBase))
+    }
 
     override fun onStartListening() {
         super.onStartListening()

@@ -69,11 +69,11 @@ import dev.loklifay.kitsu.ui.screens.trim.TrackTrimmerHost
 import dev.loklifay.kitsu.ui.theme.MotionLevel
 import dev.loklifay.kitsu.ui.theme.currentMotion
 import dev.loklifay.kitsu.ui.theme.isDark
+import dev.loklifay.kitsu.util.AppLanguage
 import dev.loklifay.kitsu.util.Constants
 import dev.loklifay.kitsu.util.KitsuLog
 import dev.loklifay.kitsu.util.MediaAccess
 import dev.loklifay.kitsu.widget.WidgetActionReceiver
-import java.util.Locale
 import javax.inject.Inject
 import kotlinx.coroutines.launch
 
@@ -86,10 +86,6 @@ class MainActivity : ComponentActivity() {
     private var isPipEnabled by mutableStateOf(false)
 
     companion object {
-        private const val LOCALE_PREFS = "kitsu_locale"
-        private const val KEY_APP_LANGUAGE = "app_language"
-        private const val LANG_SYSTEM = "system"
-
         private const val TAG = "MainActivity"
 
         private const val SEEK_STEP_MS = 10_000L
@@ -119,20 +115,12 @@ class MainActivity : ComponentActivity() {
     @Inject
     lateinit var mediaAccess: MediaAccess
 
-    private var currentLanguage: String = "system"
-    private var systemLocale: Locale = Locale.getDefault()
+    private var builtInLanguage = AppLanguage.SYSTEM
     private var inPipMode by mutableStateOf(false)
 
     override fun attachBaseContext(newBase: Context) {
-        systemLocale = newBase.resources.configuration.locales[0]
-        val cachedLang = newBase.getSharedPreferences(LOCALE_PREFS, Context.MODE_PRIVATE)
-            .getString(KEY_APP_LANGUAGE, LANG_SYSTEM) ?: LANG_SYSTEM
-        currentLanguage = cachedLang
-        val locale = if (cachedLang == LANG_SYSTEM) systemLocale else Locale.forLanguageTag(cachedLang)
-        Locale.setDefault(locale)
-        val config = Configuration(newBase.resources.configuration)
-        config.setLocale(locale)
-        super.attachBaseContext(newBase.createConfigurationContext(config))
+        builtInLanguage = AppLanguage.applied.value
+        super.attachBaseContext(AppLanguage.wrap(newBase, builtInLanguage))
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -157,9 +145,7 @@ class MainActivity : ComponentActivity() {
             .collectAsStateWithLifecycle(initialValue = AppearancePreferences())
         val accessibilityPrefs by userPreferencesRepository.accessibilityPreferences
             .collectAsStateWithLifecycle(initialValue = AccessibilityPreferences())
-        // Null until DataStore answers: a placeholder "system" taken for a choice recreated the activity in a loop.
-        val langPrefs by userPreferencesRepository.languagePreferences
-            .collectAsStateWithLifecycle(initialValue = null)
+        val appliedLanguage by AppLanguage.applied.collectAsStateWithLifecycle()
         val behaviorPrefs by userPreferencesRepository.behaviorPreferences
             .collectAsStateWithLifecycle(initialValue = BehaviorPreferences())
 
@@ -207,14 +193,9 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        val appLanguage = langPrefs?.appLanguage
-        LaunchedEffect(appLanguage) {
-            languageToApply(stored = appLanguage, applied = currentLanguage)?.let { language ->
-                currentLanguage = language
-                getSharedPreferences(LOCALE_PREFS, Context.MODE_PRIVATE)
-                    .edit().putString(KEY_APP_LANGUAGE, language).apply()
-                recreate()
-            }
+        // Moves only below API 33; from 33 the system recreates the activity on a per-app locale change.
+        LaunchedEffect(appliedLanguage) {
+            languageToApply(stored = appliedLanguage, applied = builtInLanguage)?.let { recreate() }
         }
 
         LaunchedEffect(privacyPrefs.hideFromRecents) {
@@ -412,5 +393,5 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-/** The language to switch to, or null: nothing stored yet, or already the one this activity was built with. */
+/** The language to switch to, or null: nothing applied yet, or already the one this activity was built with. */
 internal fun languageToApply(stored: String?, applied: String): String? = stored?.takeIf { it != applied }

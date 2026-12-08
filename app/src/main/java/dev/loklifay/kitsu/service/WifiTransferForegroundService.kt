@@ -4,6 +4,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
@@ -17,6 +18,7 @@ import dev.loklifay.kitsu.R
 import dev.loklifay.kitsu.domain.model.ErrorCategory
 import dev.loklifay.kitsu.domain.service.ServerState
 import dev.loklifay.kitsu.domain.service.WifiTransferService
+import dev.loklifay.kitsu.util.AppLanguage
 import dev.loklifay.kitsu.util.FileFacts
 import dev.loklifay.kitsu.util.KitsuLog
 import javax.inject.Inject
@@ -39,6 +41,10 @@ class WifiTransferForegroundService : Service() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var observeJob: Job? = null
+
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(AppLanguage.wrap(newBase))
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 

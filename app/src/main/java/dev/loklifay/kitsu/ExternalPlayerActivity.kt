@@ -1,5 +1,6 @@
 package dev.loklifay.kitsu
 
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -62,6 +63,7 @@ import dev.loklifay.kitsu.ui.components.common.lucide
 import dev.loklifay.kitsu.ui.components.miniplayer.MiniPlayer
 import dev.loklifay.kitsu.ui.followSecureMode
 import dev.loklifay.kitsu.ui.theme.currentMotion
+import dev.loklifay.kitsu.util.AppLanguage
 import dev.loklifay.kitsu.util.Constants
 import javax.inject.Inject
 import kotlinx.coroutines.delay
@@ -84,6 +86,10 @@ class ExternalPlayerActivity : ComponentActivity() {
     lateinit var dynamicColorService: DynamicColorService
 
     private var playable = false
+
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(AppLanguage.wrap(newBase))
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

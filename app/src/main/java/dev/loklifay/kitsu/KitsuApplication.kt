@@ -4,7 +4,9 @@ import android.app.Application
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
+import android.content.res.Configuration as ResourceConfiguration
 import android.os.Build
+import android.os.LocaleList
 import androidx.compose.ui.AndroidComposeUiFlags
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.hilt.work.HiltWorkerFactory
@@ -38,9 +40,12 @@ import dev.loklifay.kitsu.domain.service.replace.InterruptedWrites
 import dev.loklifay.kitsu.ui.components.common.ToastCategory
 import dev.loklifay.kitsu.ui.components.common.ToastManager
 import dev.loklifay.kitsu.ui.viewmodels.drawsWaveform
+import dev.loklifay.kitsu.util.AppLanguage
 import dev.loklifay.kitsu.util.Constants
 import dev.loklifay.kitsu.util.KitsuLog
+import dev.loklifay.kitsu.util.LanguageSync
 import dev.loklifay.kitsu.util.MediaAccess
+import dev.loklifay.kitsu.util.languageSyncOf
 import dev.loklifay.kitsu.widget.WidgetPublisher
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -56,6 +61,8 @@ import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 @HiltAndroidApp
 class KitsuApplication :
@@ -130,6 +137,10 @@ class KitsuApplication :
 
     private val appOpened = AtomicBoolean(false)
 
+    private val languageLock = Mutex()
+
+    private var shownLocales: LocaleList? = null
+
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder()
             .setWorkerFactory(workerFactory)
@@ -138,12 +149,17 @@ class KitsuApplication :
     /** Without this Coil builds a second, unconfigured loader beside the injected one. */
     override fun newImageLoader(context: Context): ImageLoader = imageLoader
 
+    override fun attachBaseContext(base: Context) {
+        super.attachBaseContext(AppLanguage.wrapApplication(base))
+    }
+
     @OptIn(ExperimentalComposeUiApi::class)
     override fun onCreate() {
         super.onCreate()
         // Compose 1.12 plays a system click and focus-navigation sound on every interaction by
         // default. Set before the first composition; a music player must not click over playback.
         AndroidComposeUiFlags.isInteractionSoundEffectsEnabled = false
+        shownLocales = resources.configuration.locales
         createNotificationChannels()
         errorLoggingService.installCrashHandler()
         errorLoggingService.installLogSink()
@@ -242,7 +258,44 @@ class KitsuApplication :
             .launchIn(applicationScope)
     }
 
+    /**
+     * Per-app locales from API 33, a system locale change on every level. Below 33 a new in-app choice leaves
+     * this process's Application context as it was built: it takes effect at the next process start.
+     */
+    override fun onConfigurationChanged(newConfig: ResourceConfiguration) {
+        super.onConfigurationChanged(newConfig)
+        val locales = resources.configuration.locales
+        if (locales == shownLocales) return
+        shownLocales = locales
+        applicationScope.launch {
+            syncLanguage(userPreferencesRepository.languagePreferences.first().appLanguage)
+            createNotificationChannels()
+            widgetPublisher.refreshLanguage(locales.toLanguageTags())
+        }
+    }
+
+    /** Keeps the stored choice, the cache component contexts read and the system's per-app locales in agreement. */
+    private suspend fun syncLanguage(stored: String) = languageLock.withLock {
+        when (val sync = languageSyncOf(stored, AppLanguage.synced(this), AppLanguage.systemChoice(this))) {
+            LanguageSync.InSync -> Unit
+            is LanguageSync.Apply -> {
+                AppLanguage.handToSystem(this, sync.choice)
+                AppLanguage.remember(this, sync.choice)
+            }
+            is LanguageSync.Follow -> {
+                AppLanguage.remember(this, sync.choice)
+                userPreferencesRepository.updatePreference(PreferenceKeys.APP_LANGUAGE, sync.choice)
+            }
+        }
+    }
+
     private fun observePreferences() {
+        // Every process: a settings import changes the language without the UI open.
+        userPreferencesRepository.languagePreferences
+            .map { it.appLanguage }
+            .distinctUntilChanged()
+            .onEach(::syncLanguage)
+            .launchIn(applicationScope)
         // Every process, not only an opened app: a media key alone starts playback that levels.
         userPreferencesRepository.playbackPreferences
             .map { it.loudnessSource }

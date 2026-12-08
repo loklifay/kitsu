@@ -54,6 +54,9 @@ object WidgetStateKeys {
     /** Day and night ARGB of the accent; absent means the launcher's dynamic colour. */
     val ACCENT_DAY = intPreferencesKey("widget_accent_day")
     val ACCENT_NIGHT = intPreferencesKey("widget_accent_night")
+
+    /** The app's locales; a change recomposes a running session, whose strings come from its context. */
+    val LOCALES = stringPreferencesKey("widget_locales")
 }
 
 data class WidgetPlaybackState(
@@ -74,6 +77,7 @@ data class WidgetPlaybackState(
     val backgroundTransparency: Int = 0,
     val theme: WidgetTheme = WidgetTheme.DARK,
     val accent: WidgetAccent? = null,
+    val locales: String = "",
 ) {
     val hasTrack: Boolean get() = trackTitle.isNotEmpty()
 
@@ -108,6 +112,7 @@ internal fun prefsToState(prefs: Preferences): WidgetPlaybackState = WidgetPlayb
     accent = prefs[WidgetStateKeys.ACCENT_DAY]?.let { day ->
         WidgetAccent(day, prefs[WidgetStateKeys.ACCENT_NIGHT] ?: day)
     },
+    locales = prefs[WidgetStateKeys.LOCALES, ""],
 )
 
 private operator fun <T> Preferences.get(key: Preferences.Key<T>, fallback: T): T = this[key] ?: fallback

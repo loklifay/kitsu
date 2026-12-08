@@ -2,6 +2,7 @@ package dev.loklifay.kitsu.service
 
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.Context
 import android.content.Intent
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
@@ -56,6 +57,7 @@ import dev.loklifay.kitsu.service.playback.dsp.KitsuRenderersFactory
 import dev.loklifay.kitsu.service.playback.dsp.kitsuLoadControl
 import dev.loklifay.kitsu.service.session.KitsuLibraryCallback
 import dev.loklifay.kitsu.service.session.SessionCommandCoordinator
+import dev.loklifay.kitsu.util.AppLanguage
 import dev.loklifay.kitsu.util.Constants
 import dev.loklifay.kitsu.util.KitsuLog
 import dev.loklifay.kitsu.util.WallClock
@@ -173,6 +175,10 @@ class KitsuMediaService : MediaLibraryService() {
     private var mediaLibrarySession: MediaLibrarySession? = null
     private var notificationProvider: KitsuNotificationProvider? = null
     private var components: List<PlaybackComponent> = emptyList()
+
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(AppLanguage.wrap(newBase))
+    }
 
     override fun onCreate() {
         super.onCreate()
