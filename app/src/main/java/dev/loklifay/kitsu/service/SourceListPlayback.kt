@@ -22,17 +22,21 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.withContext
 
 /**
- * The app's half of a long queue: a list past [DIRECT_LIMIT] becomes a source list, and the service
+ * The app's half of a long queue: a list past [SourceListHead.DIRECT_LIMIT] becomes a source list, and the service
  * keeps a window of it in the player (`QueueSourceFeeder`).
  */
 class SourceListPlayback(
     private val ioDispatcher: CoroutineDispatcher,
     private val queues: QueueRepository,
     private val sources: QueueSourceRepository,
-    private val externalMedia: ExternalMediaResolver,
-    private val tracksById: suspend (List<Long>) -> List<Track>,
-    private val unknownArtist: () -> String,
+    externalMedia: ExternalMediaResolver,
+    tracksById: suspend (List<Long>) -> List<Track>,
+    unknownArtist: () -> String,
 ) {
+    private val head = SourceListHead(ioDispatcher, queues, sources, externalMedia, tracksById) {
+        it.toMediaItem(unknownArtist())
+    }
+
     /** How much of each of the active queue's source lists lies outside the player's window, by generation. */
     @OptIn(ExperimentalCoroutinesApi::class)
     val windows: Flow<Map<Long, SourceListWindow>> =
@@ -43,12 +47,8 @@ class SourceListPlayback(
      * service steps over a file that will not open. Runs as the controller's replacement, which a newer one cancels.
      */
     suspend fun play(ctrl: MediaBrowser, ids: LongArray, start: Int, startTrack: Track?, source: PlaybackSource) {
-        val label = unknownArtist()
-        val (position, track) = withContext(ioDispatcher) { firstReadable(ids, start, startTrack) } ?: return
-        val queueId = queues.activeQueueId()
-        val generation = Random.nextLong()
-        sources.replaceSourceLists(queueId, generation, ids, source.encode())
-        ctrl.setMediaItems(listOf(track.toMediaItem(label).fromSource(position, generation)), 0, 0L)
+        val item = head.write(ids, start, startTrack, source) ?: return
+        ctrl.setMediaItems(listOf(item), 0, 0L)
         ctrl.prepare()
         ctrl.play()
         ctrl.sendCustomCommand(SessionCommand(Constants.CUSTOM_ACTION_QUEUE_SOURCE, Bundle.EMPTY), Bundle.EMPTY)
@@ -104,31 +104,5 @@ class SourceListPlayback(
                 }
             }
         }
-    }
-
-    /** The row at [start] when its file is readable, else the next one that is, looked up a page at a time. */
-    private suspend fun firstReadable(ids: LongArray, start: Int, startTrack: Track?): Pair<Int, Track>? {
-        if (startTrack != null && externalMedia.isAccessible(startTrack)) return start to startTrack
-        var from = start
-        while (from < ids.size && from - start < MAX_UNREADABLE_LOOKAHEAD) {
-            val page = ids.copyOfRange(from, minOf(ids.size, from + READABLE_PAGE)).asList()
-            val rows = tracksById(page).associateBy(Track::id)
-            page.forEachIndexed { offset, id ->
-                rows[id]?.takeIf(externalMedia::isAccessible)?.let { return from + offset to it }
-            }
-            from += page.size
-        }
-        return null
-    }
-
-    companion object {
-        /**
-         * Past this a list becomes the queue's source list. A few hundred items are cheap anywhere, and
-         * the window the service keeps is of that size.
-         */
-        const val DIRECT_LIMIT = 500
-
-        private const val READABLE_PAGE = 50
-        private const val MAX_UNREADABLE_LOOKAHEAD = 500
     }
 }

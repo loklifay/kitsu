@@ -13,7 +13,7 @@ import dev.loklifay.kitsu.domain.model.PlaybackSource
 import dev.loklifay.kitsu.domain.model.Track
 import dev.loklifay.kitsu.domain.model.shuffledCopy
 import dev.loklifay.kitsu.service.PlaybackManager
-import dev.loklifay.kitsu.service.SourceListPlayback
+import dev.loklifay.kitsu.service.SourceListHead
 import dev.loklifay.kitsu.ui.components.common.ToastCategory
 import dev.loklifay.kitsu.ui.components.common.ToastManager
 import dev.loklifay.kitsu.ui.components.common.ToastType
@@ -87,7 +87,7 @@ class CollectionActionsViewModel @Inject constructor(private val playbackManager
     }
 
     private fun confirmation(action: CollectionAction, count: Int, onQueued: QueuedConfirmation): (Boolean) -> Unit =
-        { sent -> if (sent) onQueued(action, count, count > SourceListPlayback.DIRECT_LIMIT) }
+        { sent -> if (sent) onQueued(action, count, count > SourceListHead.DIRECT_LIMIT) }
 
     @Suppress("TooGenericExceptionCaught") // a failed load must not take the app down with it
     private suspend fun <T> loadOr(empty: T, action: CollectionAction, load: suspend () -> T): T = try {

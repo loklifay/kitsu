@@ -39,6 +39,7 @@ import kotlinx.coroutines.withContext
 class KitsuLibraryCallback @Inject constructor(
     private val browseTree: MediaBrowseTree,
     private val search: BrowseSearch,
+    private val spoken: SpokenPlayback,
     private val queueItems: QueueItems,
     private val commands: SessionCommandCoordinator,
     private val queuePersistence: QueuePersistence,
@@ -171,8 +172,8 @@ class KitsuLibraryCallback @Inject constructor(
                 }
             }
 
-        return scope.future(Dispatchers.IO) {
-            val results = if (carEnabled()) search.tracks(query).map(queueItems::of) else emptyList()
+        return scope.future {
+            val results = if (carEnabled()) spoken.items(query) else emptyList()
             MediaSession.MediaItemsWithStartPosition(ImmutableList.copyOf(results), 0, C.TIME_UNSET)
         }
     }

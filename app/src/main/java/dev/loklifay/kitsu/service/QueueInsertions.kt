@@ -39,7 +39,7 @@ class QueueInsertions(
 
     /**
      * After the current track in playback order, in one command: only the service can place items in the shuffle
-     * order. A list past [SourceListPlayback.DIRECT_LIMIT] goes in as a source list remembering [source].
+     * order. A list past [SourceListHead.DIRECT_LIMIT] goes in as a source list remembering [source].
      */
     fun playNext(
         tracks: List<Track>,
@@ -57,7 +57,7 @@ class QueueInsertions(
     fun queueIds(ids: LongArray, next: Boolean, source: PlaybackSource, onSent: (Boolean) -> Unit = {}) {
         if (ids.isEmpty()) return
         send(onSent) { ctrl ->
-            if (ids.size > SourceListPlayback.DIRECT_LIMIT) {
+            if (ids.size > SourceListHead.DIRECT_LIMIT) {
                 sourceList.queue(ctrl, ids, next, source)
                 return@send true
             }
@@ -96,7 +96,7 @@ class QueueInsertions(
         next: Boolean,
         source: PlaybackSource,
     ): Boolean {
-        if (tracks.size > SourceListPlayback.DIRECT_LIMIT) {
+        if (tracks.size > SourceListHead.DIRECT_LIMIT) {
             sourceList.queue(ctrl, LongArray(tracks.size) { tracks[it].id }, next, source)
             return true
         }

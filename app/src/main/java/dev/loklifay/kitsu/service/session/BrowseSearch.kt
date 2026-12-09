@@ -23,16 +23,6 @@ class BrowseSearch @Inject constructor(
     @Volatile
     private var last: CachedSearch? = null
 
-    /**
-     * A composer's name brings their tracks album by album, in every spelling; anything else is ordered
-     * by how often the track was played, which is what a spoken request usually means.
-     */
-    suspend fun tracks(query: String): List<Track> = when (val hits = hits(query)) {
-        null -> emptyList()
-        is Hits.Composer -> trackRepository.getTracksByComposer(hits.name).first()
-        is Hits.Matches -> hits.tracks
-    }
-
     suspend fun count(query: String): Int = hits(query)?.count ?: 0
 
     suspend fun rows(query: String, page: Int, pageSize: Int): List<MediaItem> {
@@ -48,7 +38,11 @@ class BrowseSearch @Inject constructor(
         return tracks.map(items::playable)
     }
 
-    private suspend fun hits(query: String): Hits? {
+    /**
+     * A composer's name brings their tracks album by album, in every spelling; anything else is ordered
+     * by how often the track was played, which is what a spoken request usually means.
+     */
+    suspend fun hits(query: String): Hits? {
         val trimmed = query.trim()
         if (trimmed.isEmpty()) return null
         val now = SystemClock.elapsedRealtime()
@@ -64,7 +58,7 @@ class BrowseSearch @Inject constructor(
     }
 
     /** A composer is kept as ids: their tracks can run to thousands, and a car reads them a page at a time. */
-    private sealed interface Hits {
+    sealed interface Hits {
         val count: Int
 
         class Composer(val name: String, val ids: LongArray) : Hits {

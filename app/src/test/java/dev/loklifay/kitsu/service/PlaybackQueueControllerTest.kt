@@ -725,7 +725,7 @@ class PlaybackQueueControllerTest {
     private companion object {
         const val LIBRARY_SIZE = 1000
 
-        /** Past `PlaybackQueueController.DIRECT_LIMIT`. */
+        /** Past `SourceListHead.DIRECT_LIMIT`. */
         const val LONG_LIST = 700
 
         const val FIRST_QUEUE = 1L

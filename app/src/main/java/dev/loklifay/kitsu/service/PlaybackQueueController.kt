@@ -173,7 +173,7 @@ class PlaybackQueueController(
         replaceConnected { ctrl ->
             val tracks = load()
             if (tracks.isEmpty()) return@replaceConnected
-            if (tracks.size > SourceListPlayback.DIRECT_LIMIT) {
+            if (tracks.size > SourceListHead.DIRECT_LIMIT) {
                 val start = startIndex.coerceIn(0, tracks.lastIndex)
                 startIds(ctrl, LongArray(tracks.size) { tracks[it].id }, start, source, tracks[start])
             } else {
@@ -245,7 +245,7 @@ class PlaybackQueueController(
         startTrack: Track?,
     ) {
         val start = startIndex.coerceIn(0, ids.lastIndex)
-        if (ids.size > SourceListPlayback.DIRECT_LIMIT) {
+        if (ids.size > SourceListHead.DIRECT_LIMIT) {
             setPlaybackSource(source)
             sourceList.play(ctrl, ids, start, startTrack, source)
             return
