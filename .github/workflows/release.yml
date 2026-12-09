@@ -155,7 +155,7 @@ jobs:
         with:
           tag_name: ${{ needs.version.outputs.tag }}
           target_commitish: ${{ github.sha }}
-          name: Kitsu ${{ needs.version.outputs.tag }}
+          name: ${{ needs.version.outputs.tag }}
           draft: true
           fail_on_unmatched_files: true
           files: dist/*
