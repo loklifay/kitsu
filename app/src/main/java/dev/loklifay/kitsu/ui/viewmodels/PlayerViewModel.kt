@@ -23,6 +23,7 @@ import dev.loklifay.kitsu.domain.repository.PlaylistRepository
 import dev.loklifay.kitsu.domain.repository.TrackRepository
 import dev.loklifay.kitsu.domain.repository.TrackVisibilityRepository
 import dev.loklifay.kitsu.domain.service.ArtworkColors
+import dev.loklifay.kitsu.domain.service.DecodeAdmission.Priority
 import dev.loklifay.kitsu.domain.service.DynamicColorService
 import dev.loklifay.kitsu.domain.service.WaveformCacheService
 import dev.loklifay.kitsu.domain.service.trim.ReplacedFiles
@@ -203,7 +204,7 @@ class PlayerViewModel @Inject constructor(
                         prefetchJob?.cancel()
                         return@collectLatest
                     }
-                    fileWaveform.value = waveformCacheService.getWaveform(played.first, played.second)
+                    fileWaveform.value = waveformCacheService.playingWaveform(played.first, played.second)
                     prefetchNeighbourWaveforms()
                 }
         }
@@ -218,7 +219,7 @@ class PlayerViewModel @Inject constructor(
             replacedFiles.events.collect { replaced ->
                 val track = uiState.value.currentTrack?.takeIf { it.id == replaced.trackId } ?: return@collect
                 if (fileWaveform.value != null) {
-                    fileWaveform.value = waveformCacheService.getWaveform(track.filePath, DecodeSpan.of(track.cue))
+                    fileWaveform.value = waveformCacheService.playingWaveform(track.filePath, DecodeSpan.of(track.cue))
                 }
             }
         }
@@ -231,7 +232,9 @@ class PlayerViewModel @Inject constructor(
             val neighbours = playbackManager.queueNeighbours.value
             listOfNotNull(neighbours.next, neighbours.previous)
                 .filter { it.filePath.isNotEmpty() }
-                .forEach { track -> waveformCacheService.getWaveform(track.filePath, DecodeSpan.of(track.cue)) }
+                .forEach { track ->
+                    waveformCacheService.getWaveform(track.filePath, DecodeSpan.of(track.cue), Priority.BACKGROUND)
+                }
         }
     }
 

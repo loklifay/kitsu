@@ -8,6 +8,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import dev.loklifay.kitsu.data.datastore.UserPreferencesRepository
 import dev.loklifay.kitsu.data.scanner.toScanRequest
 import dev.loklifay.kitsu.domain.model.Track
+import dev.loklifay.kitsu.domain.service.DecodeAdmission.Priority
 import dev.loklifay.kitsu.domain.service.FileVersion
 import dev.loklifay.kitsu.domain.service.HapticService
 import dev.loklifay.kitsu.domain.service.WaveformCacheService
@@ -169,7 +170,8 @@ class TrimEditorViewModel @Inject constructor(
         // One decode for both shapes; a cached coarse one shows at once while the fine one decodes.
         detailJob = viewModelScope.launch {
             waveformCacheService.cachedWaveform(track.filePath)?.let { showCoarse(track, it) }
-            val waveforms = waveformCacheService.getWaveformWithDetail(track.filePath, trimDetailBars(track.duration))
+            val bars = trimDetailBars(track.duration)
+            val waveforms = waveformCacheService.getWaveformWithDetail(track.filePath, bars, Priority.USER)
             waveforms.coarse?.let { showCoarse(track, it) }
             _detailedPeaks.value = waveforms.detailed
         }

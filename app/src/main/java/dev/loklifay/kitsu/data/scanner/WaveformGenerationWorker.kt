@@ -13,6 +13,7 @@ import dev.loklifay.kitsu.R
 import dev.loklifay.kitsu.data.local.dao.TrackDao
 import dev.loklifay.kitsu.data.local.dao.TrackSpan
 import dev.loklifay.kitsu.data.repository.QueueRepository
+import dev.loklifay.kitsu.domain.service.DecodeAdmission.Priority
 import dev.loklifay.kitsu.domain.service.LibraryPassProgress
 import dev.loklifay.kitsu.domain.service.WaveformCacheService
 import dev.loklifay.kitsu.domain.service.WaveformCacheService.Companion.cacheKey
@@ -46,7 +47,7 @@ class WaveformGenerationWorker @AssistedInject constructor(
     }
 
     override suspend fun process(item: TrackSpan): Boolean =
-        waveformCacheService.getWaveform(item.filePath, item.span) != null
+        waveformCacheService.getWaveform(item.filePath, item.span, Priority.BACKGROUND) != null
 
     override fun nameOf(item: TrackSpan): String = item.filePath
 

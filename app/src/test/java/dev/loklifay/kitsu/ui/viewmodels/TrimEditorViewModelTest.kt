@@ -38,7 +38,7 @@ class TrimEditorViewModelTest {
     }
     private val waveformCacheService = mockk<WaveformCacheService> {
         coEvery { cachedWaveform(any()) } returns null
-        coEvery { getWaveformWithDetail(any(), any()) } returns WaveformPair(coarse = null, detailed = null)
+        coEvery { getWaveformWithDetail(any(), any(), any()) } returns WaveformPair(coarse = null, detailed = null)
     }
 
     @BeforeEach

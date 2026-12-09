@@ -1,25 +1,23 @@
 package dev.loklifay.kitsu.data.scanner
 
 import android.content.Context
-import android.media.AudioManager
-import android.os.Build
-import android.os.PowerManager
 import androidx.annotation.StringRes
 import androidx.work.CoroutineWorker
 import androidx.work.ForegroundInfo
 import androidx.work.WorkerParameters
 import dev.loklifay.kitsu.domain.model.ErrorCategory
+import dev.loklifay.kitsu.domain.service.DecodeAdmission
 import dev.loklifay.kitsu.domain.service.LibraryPassProgress
+import dev.loklifay.kitsu.domain.service.maxDecoders
 import dev.loklifay.kitsu.util.KitsuLog
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * A library-wide pass that decodes files; decoders pull items from a shared cursor. Decoder slots are shared by all
- * passes: at most the core count, and one while music plays or the phone is hot.
+ * A library-wide pass that decodes files; workers pull items from a shared cursor. Each decode in [process] waits
+ * for a [DecodeAdmission] slot, so the passes and the user's own requests share one decoder limit.
  */
 abstract class DecodePassWorker<T>(
     private val appContext: Context,
@@ -69,18 +67,10 @@ abstract class DecodePassWorker<T>(
             coroutineScope {
                 repeat(maxDecoders()) {
                     launch {
-                        while (!isStopped && next.get() < total) {
-                            if (DecodeSlots.tryAcquire(allowedDecoders())) {
-                                val item = try {
-                                    pending.getOrNull(next.getAndIncrement())
-                                        ?.also { if (processOne(it)) found.incrementAndGet() }
-                                } finally {
-                                    DecodeSlots.release()
-                                }
-                                if (item != null) report(done.incrementAndGet(), found.get(), total)
-                            } else {
-                                delay(SLOT_RECHECK_MS)
-                            }
+                        while (!isStopped) {
+                            val item = pending.getOrNull(next.getAndIncrement()) ?: break
+                            if (processOne(item)) found.incrementAndGet()
+                            report(done.incrementAndGet(), found.get(), total)
                         }
                     }
                 }
@@ -115,14 +105,6 @@ abstract class DecodePassWorker<T>(
         }
     }
 
-    private fun allowedDecoders(): Int {
-        val playing = appContext.getSystemService(AudioManager::class.java)?.isMusicActive == true
-        val hot = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
-            (appContext.getSystemService(PowerManager::class.java)?.currentThermalStatus ?: 0) >=
-            PowerManager.THERMAL_STATUS_MODERATE
-        return if (playing || hot) 1 else maxDecoders()
-    }
-
     private fun foregroundInfo(done: Int, total: Int): ForegroundInfo = appContext.workerProgressForegroundInfo(
         channelId = channelId,
         notificationId = notificationId,
@@ -133,7 +115,6 @@ abstract class DecodePassWorker<T>(
     )
 
     private companion object {
-        const val SLOT_RECHECK_MS = 2_000L
         const val NOTIFY_EVERY = 5
     }
 }
@@ -147,25 +128,3 @@ internal fun <T, K> queueFirst(items: List<T>, queuedKeys: List<K>, key: (T) -> 
 
 internal fun queueFirst(libraryPaths: List<String>, queuedPaths: List<String>): List<String> =
     queueFirst(libraryPaths, queuedPaths) { it }
-
-/** Audio decoders are software on nearly every phone, so the bound is cores, not codec instances. */
-private fun maxDecoders(): Int = (Runtime.getRuntime().availableProcessors() - 1).coerceIn(1, MAX_DECODERS)
-
-private const val MAX_DECODERS = 4
-
-/** The decoders busy across every pass in the process. */
-private object DecodeSlots {
-    private val busy = AtomicInteger(0)
-
-    fun tryAcquire(limit: Int): Boolean {
-        while (true) {
-            val current = busy.get()
-            if (current >= limit) return false
-            if (busy.compareAndSet(current, current + 1)) return true
-        }
-    }
-
-    fun release() {
-        busy.decrementAndGet()
-    }
-}

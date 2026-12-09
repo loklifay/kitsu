@@ -11,12 +11,14 @@ import dev.loklifay.kitsu.data.datastore.UserPreferencesRepository
 import dev.loklifay.kitsu.domain.model.Track
 import dev.loklifay.kitsu.domain.model.ownsFile
 import dev.loklifay.kitsu.domain.repository.TrackRepository
+import dev.loklifay.kitsu.domain.service.DecodeAdmission.Priority
 import dev.loklifay.kitsu.domain.service.WaveformCacheService
 import dev.loklifay.kitsu.domain.service.trim.TrimMode
 import dev.loklifay.kitsu.domain.service.trim.TrimWorker
 import dev.loklifay.kitsu.service.PlaybackManager
 import dev.loklifay.kitsu.ui.ConsentKind
 import dev.loklifay.kitsu.ui.MediaStoreConsent
+import dev.loklifay.kitsu.util.DecodeSpan
 import dev.loklifay.kitsu.util.audioContentUriOf
 import java.io.File
 import javax.inject.Inject
@@ -84,7 +86,7 @@ class BatchTrimViewModel @Inject constructor(
         _sample.value = BatchTrimSample(track, index, null)
         sampleJob?.cancel()
         sampleJob = viewModelScope.launch {
-            val waveform = waveformCacheService.getWaveform(track.filePath)
+            val waveform = waveformCacheService.getWaveform(track.filePath, DecodeSpan.WHOLE, Priority.USER)
             _sample.value = BatchTrimSample(track, index, waveform)
         }
     }

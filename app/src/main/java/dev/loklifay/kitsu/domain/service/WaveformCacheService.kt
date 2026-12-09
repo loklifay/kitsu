@@ -8,6 +8,7 @@ import android.util.LruCache
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dev.loklifay.kitsu.data.datastore.UserPreferencesRepository
 import dev.loklifay.kitsu.domain.model.ErrorCategory
+import dev.loklifay.kitsu.domain.service.DecodeAdmission.Priority
 import dev.loklifay.kitsu.util.Constants
 import dev.loklifay.kitsu.util.DecodeSpan
 import dev.loklifay.kitsu.util.KeyedMutex
@@ -34,11 +35,15 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-/** Per-bar RMS waveforms (0..1); the [Constants.WAVEFORM_BAR_COUNT] ones are cached in RAM and on disk. */
+/**
+ * Per-bar RMS waveforms (0..1); the [Constants.WAVEFORM_BAR_COUNT] ones are cached in RAM and on disk.
+ * A decode waits for a [DecodeAdmission] slot at the caller's priority; only [playingWaveform] decodes at once.
+ */
 @Singleton
 class WaveformCacheService @Inject constructor(
     @param:ApplicationContext private val context: Context,
     userPreferencesRepository: UserPreferencesRepository,
+    private val admission: DecodeAdmission,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -55,6 +60,7 @@ class WaveformCacheService @Inject constructor(
     private val cacheMutex = Mutex()
 
     // The player and the generation worker can ask for the same track at once; the second waits.
+    // Taken inside the decode slot: a caller waiting for a slot must not hold a key the playing track needs.
     private val decoding = KeyedMutex<String>()
 
     init {
@@ -67,7 +73,13 @@ class WaveformCacheService @Inject constructor(
     }
 
     /** Normalized peaks (0..1) for a track from the cache, else decoded and cached; null on failure. */
-    suspend fun getWaveform(filePath: String, span: DecodeSpan = DecodeSpan.WHOLE): FloatArray? =
+    suspend fun getWaveform(filePath: String, span: DecodeSpan, priority: Priority): FloatArray? =
+        waveform(filePath, span, priority)
+
+    /** [getWaveform] for the track that is playing: it decodes beside the player, outside the admission. */
+    suspend fun playingWaveform(filePath: String, span: DecodeSpan): FloatArray? = waveform(filePath, span, null)
+
+    private suspend fun waveform(filePath: String, span: DecodeSpan, priority: Priority?): FloatArray? =
         withContext(Dispatchers.IO) {
             // A radio stream carries no path and an external file may be a content URI: neither is a decode failure.
             if (!File(filePath).isFile) return@withContext null
@@ -75,18 +87,23 @@ class WaveformCacheService @Inject constructor(
             cached(hash)?.let { return@withContext it }
             if (failedFile(hash).exists()) return@withContext null
 
-            decoding.withLock(hash) {
-                cached(hash)?.let { return@withLock it }
-                val waveform = extractWaveforms(filePath, listOf(Constants.WAVEFORM_BAR_COUNT), span)?.single()
-                if (waveform == null) {
-                    markFailed(hash)
-                } else {
-                    writeToDisk(hash, waveform)
-                    ramCache.put(hash, waveform)
+            admitted(priority) {
+                decoding.withLock(hash) {
+                    cached(hash)?.let { return@withLock it }
+                    val waveform = extractWaveforms(filePath, listOf(Constants.WAVEFORM_BAR_COUNT), span)?.single()
+                    if (waveform == null) {
+                        markFailed(hash)
+                    } else {
+                        writeToDisk(hash, waveform)
+                        ramCache.put(hash, waveform)
+                    }
+                    waveform
                 }
-                waveform
             }
         }
+
+    private suspend fun <T> admitted(priority: Priority?, block: suspend () -> T): T =
+        if (priority == null) block() else admission.withSlot(priority, block)
 
     /** What the cache already holds for the file as it is now; never decodes. */
     suspend fun cachedWaveform(filePath: String): FloatArray? = withContext(Dispatchers.IO) {
@@ -109,20 +126,26 @@ class WaveformCacheService @Inject constructor(
      * A waveform [barCount] bars long for the trim editor's zoomed view. Decoded fresh and not cached:
      * the cache holds the single resolution that lists and the player bar draw.
      */
-    suspend fun getDetailedWaveform(filePath: String, barCount: Int): FloatArray? = withContext(Dispatchers.IO) {
-        if (!File(filePath).isFile || failedFile(cacheKey(File(filePath))).exists()) return@withContext null
-        extractWaveforms(filePath, listOf(barCount))?.single()
-    }
+    suspend fun getDetailedWaveform(filePath: String, barCount: Int, priority: Priority): FloatArray? =
+        withContext(Dispatchers.IO) {
+            if (!File(filePath).isFile || failedFile(cacheKey(File(filePath))).exists()) return@withContext null
+            admission.withSlot(priority) { extractWaveforms(filePath, listOf(barCount))?.single() }
+        }
 
     /**
      * The cached waveform and one [barCount] bars long, for the trim editor. When the cache has none,
      * one decode yields both and the cached one is stored.
      */
-    suspend fun getWaveformWithDetail(filePath: String, barCount: Int): WaveformPair = withContext(Dispatchers.IO) {
-        val file = File(filePath)
-        if (!file.isFile) return@withContext WaveformPair(null, null)
-        val hash = cacheKey(file)
-        if (failedFile(hash).exists()) return@withContext WaveformPair(null, null)
+    suspend fun getWaveformWithDetail(filePath: String, barCount: Int, priority: Priority): WaveformPair =
+        withContext(Dispatchers.IO) {
+            val file = File(filePath)
+            if (!file.isFile) return@withContext WaveformPair(null, null)
+            val hash = cacheKey(file)
+            if (failedFile(hash).exists()) return@withContext WaveformPair(null, null)
+            admission.withSlot(priority) { decodeWithDetail(filePath, hash, barCount) }
+        }
+
+    private suspend fun decodeWithDetail(filePath: String, hash: String, barCount: Int): WaveformPair =
         decoding.withLock(hash) {
             val cachedCoarse = cached(hash)
             val counts = if (cachedCoarse == null) listOf(Constants.WAVEFORM_BAR_COUNT, barCount) else listOf(barCount)
@@ -137,7 +160,6 @@ class WaveformCacheService @Inject constructor(
             }
             WaveformPair(coarse, decoded?.last())
         }
-    }
 
     /**
      * The keys of everything on disk, read with one directory listing, a failed decode included,

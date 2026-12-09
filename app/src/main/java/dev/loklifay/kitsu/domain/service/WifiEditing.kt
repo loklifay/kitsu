@@ -103,7 +103,11 @@ class WifiEditing @Inject constructor(
         return WebTrimSource(
             durationMs = track.duration,
             lossless = audioTrimmer.supportFor(track.filePath).lossless,
-            peaks = waveformCacheService.getDetailedWaveform(track.filePath, trimDetailBars(track.duration)),
+            peaks = waveformCacheService.getDetailedWaveform(
+                track.filePath,
+                trimDetailBars(track.duration),
+                DecodeAdmission.Priority.USER,
+            ),
         )
     }
 
