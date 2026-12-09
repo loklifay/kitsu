@@ -38,6 +38,7 @@ class SelectionQueriesTest {
             database.trackDao(),
             graphWriter = mockk(relaxed = true),
             trackStatsDao = database.trackStatsDao(),
+            composerIndexes = mockk(),
         )
     }
 

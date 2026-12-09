@@ -1,13 +1,7 @@
 package dev.loklifay.kitsu.data.repository
 
 import dev.loklifay.kitsu.data.local.dao.ComposerRow
-import dev.loklifay.kitsu.data.local.dao.TrackDao
 import dev.loklifay.kitsu.domain.repository.ComposerWithCount
-import io.mockk.every
-import io.mockk.mockk
-import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.toList
-import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 
@@ -73,15 +67,5 @@ class ComposerCountsTest {
         assertEquals(null, counts.first { it.name == "Gounod" }.sortName)
     }
 
-    /** Room re-emits on every write to the tracks table, mostly with the same composer rows. */
-    @Test
-    fun `unchanged composer rows are not counted again`() = runTest {
-        val bach = listOf(ComposerRow("Bach", composerSort = null, trackCount = 3))
-        val trackDao = mockk<TrackDao> {
-            every { observeComposerRows() } returns flowOf(bach, bach.toList(), bach + ComposerRow("Gounod", null, 1))
-        }
-        val repository = TrackRepositoryImpl(trackDao, graphWriter = mockk(), trackStatsDao = mockk())
-
-        assertEquals(2, repository.getComposersWithCount().toList().size)
-    }
+    private fun composerCounts(rows: List<ComposerRow>): List<ComposerWithCount> = ComposerIndex(rows).composers
 }

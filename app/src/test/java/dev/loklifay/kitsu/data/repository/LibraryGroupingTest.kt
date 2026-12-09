@@ -33,7 +33,7 @@ class LibraryGroupingTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         databaseFile = File.createTempFile("kitsu-grouping", ".db").also { it.delete() }
         database = Room.databaseBuilder(context, KitsuDatabase::class.java, databaseFile.absolutePath).build()
-        orders = TrackOrderRepositoryImpl(database.trackDao(), mockk())
+        orders = TrackOrderRepositoryImpl(database.trackDao(), mockk(), mockk())
     }
 
     @After

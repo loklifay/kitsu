@@ -32,7 +32,7 @@ class SearchFiltersQueryTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         databaseFile = File.createTempFile("kitsu-search-filters", ".db").also { it.delete() }
         database = Room.databaseBuilder(context, KitsuDatabase::class.java, databaseFile.absolutePath).build()
-        tracks = TrackRepositoryImpl(database.trackDao(), mockk(relaxed = true), database.trackStatsDao())
+        tracks = TrackRepositoryImpl(database.trackDao(), mockk(relaxed = true), database.trackStatsDao(), mockk())
         facets = LibraryFacetsRepositoryImpl(database.trackDao())
         database.trackDao().insertAll(
             listOf(

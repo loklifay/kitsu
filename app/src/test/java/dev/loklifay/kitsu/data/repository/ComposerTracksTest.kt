@@ -7,6 +7,10 @@ import dev.loklifay.kitsu.data.local.KitsuDatabase
 import dev.loklifay.kitsu.data.local.entity.TrackEntity
 import io.mockk.mockk
 import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -26,21 +30,26 @@ class ComposerTracksTest {
     private lateinit var databaseFile: File
     private lateinit var database: KitsuDatabase
     private lateinit var repository: TrackRepositoryImpl
+    private lateinit var composerIndexes: ComposerIndexes
+    private val scope = CoroutineScope(SupervisorJob())
 
     @Before
     fun setUp() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         databaseFile = File.createTempFile("kitsu-composers", ".db").also { it.delete() }
         database = Room.databaseBuilder(context, KitsuDatabase::class.java, databaseFile.absolutePath).build()
+        composerIndexes = ComposerIndexes(database.trackDao(), scope, Dispatchers.Default)
         repository = TrackRepositoryImpl(
             database.trackDao(),
             graphWriter = mockk(relaxed = true),
             trackStatsDao = database.trackStatsDao(),
+            composerIndexes = composerIndexes,
         )
     }
 
     @After
     fun tearDown() {
+        scope.cancel()
         database.close()
         databaseFile.delete()
     }
@@ -73,7 +82,7 @@ class ComposerTracksTest {
         givenTrack(3, "Bach", sort = "Bach, Johann Sebastian")
         givenTrack(4, "Bachman")
         givenTrack(5, "Bach", hidden = true)
-        val orders = TrackOrderRepositoryImpl(database.trackDao(), repository)
+        val orders = TrackOrderRepositoryImpl(database.trackDao(), repository, composerIndexes)
 
         val ids = orders.observeComposer("Bach").first().ids.toList()
 
@@ -89,7 +98,7 @@ class ComposerTracksTest {
         givenTrack(2, "Bach", work = "Mass in B minor")
         givenTrack(3, "Bach")
         givenTrack(4, "Bach", work = "Magnificat")
-        val orders = TrackOrderRepositoryImpl(database.trackDao(), repository)
+        val orders = TrackOrderRepositoryImpl(database.trackDao(), repository, composerIndexes)
 
         val order = orders.observeComposer("Bach").first()
 

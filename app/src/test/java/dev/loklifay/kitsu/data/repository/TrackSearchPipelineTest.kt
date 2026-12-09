@@ -24,7 +24,7 @@ class TrackSearchPipelineTest {
 
     @BeforeEach
     fun setUp() {
-        repository = TrackRepositoryImpl(dao, mockk(relaxed = true), mockk(relaxed = true))
+        repository = TrackRepositoryImpl(dao, mockk(relaxed = true), mockk(relaxed = true), mockk())
         coEvery { dao.searchFts(any(), any()) } returns emptyList()
         coEvery { dao.searchGlob(any(), any(), any()) } returns emptyList()
     }

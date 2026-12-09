@@ -2,7 +2,6 @@ package dev.loklifay.kitsu.data.repository
 
 import dev.loklifay.kitsu.data.LibraryGraphWriter
 import dev.loklifay.kitsu.data.local.SQL_BIND_CHUNK
-import dev.loklifay.kitsu.data.local.dao.ComposerRow
 import dev.loklifay.kitsu.data.local.dao.TrackDao
 import dev.loklifay.kitsu.data.local.dao.TrackStatsDao
 import dev.loklifay.kitsu.data.local.entity.TrackEntity
@@ -23,7 +22,6 @@ import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
@@ -37,6 +35,7 @@ class TrackRepositoryImpl @Inject constructor(
     private val trackDao: TrackDao,
     private val graphWriter: LibraryGraphWriter,
     private val trackStatsDao: TrackStatsDao,
+    private val composerIndexes: ComposerIndexes,
 ) : TrackRepository {
 
     override suspend fun getTrackList(includeHidden: Boolean): List<Track> {
@@ -132,11 +131,10 @@ class TrackRepositoryImpl @Inject constructor(
         trackIds.toList().chunked(SQL_BIND_CHUNK)
             .fold(SelectionSummary()) { total, chunk -> total + trackDao.summarize(chunk) }
 
-    override fun getComposersWithCount(): Flow<List<ComposerWithCount>> =
-        trackDao.observeComposerRows().distinctUntilChanged().map(::composerCounts).flowOn(Dispatchers.Default)
+    override fun getComposersWithCount(): Flow<List<ComposerWithCount>> = composerIndexes.composers()
 
     // The tags are matched whole: which tags name the composer is decided by splitting them, in Kotlin.
-    override fun getTracksByComposer(composer: String): Flow<List<Track>> = trackDao.observeTagsNaming(composer)
+    override fun getTracksByComposer(composer: String): Flow<List<Track>> = composerIndexes.tagsNaming(composer)
         .flatMapLatest { tags ->
             if (tags.isEmpty()) flowOf(emptyList()) else trackDao.observeTracksWithComposerTags(tags)
         }
@@ -150,5 +148,3 @@ class TrackRepositoryImpl @Inject constructor(
 
     override suspend fun deleteByIds(trackIds: Collection<Long>) = graphWriter.deleteTracks(trackIds)
 }
-
-internal fun composerCounts(rows: List<ComposerRow>): List<ComposerWithCount> = ComposerIndex(rows).composers

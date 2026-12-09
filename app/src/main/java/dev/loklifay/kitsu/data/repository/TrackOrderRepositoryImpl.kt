@@ -38,6 +38,7 @@ import kotlinx.coroutines.flow.map
 class TrackOrderRepositoryImpl @Inject constructor(
     private val trackDao: TrackDao,
     private val trackRepository: TrackRepository,
+    private val composerIndexes: ComposerIndexes,
 ) : TrackOrderRepository {
 
     override fun observeLibrary(sort: LibrarySort<TrackSortMode>, filter: String): Flow<TrackOrder> {
@@ -68,7 +69,7 @@ class TrackOrderRepositoryImpl @Inject constructor(
     override fun observeArtist(artistId: Long, filter: String): Flow<TrackOrder> =
         trackDao.observeArtistOrder(artistId, filter.glob()).timed()
 
-    override fun observeComposer(composer: String): Flow<TrackOrder> = trackDao.observeTagsNaming(composer)
+    override fun observeComposer(composer: String): Flow<TrackOrder> = composerIndexes.tagsNaming(composer)
         .flatMapLatest { tags ->
             if (tags.isEmpty()) flowOf(TrackOrder.EMPTY) else trackDao.observeComposerOrder(tags).map { it.toOrder() }
         }

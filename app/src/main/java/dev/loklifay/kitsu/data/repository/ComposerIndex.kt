@@ -1,13 +1,9 @@
 package dev.loklifay.kitsu.data.repository
 
 import dev.loklifay.kitsu.data.local.dao.ComposerRow
-import dev.loklifay.kitsu.data.local.dao.TrackDao
 import dev.loklifay.kitsu.data.search.toSortKey
 import dev.loklifay.kitsu.domain.model.composersOf
 import dev.loklifay.kitsu.domain.repository.ComposerWithCount
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
 
 /**
  * The composers a library's tags name; spellings whose COMPOSERSORT folds to one key are one composer.
@@ -80,9 +76,3 @@ internal class ComposerIndex(rows: List<ComposerRow>) {
         const val NAME_KEY = "name:"
     }
 }
-
-/** The tags that name [composer] in any spelling, re-read as the library's composer tags change. */
-internal fun TrackDao.observeTagsNaming(composer: String): Flow<List<String>> =
-    observeComposerRows().distinctUntilChanged()
-        .map { rows -> ComposerIndex(rows).tagsNaming(composer) }
-        .distinctUntilChanged()

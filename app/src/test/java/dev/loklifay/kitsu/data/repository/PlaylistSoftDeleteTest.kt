@@ -66,7 +66,8 @@ class PlaylistSoftDeleteTest {
         assertEquals(setOf(kept), repository.observePlaylistIdsContaining(1L).first())
         assertTrue(database.trackDao().getTracksByPlaylistIdPage(deleted, Int.MAX_VALUE, 0).isEmpty())
         assertTrue(repository.getVisibleTrackIds(deleted).isEmpty())
-        assertEquals(0, TrackOrderRepositoryImpl(database.trackDao(), mockk()).observePlaylist(deleted).first().size)
+        val orders = TrackOrderRepositoryImpl(database.trackDao(), mockk(), mockk())
+        assertEquals(0, orders.observePlaylist(deleted).first().size)
         assertEquals(listOf(1L, 2L), database.playlistDao().getTrackIdsForPlaylist(deleted))
     }
 

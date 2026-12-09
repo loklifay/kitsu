@@ -40,7 +40,7 @@ class PlaylistEntryOrderTest {
         databaseFile = File.createTempFile("kitsu-playlist-order", ".db").also { it.delete() }
         database = Room.databaseBuilder(context, KitsuDatabase::class.java, databaseFile.absolutePath).build()
         playlists = PlaylistRepositoryImpl(database.playlistDao(), RoomTransactionRunner(database), database.trackDao())
-        orders = TrackOrderRepositoryImpl(database.trackDao(), mockk(relaxed = true))
+        orders = TrackOrderRepositoryImpl(database.trackDao(), mockk(relaxed = true), mockk())
     }
 
     @After
