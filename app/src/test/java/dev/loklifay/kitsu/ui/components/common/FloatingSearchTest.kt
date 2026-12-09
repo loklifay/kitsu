@@ -2,6 +2,7 @@ package dev.loklifay.kitsu.ui.components.common
 
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
@@ -47,5 +48,22 @@ class FloatingSearchTest {
         rule.waitForIdle()
 
         assertEquals(listOf("Rock", ""), heard)
+    }
+
+    @Test
+    fun `a query restored after the process died reaches the new view model`() {
+        val restoration = StateRestorationTester(rule)
+        restoration.setContent {
+            val query = rememberQueryState("") { heard += it }
+            FloatingSearchField(state = query, placeholder = "")
+        }
+        rule.onNode(hasSetTextAction()).performTextInput("ro")
+        rule.waitForIdle()
+        heard.clear()
+
+        restoration.emulateSavedInstanceStateRestore()
+        rule.waitForIdle()
+
+        assertEquals(listOf("ro"), heard)
     }
 }
