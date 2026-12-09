@@ -54,13 +54,16 @@ class AudioDspProcessor(
     /** Survives a flush: building the filters and finding their peak is the costly part of a new config. */
     private var preparedEq: PreparedEq? = null
     private var coefficients: List<BiquadCoefficients> = emptyList()
-    private var outputScale = 1.0
-    private var leftBalance = 1.0
-    private var rightBalance = 1.0
+    private val outputScale = GainRamp()
+    private val leftBalance = GainRamp()
+    private val rightBalance = GainRamp()
     private var mono = false
 
     /** How much louder the sides are made; 1.0 leaves the stereo image alone. */
-    private var sideGain = 1.0
+    private val sideGain = GainRamp()
+
+    /** A new stream has no level to glide from: its first config lands at once. */
+    private var configLands = true
 
     /** [PREVIOUS_INPUT]…[OLDER_OUTPUT] per band per channel, flat to keep the inner loop allocation-free. */
     private var state = DoubleArray(0)
@@ -81,10 +84,8 @@ class AudioDspProcessor(
     private var gainSettings: ReplayGainSettings? = null
     private var gainContext: Set<String>? = null
     private var gainTags: ReplayGainValues? = null
-    private var targetGain = 1.0
-    private var currentGain = 1.0
-    private var rampStep = 0.0
-    private var rampFramesLeft = 0
+    private val replayGainLevel = GainRamp()
+    private val ramps = arrayOf(replayGainLevel, outputScale, leftBalance, rightBalance, sideGain)
 
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
         if (inputAudioFormat.encoding != C.ENCODING_PCM_FLOAT) return AudioProcessor.AudioFormat.NOT_SET
@@ -103,7 +104,7 @@ class AudioDspProcessor(
 
         syncConfig()
         syncGain()
-        val filtering = appliedConfig?.isNeutral == false || currentGain != 1.0 || rampFramesLeft != 0
+        val filtering = appliedConfig?.isNeutral == false || replayGainLevel.value != 1.0 || ramps.any { it.isMoving }
         val floatOutput = activeOutput == ProcessingOutput.FLOAT
         if (!filtering) drainLimiter(output)
         val dithering = when {
@@ -120,7 +121,7 @@ class AudioDspProcessor(
 
         inputBuffer.position(limit)
         output.flip()
-        meter?.update(filtering, dithering, dithering && dither.isShaping, decibels(currentGain))
+        meter?.update(filtering, dithering, dithering && dither.isShaping, decibels(replayGainLevel.value))
         meter?.updateLimiter(
             limiter.engagements,
             limiter.betweenSamples,
@@ -139,14 +140,14 @@ class AudioDspProcessor(
     /** A flush also follows a format change, and coefficients depend on the sample rate. */
     override fun onFlush(streamMetadata: AudioProcessor.StreamMetadata) {
         appliedConfig = null
+        configLands = true
         val continues = continuesStream && inputAudioFormat == streamFormat && pendingOutput == activeOutput
         continuesStream = false
         streamFormat = inputAudioFormat
         if (!continues) startOver()
         followStream(streamMetadata)
         syncGain()
-        currentGain = targetGain
-        rampFramesLeft = 0
+        replayGainLevel.moveTo(replayGainLevel.target, frames = 0)
     }
 
     private fun startOver() {
@@ -175,9 +176,7 @@ class AudioDspProcessor(
         streamTags = null
         pendingTags = null
         gainSettings = null
-        targetGain = 1.0
-        currentGain = 1.0
-        rampFramesLeft = 0
+        replayGainLevel.moveTo(1.0, frames = 0)
     }
 
     /** A seek flushes too, within the same stream, and must not wait for tags already known. */
@@ -221,11 +220,10 @@ class AudioDspProcessor(
         gainContext = context
         gainTags = streamTags
         val target = if (mediaId == null) 1.0 else gain.factorFor(streamTags, mediaId in context).toDouble()
-        if (target == targetGain) return
-        targetGain = target
-        rampFramesLeft = (inputAudioFormat.sampleRate * GAIN_RAMP_SECONDS).toInt().coerceAtLeast(1)
-        rampStep = (target - currentGain) / rampFramesLeft
+        replayGainLevel.moveTo(target, rampFrames())
     }
+
+    private fun rampFrames() = (inputAudioFormat.sampleRate * GAIN_RAMP_SECONDS).toInt().coerceAtLeast(1)
 
     private fun syncConfig() {
         val config = settings.config
@@ -239,12 +237,15 @@ class AudioDspProcessor(
         coefficients = eq.coefficients
         mono = config.mono
         crossfeed.configure(config.crossfeed, sampleRate)
-        sideGain = 1.0 + strength(config.virtualizer) * (MAX_WIDTH - 1.0)
+        val frames = if (configLands) 0 else rampFrames()
+        configLands = false
+        val width = 1.0 + strength(config.virtualizer) * (MAX_WIDTH - 1.0)
         val output = config.gainPercent.coerceIn(0, AudioDspConfig.MAX_GAIN_PERCENT) /
             AudioDspConfig.MAX_GAIN_PERCENT.toDouble()
-        outputScale = output * headroom(eq.peakDb, sideGain)
-        leftBalance = channelGain(-config.balance)
-        rightBalance = channelGain(config.balance)
+        sideGain.moveTo(width, frames)
+        outputScale.moveTo(output * headroom(eq.peakDb, width), frames)
+        leftBalance.moveTo(channelGain(-config.balance), frames)
+        rightBalance.moveTo(channelGain(config.balance), frames)
         // Zeroing the filters' memory under a moving slider is a click; it survives while the band count does.
         if (state.size != stateSize()) clearState()
     }
@@ -277,14 +278,15 @@ class AudioDspProcessor(
                 frame[channel] = filterSample(frame[channel], channel, channelCount)
             }
             if (channelCount >= STEREO_CHANNELS && crossfeed.isActive) crossfeed.apply(frame)
-            if (channelCount >= STEREO_CHANNELS && sideGain != 1.0) {
+            if (channelCount >= STEREO_CHANNELS && sideGain.value != 1.0) {
                 // Widening boosts the side signal, so a mono recording passes untouched.
                 val mid = (frame[0] + frame[1]) / 2
-                val side = (frame[0] - frame[1]) / 2 * sideGain
+                val side = (frame[0] - frame[1]) / 2 * sideGain.value
                 frame[0] = mid + side
                 frame[1] = mid - side
             }
             applyOutputGain(frame, channelCount)
+            for (ramp in ramps) ramp.advance()
             if (limiter.process(frame)) write(frame, output, channelCount)
         }
     }
@@ -327,18 +329,14 @@ class AudioDspProcessor(
     }
 
     private fun applyOutputGain(frame: DoubleArray, channelCount: Int) {
-        val gain = outputScale * currentGain
+        val gain = outputScale.value * replayGainLevel.value
         for (channel in 0 until channelCount) frame[channel] *= gain
         if (channelCount >= STEREO_CHANNELS) {
-            frame[0] *= leftBalance
-            frame[1] *= rightBalance
+            frame[0] *= leftBalance.value
+            frame[1] *= rightBalance.value
         } else if (channelCount == 1) {
             // Balance means nothing on one channel, but the quieter side's level still applies.
-            frame[0] *= minOf(leftBalance, rightBalance)
-        }
-        if (rampFramesLeft > 0) {
-            currentGain += rampStep
-            if (--rampFramesLeft == 0) currentGain = targetGain
+            frame[0] *= minOf(leftBalance.value, rightBalance.value)
         }
     }
 
@@ -365,6 +363,35 @@ class AudioDspProcessor(
     private class PreparedEq(val bands: List<ParametricBand>, val sampleRate: Int) {
         val coefficients = bands.map { it.coefficients(sampleRate) }
         val peakDb = bands.peakGainDb(coefficients, sampleRate)
+    }
+
+    /** A level that glides to a new target in a straight line: a step mid-stream is a click. */
+    private class GainRamp {
+        var value = 1.0
+            private set
+        var target = 1.0
+            private set
+        val isMoving get() = framesLeft != 0
+        private var step = 0.0
+        private var framesLeft = 0
+
+        /** Zero [frames] lands on [target] at once. */
+        fun moveTo(target: Double, frames: Int) {
+            if (frames == 0) {
+                value = target
+                framesLeft = 0
+            } else if (target != this.target) {
+                framesLeft = frames
+                step = (target - value) / frames
+            }
+            this.target = target
+        }
+
+        fun advance() {
+            if (framesLeft == 0) return
+            value += step
+            if (--framesLeft == 0) value = target
+        }
     }
 
     private companion object {

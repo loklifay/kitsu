@@ -444,11 +444,12 @@ class AudioDspProcessorTest {
         val first = processSteps(processor, DoubleArray(2 * 1_000) { 1_000.0 }, drain = false)
 
         settings.config = AudioDspConfig.NEUTRAL
-        val second = processSteps(processor, DoubleArray(2 * 1_000) { 3_000.0 }, drain = false)
+        val second = processSteps(processor, DoubleArray(2 * (RAMP_FRAMES + 1_000)) { 3_000.0 }, drain = false)
+        val third = processSteps(processor, DoubleArray(2 * 1_000) { 3_000.0 }, drain = false)
 
-        assertEquals(2 * 2_000, first.size + second.size)
+        assertEquals(2 * (RAMP_FRAMES + 3_000), first.size + second.size + third.size)
         assertTrue(second.take(2 * LIMITER_DELAY_FRAMES).all { abs(it - 500.0) < 1e-3 })
-        assertTrue(second.drop(2 * LIMITER_DELAY_FRAMES).all { it == 3_000.0 })
+        assertTrue(third.all { it == 3_000.0 })
     }
 
     @Test
@@ -476,11 +477,11 @@ class AudioDspProcessorTest {
     }
 
     @Test
-    fun `a moved slider mid-stream sounds as if the chain had started with it`() {
+    fun `a moved slider mid-stream sounds, once it has glided, as if the chain had started with it`() {
         val boost = AudioDspConfig(bands = listOf(ParametricBand(frequencyHz = 440, gainMb = 600, q = 1f)))
         val moved = boost.copy(balance = 40, gainPercent = 80)
         val first = DoubleArray(2 * 2_000) { 8_000.0 * sin(2 * PI * 440 * (it / 2) / 48_000) }
-        val second = DoubleArray(2 * 2_000) { 8_000.0 * sin(2 * PI * 440 * (it / 2 + 2_000) / 48_000) }
+        val second = DoubleArray(2 * 4_000) { 8_000.0 * sin(2 * PI * 440 * (it / 2 + 2_000) / 48_000) }
 
         val changing = processor(boost)
         val heard = processSteps(changing, first, drain = false) + run {
@@ -490,7 +491,68 @@ class AudioDspProcessorTest {
         val fresh = processor(moved)
         val expected = processSteps(fresh, first, drain = false) + processSteps(fresh, second)
 
-        assertArrayEquals(expected.drop(first.size).toDoubleArray(), heard.drop(first.size).toDoubleArray())
+        val glided = first.size + 2 * RAMP_FRAMES
+        assertArrayEquals(expected.drop(glided).toDoubleArray(), heard.drop(glided).toDoubleArray())
+    }
+
+    /** Each move of a slider is a new config; stepping to it would click on every one. */
+    @Test
+    fun `a balance moved mid-stream glides to its new level`() {
+        val right = levelsAcrossMove(AudioDspConfig(balance = AudioDspConfig.MIN_BALANCE), 10_000.0, 10_000.0)
+            .map { it[1] }
+
+        assertGlides(right, from = 10_000.0, to = 0.0, maxStep = 10_000.0 / RAMP_FRAMES)
+    }
+
+    @Test
+    fun `an output gain moved mid-stream glides to its new level`() {
+        val left = levelsAcrossMove(AudioDspConfig(gainPercent = 50), 10_000.0, 10_000.0).map { it[0] }
+
+        assertGlides(left, from = 10_000.0, to = 5_000.0, maxStep = 5_000.0 / RAMP_FRAMES)
+    }
+
+    /** The width and its headroom glide together, so the level curves; it still never jumps. */
+    @Test
+    fun `a virtualizer moved mid-stream glides to its new width`() {
+        val left = levelsAcrossMove(AudioDspConfig(virtualizer = full), 10_000.0, -10_000.0).map { it[0] }
+
+        val widened = 10_000.0 * 1.8 / ((1 + 1.8) / 2)
+        assertGlides(left, from = 10_000.0, to = widened, maxStep = 2 * (widened - 10_000.0) / RAMP_FRAMES)
+    }
+
+    @Test
+    fun `a balance moved before a seek lands at once`() {
+        val processor = processor()
+        processSteps(processor, DoubleArray(2 * 1_000) { 10_000.0 })
+
+        settings.config = AudioDspConfig(balance = AudioDspConfig.MIN_BALANCE)
+        processor.flush(AudioProcessor.StreamMetadata.DEFAULT)
+        val output = processSteps(processor, DoubleArray(2 * 1_000) { 10_000.0 })
+
+        assertTrue(output.filterIndexed { index, _ -> index % 2 == 1 }.all { it == 0.0 })
+    }
+
+    /**
+     * Every frame of a constant stereo stream, the processing moved from neutral to [moved] after
+     * [STEADY_FRAMES] and run for a ramp and as long again.
+     */
+    private fun levelsAcrossMove(moved: AudioDspConfig, left: Double, right: Double): List<DoubleArray> {
+        val processor = processor()
+        val steady = processSteps(processor, stereoFrames(STEADY_FRAMES, left, right), drain = false)
+        settings.config = moved
+        val output = steady + processSteps(processor, stereoFrames(2 * RAMP_FRAMES, left, right))
+        return output.toList().chunked(2) { it.toDoubleArray() }
+    }
+
+    private fun stereoFrames(count: Int, left: Double, right: Double) =
+        DoubleArray(2 * count) { if (it % 2 == 0) left else right }
+
+    private fun assertGlides(levels: List<Double>, from: Double, to: Double, maxStep: Double) {
+        assertEquals(from, levels[STEADY_FRAMES - 1], 0.01)
+        assertEquals(to, levels[STEADY_FRAMES + RAMP_FRAMES], 0.01)
+        assertEquals(to, levels.last(), 0.01)
+        val largestStep = levels.zipWithNext { previous, next -> abs(next - previous) }.max()
+        assertTrue(largestStep <= maxStep * 1.001) { "Stepped by $largestStep, more than $maxStep" }
     }
 
     @Test
@@ -530,6 +592,10 @@ class AudioDspProcessorTest {
         const val SINE_FRAMES = 9_600
         const val SINE_PEAK = 26_000.0
         const val STEP = 32_768.0
+
+        /** 50 ms at 48 kHz. */
+        const val RAMP_FRAMES = 2_400
+        const val STEADY_FRAMES = 100
 
         /** 5 ms of look-ahead at 48 kHz plus the true-peak detector's frames. */
         const val LIMITER_DELAY_FRAMES = 240 + TruePeakDetector.LATENCY
