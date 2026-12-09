@@ -5,12 +5,14 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.exoplayer.source.SinglePeriodTimeline
 import dev.loklifay.kitsu.data.local.dao.StoredReplayGain
+import dev.loklifay.kitsu.data.local.dao.TrackLoudnessDao
 import dev.loklifay.kitsu.data.local.dao.TrackReplayGainDao
 import dev.loklifay.kitsu.data.local.entity.TrackReplayGainEntity
 import dev.loklifay.kitsu.domain.model.ReplayGainMode
 import dev.loklifay.kitsu.domain.model.ReplayGainSettings
 import dev.loklifay.kitsu.domain.service.AudioDspSettings
 import dev.loklifay.kitsu.domain.service.ReplayGainState
+import io.mockk.every
 import io.mockk.mockk
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -53,7 +55,13 @@ class AudioDspReplayGainTest {
             albumPeak: Float?,
         ) = Unit
     }
-    private val replayGain = ReplayGainState(dao, mockk(relaxed = true), mockk(relaxed = true))
+
+    /**
+     * Not measured. Left to a relaxed answer, the first read builds a mock entity on the tag thread: about
+     * 200 ms of mockk's class instrumentation inside the processor's 250 ms wait for the tags.
+     */
+    private val loudnessDao = mockk<TrackLoudnessDao>(relaxed = true) { every { track(any()) } returns null }
+    private val replayGain = ReplayGainState(dao, loudnessDao, mockk(relaxed = true))
     private val stereo = AudioProcessor.AudioFormat(48_000, 2, C.ENCODING_PCM_FLOAT)
 
     private fun processor() = AudioDspProcessor(AudioDspSettings(), replayGain).apply { configure(stereo) }
