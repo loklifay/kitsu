@@ -278,7 +278,7 @@ dependencies {
     baselineProfile(project(":baselineprofile"))
 }
 
-val robolectricRuntime: Configuration by configurations.creating
+val robolectricRuntime: Configuration = configurations.create("robolectricRuntime")
 
 dependencies {
     robolectricRuntime(libs.robolectric.android.all) { isTransitive = false }

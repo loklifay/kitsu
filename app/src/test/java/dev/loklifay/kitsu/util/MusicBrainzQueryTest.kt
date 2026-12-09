@@ -12,7 +12,7 @@ class MusicBrainzQueryTest {
     @Test
     fun `the fields that have something to say are joined with AND`() {
         assertEquals(
-            "recording:\"Enter Sandman\" AND artist:\"Metallica\"",
+            """recording:"Enter Sandman" AND artist:"Metallica"""",
             musicBrainzQuery("recording" to "Enter Sandman", "artist" to "Metallica"),
         )
     }

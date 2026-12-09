@@ -1,9 +1,5 @@
 # Only what differs from detekt's defaults and compose-rules' own: `buildUponDefaultConfig` supplies the rest.
 
-processors:
-  exclude:
-    - 'DetektProgressListener'
-
 complexity:
   CyclomaticComplexMethod:
     # `if`s inside a layout tree are branches of the UI, not of logic.
@@ -48,6 +44,10 @@ style:
     ignoreEnums: true
   ReturnCount:
     max: 4
+  StringShouldBeRawString:
+    # Test fixtures spell file bytes (CUE, CSV, M3U, LRC) with explicit line endings: a raw string cannot write `\r\n`.
+    excludes: ['**/test/**']
+    ignoredCharacters: ['\n', '\t']
 
 Compose:
   CompositionLocalAllowlist:

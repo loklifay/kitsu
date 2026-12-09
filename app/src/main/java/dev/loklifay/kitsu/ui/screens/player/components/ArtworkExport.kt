@@ -93,7 +93,7 @@ suspend fun shareArtwork(context: Context, artworkUri: String, title: String): B
 }
 
 private fun fileSafe(title: String): String =
-    title.replace(Regex("[\\\\/:*?\"<>|]"), "_").trim().ifEmpty { "cover" }.take(MAX_NAME_LENGTH)
+    title.replace(Regex("""[\\/:*?"<>|]"""), "_").trim().ifEmpty { "cover" }.take(MAX_NAME_LENGTH)
 
 private const val TAG = "ArtworkExport"
 private const val ALBUM_DIRECTORY = "Kitsu"

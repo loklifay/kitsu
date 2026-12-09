@@ -339,7 +339,7 @@ private const val LYRICS_LIMIT = 50
 
 /** Texts are matched before their tracks are found, and some have none left: read this many times over. */
 private const val LYRICS_OWNERLESS_SHARE = 2
-private val LRC_TIMESTAMP = Regex("\\[\\d{1,2}:\\d{2}([.:]\\d{1,3})?]")
+private val LRC_TIMESTAMP = Regex("""\[\d{1,2}:\d{2}([.:]\d{1,3})?]""")
 private val WHITESPACE_RUN = Regex("\\s+")
 
 /** Short queries need to match more closely: one wrong letter out of three means nothing. */

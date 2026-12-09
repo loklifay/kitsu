@@ -1,11 +1,11 @@
 [versions]
-agp = "9.3.1"
+agp = "9.5.3"
 kotlin = "2.4.10"
-ksp = "2.3.11"
+ksp = "2.3.15"
 ktlint = "14.2.0"
-detekt = "2.0.0-alpha.6"
-detektComposeRules = "0.6.4"
-versionsPlugin = "0.61.0"
+detekt = "2.0.0-alpha.7"
+detektComposeRules = "0.6.10"
+versionsPlugin = "0.67.0"
 
 composeBom = "2026.08.00"
 activityCompose = "1.13.0"
@@ -59,7 +59,7 @@ lucideIcons = "2.2.1"
 glance = "1.1.1"
 
 # Baseline Profile generation (macrobenchmark module, device-only)
-benchmark = "1.5.0-rc01"
+benchmark = "1.5.0"
 profileinstaller = "1.4.1"
 uiautomator = "2.4.0"
 androidxTestJunit = "1.3.0"

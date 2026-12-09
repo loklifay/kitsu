@@ -87,7 +87,7 @@ class TrackMatcherTest {
 
     @Test
     fun `a windows path from a desktop export still matches by file name`() {
-        val result = matcher.match(ImportedEntry(filePath = "D:\\Music\\Metallica\\master.mp3"))
+        val result = matcher.match(ImportedEntry(filePath = """D:\Music\Metallica\master.mp3"""))
 
         assertEquals(3L, result.track?.id)
         assertEquals(MatchConfidence.HIGH, result.confidence)

@@ -157,7 +157,7 @@ class RemoteArtworkService @Inject constructor(
 
     private suspend fun searchDeezer(album: String, artist: String?, failures: SourceFailures): Candidate? =
         runSource(SOURCE_DEEZER, failures) {
-            val query = if (artist.isNullOrBlank()) album else "artist:\"$artist\" album:\"$album\""
+            val query = if (artist.isNullOrBlank()) album else """artist:"$artist" album:"$album""""
             deezerApi.searchAlbums(query).data
                 .mapNotNull { result ->
                     val url = result.coverXl ?: result.coverBig ?: return@mapNotNull null

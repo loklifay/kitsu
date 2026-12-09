@@ -381,7 +381,7 @@ class TagEditorService @Inject constructor(
                 return TrackMetadataUpdate(title = second, trackNumber = trackNum)
             }
 
-            val numPrefix = first.replace(Regex("^\\d+\\.?\\s*"), "")
+            val numPrefix = first.replace(Regex("""^\d+\.?\s*"""), "")
             val trackNumber = Regex("^(\\d+)").find(first)?.value?.toIntOrNull()
 
             return TrackMetadataUpdate(

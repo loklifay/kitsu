@@ -218,7 +218,7 @@ class StatisticsService @Inject constructor(
     }
 
     private fun String.csvEscape(): String = if (contains(",") || contains("\"") || contains("\n")) {
-        "\"${replace("\"", "\"\"")}\""
+        """"${replace("\"", "\"\"")}""""
     } else {
         this
     }
