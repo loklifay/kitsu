@@ -7,8 +7,6 @@ import android.content.Context
 import android.content.res.Configuration as ResourceConfiguration
 import android.os.Build
 import android.os.LocaleList
-import androidx.compose.ui.AndroidComposeUiFlags
-import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
 import coil3.ImageLoader
@@ -163,12 +161,8 @@ class KitsuApplication :
         super.attachBaseContext(AppLanguage.wrapApplication(base))
     }
 
-    @OptIn(ExperimentalComposeUiApi::class)
     override fun onCreate() {
         super.onCreate()
-        // Compose 1.12 plays a system click and focus-navigation sound on every interaction by
-        // default. Set before the first composition; a music player must not click over playback.
-        AndroidComposeUiFlags.isInteractionSoundEffectsEnabled = false
         shownLocales = resources.configuration.locales
         createNotificationChannels()
         errorLoggingService.installCrashHandler()

@@ -5,7 +5,9 @@ plugins {
 
 android {
     namespace = "dev.loklifay.kitsu.baselineprofile"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) { minorApiLevel = 1 }
+    }
 
     defaultConfig {
         // Generation without root needs API 33+; 28 is the floor the tooling itself accepts.

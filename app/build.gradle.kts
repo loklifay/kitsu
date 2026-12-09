@@ -24,7 +24,9 @@ val buildDate: LocalDate = LocalDate.parse(providers.of(BuildDate::class.java) {
 
 android {
     namespace = "dev.loklifay.kitsu"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) { minorApiLevel = 1 }
+    }
 
     // Gradle properties first, then the git-ignored root `.env`; with neither, `release` builds unsigned.
     val dotEnv = providers.fileContents(rootProject.layout.projectDirectory.file(".env")).asText.orNull

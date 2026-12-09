@@ -1,6 +1,9 @@
 package dev.loklifay.kitsu.ui
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.SoundEffectOnInteraction
 import dev.loklifay.kitsu.data.datastore.AccessibilityPreferences
 import dev.loklifay.kitsu.data.datastore.AppearancePreferences
 import dev.loklifay.kitsu.data.datastore.ThemePreferences
@@ -37,6 +40,18 @@ fun PreferredKitsuTheme(
         boldText = accessibility.boldText,
         highContrast = accessibility.highContrast,
         largeControls = accessibility.largeControls,
-        content = content,
-    )
+    ) {
+        SilentInteractions(content)
+    }
+}
+
+/** Compose clicks on every tap and focus move, and a music player must not click over playback. */
+@Composable
+private fun SilentInteractions(content: @Composable () -> Unit) {
+    val view = LocalView.current
+    DisposableEffect(view) {
+        view.isSoundEffectsEnabled = false
+        onDispose {}
+    }
+    SoundEffectOnInteraction(enabled = false, content = content)
 }
