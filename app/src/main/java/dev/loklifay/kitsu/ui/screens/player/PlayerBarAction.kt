@@ -48,9 +48,12 @@ data class PlayerBarState(
 /** A button with nothing to act on stays dimmed in place so the bar does not shift between tracks. */
 fun PlayerBarAction.isEnabled(state: PlayerBarState): Boolean = when (this) {
     PlayerBarAction.ARTWORK -> state.hasArtwork
+
     PlayerBarAction.TRIM -> state.canTrim
+
     PlayerBarAction.FAVORITE, PlayerBarAction.BOOKMARKS, PlayerBarAction.ADD_TO_PLAYLIST, PlayerBarAction.SHARE ->
         state.inLibrary
+
     else -> true
 }
 

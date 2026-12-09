@@ -93,11 +93,14 @@ sealed interface RuleStatement {
 /** The plain reading of a rule, kept apart from the strings so it can be tested without resources. */
 fun SmartPlaylistRule.statement(): RuleStatement = when (field.valueKind) {
     RuleValueKind.BOOLEAN -> RuleStatement.Flag(value.equals("true", ignoreCase = true))
+
     RuleValueKind.DATE -> RuleStatement.Recency(
         days = value.trim().toIntOrNull() ?: 0,
         within = operator != RuleOperator.NOT_IN_LAST_DAYS,
     )
+
     RuleValueKind.TEXT -> RuleStatement.Text(operator, value)
+
     RuleValueKind.NUMBER, RuleValueKind.DURATION -> numericStatement()
 }
 
@@ -142,13 +145,17 @@ fun ruleSummary(rule: SmartPlaylistRule): String {
     val body = when (val statement = rule.statement()) {
         is RuleStatement.Flag ->
             stringResource(if (statement.value) R.string.rule_value_yes else R.string.rule_value_no)
+
         is RuleStatement.Recency -> stringResource(
             if (statement.within) R.string.rule_summary_within else R.string.rule_summary_not_within,
             pluralStringResource(R.plurals.rule_days, statement.days, statement.days),
         )
+
         is RuleStatement.Compare -> "${statement.symbol} ${statement.value}${unitSuffix(rule.field)}"
+
         is RuleStatement.Range ->
             stringResource(R.string.rule_summary_range, statement.low, statement.high) + unitSuffix(rule.field)
+
         is RuleStatement.Text -> "${ruleOperatorLabel(statement.operator)} «${statement.value}»"
     }
     return stringResource(R.string.rule_summary, field, body)
@@ -170,6 +177,7 @@ fun SmartRulePills(ruleGroup: SmartPlaylistRuleGroup, modifier: Modifier = Modif
         ruleGroup.tree.children.forEach { node ->
             when (node) {
                 is SmartPlaylistRule -> RulePill(node.field.icon, ruleSummary(node))
+
                 is SmartRuleGroup -> RulePill(
                     Lucide.drawable.lucide_ic_brackets,
                     "${ruleMatchShortLabel(node.match)} · ${node.allRules().size}",

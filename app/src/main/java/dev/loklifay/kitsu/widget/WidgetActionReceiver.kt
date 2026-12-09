@@ -20,14 +20,19 @@ class WidgetActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         when (intent.action) {
             Constants.WIDGET_ACTION_PLAY_PAUSE -> executeMediaCommand(context) { it.playPause() }
+
             Constants.WIDGET_ACTION_NEXT -> executeMediaCommand(context) { it.seekToNext() }
+
             Constants.WIDGET_ACTION_PREVIOUS -> executeMediaCommand(context) { it.seekToPrevious() }
+
             Constants.WIDGET_ACTION_TOGGLE_SHUFFLE -> executeMediaCommand(context) {
                 it.shuffleModeEnabled = !it.shuffleModeEnabled
             }
+
             Constants.WIDGET_ACTION_CYCLE_REPEAT -> executeMediaCommand(context) {
                 it.repeatMode = RepeatMode.cycleMedia3RepeatMode(it.repeatMode)
             }
+
             Constants.WIDGET_ACTION_TOGGLE_FAVORITE -> executeMediaCommand(context) { ctrl ->
                 ctrl.sendCustomCommand(
                     SessionCommand(Constants.CUSTOM_ACTION_TOGGLE_FAVORITE, Bundle.EMPTY),

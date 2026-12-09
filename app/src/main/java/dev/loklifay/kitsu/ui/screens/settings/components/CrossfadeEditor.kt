@@ -109,7 +109,9 @@ fun CrossfadeEditor(
     val valueText = if (draft == 0) stringResource(R.string.crossfade_off) else "$draft $secLabel"
     val summary = when {
         durationSec == 0 -> stringResource(R.string.crossfade_off)
+
         pausesAfterEachTrack -> stringResource(R.string.crossfade_paused_summary)
+
         else ->
             "$durationSec $secLabel · ${stringResource(mode.labelRes)} · ${stringResource(curve.labelRes)}"
     }

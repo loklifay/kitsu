@@ -70,10 +70,12 @@ private class FlacMetadata(private val input: RandomAccessFile) {
             val start = input.filePointer
             when (header and BLOCK_TYPE_MASK) {
                 STREAMINFO -> sampleRate = streamInfoSampleRate(readBytes(length))
+
                 VORBIS_COMMENT -> {
                     commentText = cueSheetComment(readBytes(length))
                     commentSheet = commentText?.let(::parseCueSheet)
                 }
+
                 CUESHEET -> blockSheet = cueSheetBlock(ByteBuffer.wrap(readBytes(length)))
             }
             input.seek(start + length)

@@ -106,7 +106,9 @@ class CueTagWriter @Inject constructor(
             }
             when (written) {
                 is SheetWrite.NeedsConsent -> CueTagWrite.NeedsConsent(tracks.size, written.uri)
+
                 SheetWrite.Failed -> CueTagWrite.Stopped(tracks.size, TagEditFailure.FILE_NOT_WRITTEN)
+
                 SheetWrite.Done -> if (readAgain(sheetPath, image, embedded, rows)) {
                     CueTagWrite.Written(tracks.size)
                 } else {

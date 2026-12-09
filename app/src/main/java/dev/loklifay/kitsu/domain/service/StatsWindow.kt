@@ -42,20 +42,24 @@ fun StatsPeriod.window(now: ZonedDateTime = ZonedDateTime.now(), earliestPlayMs:
             val start = today.atStartOfDay(zone)
             calendarWindow(start, tomorrow, StatsBucketUnit.HOUR, start.minusDays(1), today)
         }
+
         StatsPeriod.WEEK -> {
             val start = today.minusDays(DAYS_IN_WEEK - 1L).atStartOfDay(zone)
             calendarWindow(start, tomorrow, StatsBucketUnit.DAY, start.minusDays(DAYS_IN_WEEK.toLong()), today)
         }
+
         StatsPeriod.MONTH -> {
             val start = today.minusMonths(1).plusDays(1).atStartOfDay(zone)
             calendarWindow(start, tomorrow, StatsBucketUnit.DAY, start.minusMonths(1), today)
         }
+
         StatsPeriod.YEAR -> {
             val thisMonth = today.withDayOfMonth(1)
             val start = thisMonth.minusMonths(MONTHS_IN_YEAR - 1L).atStartOfDay(zone)
             val end = thisMonth.plusMonths(1).atStartOfDay(zone)
             calendarWindow(start, end, StatsBucketUnit.MONTH, start.minusYears(1), today)
         }
+
         StatsPeriod.ALL_TIME -> allTimeWindow(now, earliestPlayMs)
     }
 }

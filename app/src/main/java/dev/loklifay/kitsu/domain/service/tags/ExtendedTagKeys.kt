@@ -43,7 +43,9 @@ object ExtendedTagKeys {
                     .toSet().forEach(vorbis::deleteField)
                 if (value.isNotBlank()) vorbis.setField(name, value.trim())
             }
+
             value.isBlank() -> deleteField(FIELD_KEYS.getValue(field))
+
             else -> setField(FIELD_KEYS.getValue(field), value.trim())
         }
     }

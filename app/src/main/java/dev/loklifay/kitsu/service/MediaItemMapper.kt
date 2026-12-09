@@ -127,6 +127,7 @@ object MediaItemMapper {
             startsWith("file://") ||
             startsWith("http://") ||
             startsWith("https://") -> Uri.parse(this)
+
         else -> Uri.fromFile(File(this))
     }
 

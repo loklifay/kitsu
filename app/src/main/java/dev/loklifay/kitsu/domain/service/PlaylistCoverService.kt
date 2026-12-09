@@ -147,8 +147,11 @@ class PlaylistCoverService @Inject constructor(
         val half = size / 2
         return when (count) {
             1 -> listOf(Rect(0, 0, size, size))
+
             2 -> listOf(Rect(0, 0, half, size), Rect(half, 0, size, size))
+
             3 -> listOf(Rect(0, 0, half, size), Rect(half, 0, size, half), Rect(half, half, size, size))
+
             else -> listOf(
                 Rect(0, 0, half, half),
                 Rect(half, 0, size, half),

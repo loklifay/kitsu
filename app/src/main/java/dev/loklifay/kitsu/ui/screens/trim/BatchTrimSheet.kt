@@ -95,6 +95,7 @@ fun BatchTrimSheet(
                     context.showToast(R.string.trim_batch_started, ToastType.SUCCESS)
                     dismiss()
                 }
+
                 BatchTrimEvent.NotStarted -> context.showToast(R.string.background_task_not_started, ToastType.ERROR)
             }
         }

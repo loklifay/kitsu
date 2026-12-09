@@ -141,13 +141,18 @@ class PlayerViewModel @Inject constructor(
         .flatMapLatest { source ->
             when (source.type) {
                 PlaybackSourceType.FOLDER -> folderRepository.observeNode(source.id).map { it?.folder?.name }
+
                 PlaybackSourceType.ALBUM -> albumRepository.getById(source.id).map { it?.name }
+
                 PlaybackSourceType.ARTIST -> artistRepository.getById(source.id).map { it?.name }
+
                 PlaybackSourceType.PLAYLIST, PlaybackSourceType.SMART_PLAYLIST ->
                     playlistRepository.getById(source.id).map { it?.name }
+
                 PlaybackSourceType.GENRE, PlaybackSourceType.COMPOSER,
                 PlaybackSourceType.SEARCH, PlaybackSourceType.LIBRARY_FILTER,
                 -> flowOf(source.key)
+
                 PlaybackSourceType.LIBRARY, PlaybackSourceType.SYSTEM_PLAYLIST -> flowOf(null)
             }
         }

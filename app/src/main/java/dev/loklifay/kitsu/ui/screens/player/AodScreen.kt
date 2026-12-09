@@ -155,9 +155,11 @@ fun AodScreen(
                         indication = null,
                         onClick = onExit,
                     )
+
                     AodExitGesture.DOUBLE_TAP -> Modifier.pointerInput(Unit) {
                         detectTapGestures(onDoubleTap = { exit() })
                     }
+
                     AodExitGesture.SWIPE_UP -> Modifier.pointerInput(swipeExitPx) {
                         var travel = 0f
                         detectVerticalDragGestures(

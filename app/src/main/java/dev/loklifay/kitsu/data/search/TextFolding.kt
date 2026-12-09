@@ -2,7 +2,7 @@ package dev.loklifay.kitsu.data.search
 
 import java.text.Normalizer
 
-/**
+/*
  * GLOB patterns that fold case, and for search also diacritics and Ё/Е. A character class is the
  * only way to fold Cyrillic in SQLite: LIKE, `lower()` and `COLLATE NOCASE` all only know ASCII.
  */
@@ -98,6 +98,7 @@ private fun Char.isCombiningMark(): Boolean = when (category) {
     CharCategory.COMBINING_SPACING_MARK,
     CharCategory.ENCLOSING_MARK,
     -> true
+
     else -> false
 }
 

@@ -69,6 +69,7 @@ class LyricsSync(
         _progress.value = progress
         when {
             untapped == null || (progress.lineIndex >= current.size && progress.wasTimed) -> complete()
+
             // In a text that had no times, an untapped line past the end would stay at zero.
             progress.lineIndex >= current.size -> _progress.value = progress.copy(lineIndex = untapped)
         }

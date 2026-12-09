@@ -96,11 +96,15 @@ class AddTracksViewModel @Inject constructor(
             .flatMapLatest { (source, group, query) ->
                 when {
                     group != null -> groupOrder(group, query).map(AddTracksContent::Tracks)
+
                     source == AddSource.TRACKS ->
                         trackOrders.observeLibrary(BY_TITLE, query).map(AddTracksContent::Tracks)
+
                     source == AddSource.FAVORITES -> trackOrders.observeFavorites(query).map(AddTracksContent::Tracks)
+
                     source == AddSource.RECENT ->
                         trackOrders.observeRecentlyAdded(0L, query).map(AddTracksContent::Tracks)
+
                     else -> groupsFor(source).map { groups ->
                         AddTracksContent.Groups(groups.narrowedBy(query) { g, q -> g.matches(q) })
                     }
@@ -190,6 +194,7 @@ class AddTracksViewModel @Inject constructor(
                 )
             }
         }
+
         AddSource.ARTISTS -> artistRepository.getAllSortedByName().map { artists ->
             artists.map { artist ->
                 TrackGroup(
@@ -201,6 +206,7 @@ class AddTracksViewModel @Inject constructor(
                 )
             }
         }
+
         AddSource.FOLDERS -> folderRepository.getVisibleSortedByName().map { folders ->
             folders.map { folder ->
                 TrackGroup(
@@ -211,6 +217,7 @@ class AddTracksViewModel @Inject constructor(
                 )
             }
         }
+
         AddSource.GENRES -> trackRepository.getGenresWithCount().map { genres ->
             genres.map { genre ->
                 TrackGroup(
@@ -221,6 +228,7 @@ class AddTracksViewModel @Inject constructor(
                 )
             }
         }
+
         else -> flowOf(emptyList())
     }
 

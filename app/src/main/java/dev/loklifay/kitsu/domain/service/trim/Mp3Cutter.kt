@@ -58,10 +58,12 @@ internal object Mp3Cutter : LosslessCutter {
                     if (next == null) trailerStart = position
                     position = next
                 }
+
                 frames.isEmpty() && infoFrame == null && infoTagOffset(bytes, frame) != null -> {
                     infoFrame = frame
                     position += frame.size
                 }
+
                 else -> {
                     frames += frame
                     position += frame.size

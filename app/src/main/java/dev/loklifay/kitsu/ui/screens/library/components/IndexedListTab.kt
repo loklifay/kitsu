@@ -78,11 +78,13 @@ fun <T> IndexedListTab(
                 modifier = Modifier.align(Alignment.CenterEnd),
             )
         }
+
         emptyState != null -> EmptyState(
             icon = lucide(emptyState.icon),
             message = stringResource(emptyState.message),
             modifier = Modifier.padding(top = chrome.topPadding),
         )
+
         else -> NoResultsState(modifier = Modifier.padding(top = chrome.topPadding))
     }
 }

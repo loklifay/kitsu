@@ -129,7 +129,9 @@ private fun DialogButton(action: DialogAction, prominent: Boolean, modifier: Mod
             containerColor = scheme.error,
             contentColor = scheme.onError,
         )
+
         prominent -> ButtonDefaults.buttonColors()
+
         else -> ButtonDefaults.buttonColors(
             containerColor = scheme.surfaceContainerHighest,
             contentColor = if (action.destructive) scheme.error else scheme.onSurface,

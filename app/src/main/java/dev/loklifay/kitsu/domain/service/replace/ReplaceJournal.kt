@@ -105,6 +105,7 @@ class ReplaceJournal(private val directory: File) {
                     File(entry.staged).delete()
                     remove(entry)
                 }
+
                 is Entry.Overwrite -> when (settle(entry, accessOf(entry.path, entry.uri))) {
                     Settled.DONE -> settled += entry.path
                     Settled.REFUSED -> refused += Refused(entry.path, entry.uri)
@@ -177,6 +178,7 @@ class ReplaceJournal(private val directory: File) {
         val properties = Properties()
         when (entry) {
             is Entry.Staged -> properties.setProperty(KEY_STAGED, entry.staged)
+
             is Entry.Overwrite -> {
                 properties.setProperty(KEY_PATH, entry.path)
                 entry.uri?.let { properties.setProperty(KEY_URI, it) }

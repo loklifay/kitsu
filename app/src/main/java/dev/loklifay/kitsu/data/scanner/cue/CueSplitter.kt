@@ -101,7 +101,9 @@ class CueSheetIndex {
                 val target = matchAudio(entry.name, sheetFile, sheet.files.size, audio) ?: continue
                 val binding = CueBinding(sheetFile.path, sheetFile.lastModified(), sheet, entry.tracks)
                 val claimed = bindings[target]
-                if (claimed == null || namedAfter(sheetFile, target) && !namedAfter(File(claimed.sheetPath), target)) {
+                val takesOver = claimed != null &&
+                    namedAfter(sheetFile, target) && !namedAfter(File(claimed.sheetPath), target)
+                if (claimed == null || takesOver) {
                     bindings[target] = binding
                 }
             }

@@ -117,7 +117,9 @@ fun rememberPreviewSubject(
                 fileSize = 0,
                 artworkUri = standInCover,
             )
+
             playing.artworkUri == null -> playing.copy(artworkUri = standInCover)
+
             else -> playing
         }
     }

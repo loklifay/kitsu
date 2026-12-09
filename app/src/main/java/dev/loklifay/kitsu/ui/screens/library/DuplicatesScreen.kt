@@ -204,12 +204,14 @@ fun DuplicatesScreen(onNavigateBack: () -> Unit = {}, viewModel: DuplicatesViewM
 
             when {
                 scan.running && groups.isEmpty() -> Unit
+
                 groups.isEmpty() -> Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     EmptyState(
                         icon = lucide(Lucide.drawable.lucide_ic_copy_check),
                         message = stringResource(R.string.duplicates_empty),
                     )
                 }
+
                 else -> LazyColumn(
                     contentPadding = PaddingValues(
                         start = 16.dp,

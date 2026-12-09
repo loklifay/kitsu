@@ -194,9 +194,11 @@ fun BluetoothSettingsScreen(
                     onOpenEqualizer = {
                         when {
                             address == null -> Unit
+
                             output.isBluetooth -> profilesViewModel.openProfile(output.name ?: address, address) {
                                 onOpenEqualizer(address)
                             }
+
                             else -> onOpenEqualizer(address)
                         }
                     },
@@ -927,13 +929,20 @@ private fun iconFor(bluetoothClass: BluetoothClass?): Int = when (bluetoothClass
         BluetoothClass.Device.AUDIO_VIDEO_HIFI_AUDIO,
         BluetoothClass.Device.AUDIO_VIDEO_PORTABLE_AUDIO,
         -> Lucide.drawable.lucide_ic_speaker
+
         BluetoothClass.Device.AUDIO_VIDEO_CAR_AUDIO -> Lucide.drawable.lucide_ic_car
+
         else -> Lucide.drawable.lucide_ic_headphones
     }
+
     BluetoothClass.Device.Major.WEARABLE -> Lucide.drawable.lucide_ic_watch
+
     BluetoothClass.Device.Major.PHONE -> Lucide.drawable.lucide_ic_smartphone
+
     BluetoothClass.Device.Major.COMPUTER -> Lucide.drawable.lucide_ic_laptop
+
     BluetoothClass.Device.Major.PERIPHERAL -> Lucide.drawable.lucide_ic_keyboard
+
     else -> Lucide.drawable.lucide_ic_bluetooth
 }
 

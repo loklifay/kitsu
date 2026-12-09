@@ -146,7 +146,9 @@ fun IntegrationsSettingsScreen(onNavigateBack: () -> Unit = {}, viewModel: Integ
                                     rejectedQueue,
                                     rejectedQueue,
                                 )
+
                                 connected -> stringResource(R.string.integrations_listenbrainz_token_replace)
+
                                 else -> stringResource(R.string.integrations_token_required)
                             },
                             onClick = { showListenBrainzTokenDialog = true },

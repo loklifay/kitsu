@@ -32,12 +32,14 @@ fun DeviceProfileEntity.withTemplate(template: OutputTemplate): DeviceProfileEnt
         replayGainMode = ReplayGainMode.AUTO.key,
         allowsCrossfade = false,
     ).withBands(listOf(ParametricBand(CAR_BASS_HZ, CAR_BASS_MB, SHELF_Q, BandShape.LOW_SHELF)))
+
     OutputTemplate.PHONE_SPEAKER -> copy(
         isActive = true,
         outputMode = OutputMode.PROCESSING.key,
         dynamicsEnabled = true,
         dynamicsPreset = SPEAKER_DYNAMICS_PRESET,
     ).withBands(listOf(ParametricBand(SPEAKER_BASS_HZ, SPEAKER_BASS_MB, SHELF_Q, BandShape.LOW_SHELF)))
+
     OutputTemplate.USB_DAC -> copy(isActive = true, outputMode = OutputMode.PURE.key)
 }
 

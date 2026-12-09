@@ -74,6 +74,7 @@ class TrackOrderPagingSource(val order: TrackOrder, private val rows: suspend (L
                     val runs = requireNotNull(order.runs) { "A header outside a grouped order" }
                     TrackEntry.Header(runs[entry.run], entry.run)
                 }
+
                 is OrderEntry.Row -> {
                     val id = order.ids[entry.row]
                     val entryId = order.entryIds?.get(entry.row)

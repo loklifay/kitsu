@@ -164,6 +164,7 @@ class TagEditorViewModel @Inject constructor(
             val result = when (val first = write()) {
                 is TagEditResult.NeedsConsent ->
                     if (consent.ask(ConsentKind.WRITE, listOf(first.uri)).allGranted) write() else null
+
                 else -> first
             }
             _state.update {

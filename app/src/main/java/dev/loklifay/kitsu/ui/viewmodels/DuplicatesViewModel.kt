@@ -131,6 +131,7 @@ class DuplicatesViewModel @Inject constructor(
                 DuplicateMode.TAGS -> trackRepository.getDuplicateCandidates().first().let { candidates ->
                     withContext(defaultDispatcher) { duplicateFinder.groupByTags(candidates) }
                 }
+
                 DuplicateMode.CONTENT -> scanContent()
             }
             _scanState.value = DuplicateScanState()

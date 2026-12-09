@@ -50,10 +50,14 @@ object LibrarySortSql {
     fun groupedTrackOrder(grouping: TrackGrouping, filter: String): SimpleSQLiteQuery {
         val order = when (grouping) {
             TrackGrouping.ARTIST -> "+t.artist_key, t.album_key, t.disc_number, t.track_number, t.title_key"
+
             TrackGrouping.ALBUM ->
                 "t.album_id IS NULL, t.album_key, t.album_id, t.disc_number, t.track_number, t.title_key"
+
             TrackGrouping.YEAR -> "t.year IS NULL, t.year DESC, t.album_key, t.disc_number, t.track_number, t.title_key"
+
             TrackGrouping.GENRE -> "t.genre IS NULL, t.genre, t.artist_key, t.album_key, t.disc_number, t.track_number"
+
             TrackGrouping.COMPOSER ->
                 "t.composer IS NULL, t.composer, t.album_key, t.disc_number, t.track_number, t.title_key"
         }
@@ -67,10 +71,6 @@ object LibrarySortSql {
         )
     }
 
-    /**
-     * The search row over the tab: a substring of the title, artist or album, folded as the search
-     * screen folds it. SQLite's own LIKE folds ASCII only, so the pattern carries the classes itself.
-     */
     /**
      * A regular playlist's visible entries in [order], narrowed like the library's search row. Equal keys
      * keep the stored order in either direction, as a stable sort of the stored order would.
@@ -96,6 +96,10 @@ object LibrarySortSql {
         )
     }
 
+    /**
+     * The search row over the tab: a substring of the title, artist or album, folded as the search
+     * screen folds it. SQLite's own LIKE folds ASCII only, so the pattern carries the classes itself.
+     */
     private fun filterClause(filter: String): Pair<String, Array<Any>> {
         if (filter.isBlank()) return "" to emptyArray()
         val pattern = substringGlob(filter)

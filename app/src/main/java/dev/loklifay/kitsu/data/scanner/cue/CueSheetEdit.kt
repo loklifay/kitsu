@@ -102,7 +102,9 @@ private fun MutableList<String>.put(blockStart: Int, kind: CueLine, value: Strin
             this[at] = indentOf(this[at]) + line
             existing.drop(1).asReversed().forEach(::removeAt)
         }
+
         blockStart == HEADER -> add(end, line)
+
         else -> {
             val sibling = (first until end).firstOrNull { this[it].isNotBlank() }
             val indent = sibling?.let { indentOf(this[it]) } ?: (indentOf(this[blockStart]) + TRACK_INDENT)

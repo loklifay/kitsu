@@ -66,6 +66,7 @@ private fun ImageVector.Builder.addCopy(group: VectorGroup, filled: Boolean, sca
                 strokeLineJoin = node.strokeLineJoin,
                 strokeLineMiter = node.strokeLineMiter,
             )
+
             is VectorGroup -> {
                 addGroup(
                     name = node.name,

@@ -137,16 +137,26 @@ fun genreSortOptions(): List<SortOption<GenreSortMode>> = GenreSortMode.entries.
 @DrawableRes
 fun sortIcon(mode: Enum<*>): Int = when (mode) {
     TrackSortMode.ARTIST, AlbumSortMode.ARTIST -> Lucide.drawable.lucide_ic_user
+
     TrackSortMode.ALBUM -> Lucide.drawable.lucide_ic_disc_3
+
     TrackSortMode.DATE_ADDED, AlbumSortMode.DATE_ADDED -> Lucide.drawable.lucide_ic_calendar_plus
+
     TrackSortMode.DURATION -> Lucide.drawable.lucide_ic_timer
+
     TrackSortMode.PLAY_COUNT -> Lucide.drawable.lucide_ic_trending_up
+
     TrackSortMode.YEAR, AlbumSortMode.YEAR -> Lucide.drawable.lucide_ic_calendar
+
     AlbumSortMode.TRACK_COUNT, ArtistSortMode.TRACK_COUNT, FolderSortMode.TRACK_COUNT, GenreSortMode.TRACK_COUNT ->
         Lucide.drawable.lucide_ic_hash
+
     ComposerSortMode.TRACK_COUNT -> Lucide.drawable.lucide_ic_hash
+
     ArtistSortMode.ALBUM_COUNT -> Lucide.drawable.lucide_ic_disc_3
+
     FolderSortMode.DATE -> Lucide.drawable.lucide_ic_calendar_clock
+
     else -> Lucide.drawable.lucide_ic_arrow_down_a_z
 }
 

@@ -72,8 +72,10 @@ private fun systemPlaylistLabel(key: String): Int = when (key) {
 fun PlayerSourceHeader(source: PlaybackSource, name: String?, onClick: (() -> Unit)?, modifier: Modifier = Modifier) {
     val label = when {
         name == null -> stringResource(source.fallbackLabel())
+
         source.type == PlaybackSourceType.SEARCH || source.type == PlaybackSourceType.LIBRARY_FILTER ->
             stringResource(R.string.player_source_query, name)
+
         else -> name
     }
     Column(

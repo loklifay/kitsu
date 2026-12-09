@@ -112,10 +112,12 @@ class AudioDspProcessor(
                 filter(inputBuffer, output, frameCount)
                 !floatOutput
             }
+
             floatOutput -> {
                 output.put(inputBuffer.duplicate())
                 false
             }
+
             else -> roundUntouched(inputBuffer, output, frameCount)
         }
 

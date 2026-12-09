@@ -13,10 +13,15 @@ class ExceptionMapper @Inject constructor() {
 
     fun map(throwable: Throwable): AppException = when (throwable) {
         is AppException -> throwable
+
         is UnknownHostException, is ConnectException -> AppException.NetworkUnavailable(cause = throwable)
+
         is SocketTimeoutException -> AppException.NetworkTimeout(cause = throwable)
+
         is FileNotFoundException -> AppException.FileNotFound(throwable.message ?: "unknown", throwable)
+
         is SecurityException -> AppException.FileAccessDenied(throwable.message ?: "unknown", throwable)
+
         else -> if (throwable.javaClass.name.contains("SQL", ignoreCase = true)) {
             AppException.DatabaseError(cause = throwable)
         } else {

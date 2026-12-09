@@ -33,9 +33,11 @@ class FileSystemScanner @Inject constructor() {
             val storedAt = storedModifiedAt[path]
             when {
                 path in existingPaths -> Unit
+
                 // A sheet beside it may cut a file into tracks without the file itself changing.
                 !besideSheet && storedAt != null && !isNewerFileDate(file.lastModified(), storedAt) ->
                     unchangedPaths += path
+
                 else -> extractMetadata(file)?.let(tracks::add)
             }
         }

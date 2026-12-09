@@ -352,14 +352,22 @@ private fun GestureTile(
 private fun gestureActionLabel(gesture: Gesture, action: GestureAction): String = stringResource(
     when (action) {
         GestureAction.NONE -> R.string.gesture_action_none
+
         GestureAction.NEXT -> R.string.gesture_action_next
+
         GestureAction.PREVIOUS -> R.string.gesture_action_previous
+
         GestureAction.PLAY_PAUSE -> R.string.gesture_action_play_pause
+
         GestureAction.PAUSE ->
             if (gesture == Gesture.FLIP) R.string.gesture_action_pause_flip else R.string.gesture_action_pause
+
         GestureAction.SEEK_BACK -> R.string.gesture_action_seek_back
+
         GestureAction.SEEK_FORWARD -> R.string.gesture_action_seek_forward
+
         GestureAction.FAVORITE -> R.string.gesture_action_favorite
+
         GestureAction.SHUFFLE -> R.string.gesture_action_shuffle
     },
 )

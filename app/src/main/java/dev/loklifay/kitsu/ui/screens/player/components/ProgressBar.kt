@@ -257,6 +257,7 @@ fun PlayerProgressBar(
                     cache = waveEnvelopeCache,
                     thumbScale = thumbScale,
                 )
+
                 "sound" -> if (waveformData != null && waveformData.isNotEmpty()) {
                     drawSoundStyle(
                         progress = displayProgress,
@@ -271,7 +272,9 @@ fun PlayerProgressBar(
                 } else {
                     drawLineStyle(displayProgress, accentColor, inactiveColor, activeBrush, thumbScale)
                 }
+
                 "dots" -> drawDotsStyle(displayProgress, accentColor, inactiveColor, activeBrush, dotsDensity)
+
                 else -> drawLineStyle(displayProgress, accentColor, inactiveColor, activeBrush, thumbScale)
             }
 
@@ -613,6 +616,7 @@ private fun DrawScope.drawSoundStyle(
                 val barHeight = size.height * TOP_BAR_HEIGHT_FRACTION * amp
                 drawBar(brush, color, x, size.height - barHeight, barWidth, barHeight, cornerRad)
             }
+
             "mirror" -> {
                 val gap = 2.dp.toPx()
                 val half = ((size.height - gap) / 2f) * amp
@@ -620,6 +624,7 @@ private fun DrawScope.drawSoundStyle(
                 drawBar(brush, color, x, centerY - gap / 2 - half, barWidth, half, cornerRad)
                 drawBar(brush, color, x, centerY + gap / 2, barWidth, half, cornerRad)
             }
+
             else -> {
                 val barHeight = size.height * 0.9f * amp
                 drawBar(brush, color, x, (size.height - barHeight) / 2, barWidth, barHeight, cornerRad)

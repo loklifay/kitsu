@@ -143,18 +143,27 @@ fun HomeScreen(
 
     fun rowOf(section: HomeSection): TrackRow? = when (section) {
         HomeSection.CONTINUE_PLAYBACK -> TrackRow(continuePlayback, PlaybackSource.Library)
+
         HomeSection.RECENTLY_PLAYED -> TrackRow(recentlyPlayed, section.source())
+
         HomeSection.MOST_PLAYED -> TrackRow(mostPlayed, section.source())
+
         HomeSection.RECENTLY_ADDED -> TrackRow(recentlyAdded, section.source())
+
         HomeSection.FAVORITES -> TrackRow(favorites, section.source())
+
         HomeSection.DAILY_MIX -> TrackRow(dailyMix, PlaybackSource.Library)
+
         HomeSection.ON_THIS_DAY -> TrackRow(onThisDay, PlaybackSource.Library)
+
         HomeSection.RANDOM_TRACK -> randomTrack?.let { TrackRow(listOf(it), PlaybackSource.Library) }
+
         HomeSection.QUEUE_PREVIEW -> TrackRow(
             tracks = queuePreview.map { it.track },
             source = PlaybackSource.Library,
             play = { index -> queuePreview.getOrNull(index)?.let { viewModel.skipToQueueItem(it.timelineIndex) } },
         )
+
         else -> null
     }
 
@@ -203,7 +212,9 @@ fun HomeScreen(
                         section.systemPlaylist != null -> {
                             { onOpenSystemPlaylist(section.systemPlaylist) }
                         }
+
                         section == HomeSection.RADIO -> onOpenRadio
+
                         else -> null
                     },
                 ) {
@@ -233,6 +244,7 @@ fun HomeScreen(
                                     onTrackLongClick = { openTrackMenu(continueRow, it) },
                                 )
                             }
+
                             HomeSection.RECENTLY_PLAYED, HomeSection.MOST_PLAYED, HomeSection.RECENTLY_ADDED,
                             HomeSection.FAVORITES, HomeSection.DAILY_MIX, HomeSection.ON_THIS_DAY,
                             -> {
@@ -248,10 +260,12 @@ fun HomeScreen(
                                     onTrackLongClick = { openTrackMenu(trackRow, it) },
                                 )
                             }
+
                             HomeSection.STATS -> {
                                 header()
                                 StatsCard(stats = stats, onClick = onOpenStatistics)
                             }
+
                             HomeSection.RANDOM_TRACK -> {
                                 header()
                                 RandomTrackCard(
@@ -264,6 +278,7 @@ fun HomeScreen(
                                     onRefresh = { viewModel.refreshRandomTrack() },
                                 )
                             }
+
                             HomeSection.QUEUE_PREVIEW -> {
                                 header()
                                 QueuePreviewCard(
@@ -272,7 +287,9 @@ fun HomeScreen(
                                     onTrackLongClick = { entry -> row?.let { openTrackMenu(it, entry.track) } },
                                 )
                             }
+
                             HomeSection.WIFI_TRANSFER -> WifiTransferCard(modifier = Modifier.padding(top = 12.dp))
+
                             HomeSection.RADIO -> {
                                 header()
                                 RadioSection(
@@ -281,7 +298,9 @@ fun HomeScreen(
                                     onOpenAll = onOpenRadio,
                                 )
                             }
+
                             HomeSection.SHUFFLE_ALL -> ShuffleAllCard(onShuffle = { viewModel.shuffleAll() })
+
                             HomeSection.ACTIVITY_CALENDAR -> {
                                 header()
                                 HomeCard(onClick = null) {

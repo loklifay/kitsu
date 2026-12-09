@@ -295,6 +295,7 @@ class SleepTimerService @Inject constructor(
                 R.string.sleep_timer_notif_remaining,
                 state.formattedRemaining,
             )
+
             SleepTimerMode.AFTER_TRACKS -> context.getString(
                 R.string.sleep_timer_notif_tracks_remaining,
                 state.tracksRemaining,

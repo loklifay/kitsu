@@ -59,11 +59,16 @@ internal fun classifyInterface(name: String): NetworkInterfaceType {
     val lower = name.lowercase()
     return when {
         lower.startsWith("wlan") || lower.startsWith("wifi") -> NetworkInterfaceType.WIFI
+
         lower.startsWith("eth") -> NetworkInterfaceType.ETHERNET
+
         lower.startsWith("tun") || lower.startsWith("tap") || lower.startsWith("ppp") -> NetworkInterfaceType.VPN
+
         // RNDIS on older phones, NCM on newer ones: either is the USB tethering link to a computer.
         lower.startsWith("usb") || lower.startsWith("rndis") || lower.startsWith("ncm") -> NetworkInterfaceType.USB
+
         lower.startsWith("bt") || lower.startsWith("bnep") -> NetworkInterfaceType.BLUETOOTH
+
         else -> NetworkInterfaceType.OTHER
     }
 }

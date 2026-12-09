@@ -79,7 +79,9 @@ class IntegrationsViewModel @Inject constructor(
                     preferencesRepository.updatePreference(PreferenceKeys.LISTENBRAINZ_TOKEN, token)
                     _listenBrainzCheck.value = TokenCheck.Valid(outcome.userName)
                 }
+
                 TokenValidation.Rejected -> _listenBrainzCheck.value = TokenCheck.Invalid
+
                 TokenValidation.Unreachable -> _listenBrainzCheck.value = TokenCheck.Unreachable
             }
         }

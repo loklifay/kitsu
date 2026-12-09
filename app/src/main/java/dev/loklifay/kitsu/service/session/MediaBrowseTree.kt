@@ -69,26 +69,34 @@ class MediaBrowseTree @Inject constructor(
         val offset = bounds.offset
         return when (parentId) {
             BROWSE_ROOT -> rootChildren().page(bounds)
+
             BROWSE_COMPOSERS -> composers().page(bounds).map { composer ->
                 // A name may hold any character, a "/" included, so it travels encoded.
                 val id = "$BROWSE_COMPOSERS/${Uri.encode(composer.name)}"
                 items.browsable(id, composer.name, MediaMetadata.MEDIA_TYPE_ARTIST)
             }
+
             BROWSE_RECENTLY_PLAYED ->
                 playbackHistoryDao.getRecentTracks(BROWSE_RECENT_LIMIT).page(bounds).map(items::playable)
+
             BROWSE_FAVORITES -> trackDao.getFavoriteTracksPage(limit, offset).map(items::playable)
+
             BROWSE_ALL_TRACKS -> trackDao.getVisibleTracksPage(limit, offset).map(items::playable)
+
             BROWSE_ALBUMS -> albumDao.getAlbumsPage(limit, offset).map { entity ->
                 items.browsable("$BROWSE_ALBUMS/${entity.id}", entity.name, MediaMetadata.MEDIA_TYPE_ALBUM)
             }
+
             BROWSE_ARTISTS -> artistDao.getArtistsPage(limit, offset).map { entity ->
                 // The unknown artist is stored as "", which a car would draw as an empty row.
                 val title = entity.name.ifBlank { service.getString(R.string.unknown_artist) }
                 items.browsable("$BROWSE_ARTISTS/${entity.id}", title, MediaMetadata.MEDIA_TYPE_ARTIST)
             }
+
             BROWSE_PLAYLISTS -> playlistDao.getPlaylistsPage(limit, offset).map { entity ->
                 items.browsable("$BROWSE_PLAYLISTS/${entity.id}", entity.name, MediaMetadata.MEDIA_TYPE_PLAYLIST)
             }
+
             else -> nestedChildren(parentId, bounds)
         }
     }

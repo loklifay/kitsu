@@ -162,10 +162,12 @@ fun AdvancedSettingsScreen(
                 }
                 dataViewModel.clearImportResult()
             }
+
             is ImportResult.Error -> {
                 ToastManager.show(resources.getString(R.string.import_failed), ToastType.ERROR)
                 dataViewModel.clearImportResult()
             }
+
             null -> {}
         }
     }
@@ -188,10 +190,12 @@ fun AdvancedSettingsScreen(
                 )
                 dataViewModel.clearBackupResult()
             }
+
             BackupResult.Failure -> {
                 ToastManager.show(resources.getString(R.string.backup_failed), ToastType.ERROR)
                 dataViewModel.clearBackupResult()
             }
+
             null -> {}
         }
     }

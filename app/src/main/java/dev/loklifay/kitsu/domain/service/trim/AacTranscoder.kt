@@ -128,10 +128,12 @@ internal object AacTranscoder {
                 val index = codec.dequeueOutputBuffer(info, if (endOfStream) TIMEOUT_US else 0)
                 when {
                     index == MediaCodec.INFO_TRY_AGAIN_LATER -> if (!endOfStream) return
+
                     index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
                         track = output.addTrack(codec.outputFormat)
                         output.start()
                     }
+
                     index >= 0 -> {
                         val buffer: ByteBuffer? = codec.getOutputBuffer(index)
                         val config = info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0

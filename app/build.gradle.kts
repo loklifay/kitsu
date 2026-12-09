@@ -165,6 +165,7 @@ room {
 }
 
 ktlint {
+    version.set("1.8.0")
     android.set(true)
     verbose.set(true)
     filter {

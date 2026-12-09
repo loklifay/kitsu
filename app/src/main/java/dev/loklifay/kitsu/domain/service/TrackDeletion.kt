@@ -59,12 +59,14 @@ class TrackDeletion @Inject constructor(
             val deleted = fileMutations.of(file) {
                 when (trackDao.getTrackById(trackId)?.filePath) {
                     null -> false
+
                     path -> if (!stillAsChecked(unchanged)) {
                         KitsuLog.i(TAG, "Kept ${file.name}: a file it was checked against changed since")
                         false
                     } else {
                         deleteFile(file).also { if (it) trackDao.deleteById(trackId) }
                     }
+
                     // Moved while this waited for the file: the next attempt goes after its new path.
                     else -> null
                 }

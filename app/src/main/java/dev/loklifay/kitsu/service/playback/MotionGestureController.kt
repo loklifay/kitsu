@@ -101,6 +101,7 @@ class MotionGestureController @Inject constructor(
         }
         when (behaviorPrefs.flipAction) {
             GestureAction.NONE -> Unit
+
             GestureAction.PAUSE -> if (isFaceDown && player.playWhenReady) {
                 player.pause()
                 pausedByFlip = true
@@ -108,6 +109,7 @@ class MotionGestureController @Inject constructor(
                 pausedByFlip = false
                 player.play()
             }
+
             else -> if (isFaceDown && player.isPlaying) sessionCommands.perform(behaviorPrefs.flipAction)
         }
     }

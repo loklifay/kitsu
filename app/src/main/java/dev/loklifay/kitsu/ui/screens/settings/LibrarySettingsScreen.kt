@@ -181,8 +181,10 @@ fun LibrarySettingsScreen(
                     formatSeconds = { seconds ->
                         when {
                             seconds == 0 -> noLimit
+
                             seconds % SECONDS_PER_MINUTE == 0 ->
                                 resources.getString(R.string.unit_minutes_value, seconds / SECONDS_PER_MINUTE)
+
                             else -> resources.getString(R.string.unit_seconds_value, seconds)
                         }
                     },

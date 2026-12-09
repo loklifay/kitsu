@@ -72,11 +72,13 @@ class WifiEditing @Inject constructor(
     suspend fun saveBatchTags(trackIds: List<Long>, updates: TrackMetadataUpdate): WebEdit =
         when (val result = trackIds.takeIf { it.isNotEmpty() }?.let { tagEditorService.batchUpdate(it, updates) }) {
             null -> WebEdit.Failed(WebEditError.NOT_FOUND)
+
             is BatchTagEditResult.Applied -> if (result.total == 0) {
                 WebEdit.Failed(WebEditError.NOT_FOUND)
             } else {
                 WebEdit.Done(result.succeeded, result.total)
             }
+
             is BatchTagEditResult.NeedsConsent -> WebEdit.NeedsConsent
         }
 
@@ -118,7 +120,9 @@ class WifiEditing @Inject constructor(
         return when (result) {
             is TrimResult.Done ->
                 WebEdit.Done(result.files, result.files, File(result.outputPath).name, result.tagsLost)
+
             is TrimResult.NeedsConsent -> WebEdit.NeedsConsent
+
             is TrimResult.Failed -> WebEdit.Failed(result.reason.toWebError())
         }
     }
@@ -129,6 +133,7 @@ class WifiEditing @Inject constructor(
             ?: return Result.failure(NoSuchElementException("track $trackId"))
         return when (val result = audioTrimmer.renderForSharing(track.filePath, spec.planFor(track.duration))) {
             is TrimResult.Done -> Result.success(File(result.outputPath))
+
             is TrimResult.NeedsConsent, is TrimResult.Failed ->
                 Result.failure(IllegalStateException("render of track $trackId failed"))
         }
@@ -171,6 +176,7 @@ class WifiEditing @Inject constructor(
 
     private fun TagEditFailure.toWebError(): WebEditError = when (this) {
         TagEditFailure.INVALID_IMAGE -> WebEditError.INVALID_IMAGE
+
         TagEditFailure.NOT_INDEXED,
         TagEditFailure.FILE_NOT_WRITTEN,
         TagEditFailure.LIBRARY_NOT_UPDATED,

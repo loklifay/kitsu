@@ -109,6 +109,7 @@ class LyricsTiming(
                 setOffset(held.line.timestampMs - held.positionMs)
                 LyricsChange.Offset(_offsetMs.value)
             }
+
             RetimeScope.FROM_HERE, RetimeScope.ONLY_LINE -> {
                 val atMs = held.positionMs + _offsetMs.value
                 commit(lines.value.retimed(held.index, atMs, fromHere = scope == RetimeScope.FROM_HERE))

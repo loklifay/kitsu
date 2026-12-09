@@ -77,9 +77,11 @@ fun rememberPermissionRequest(
         ) {
             DialogMessage(stringResource(rationale))
         }
+
         PermissionDialog.SETTINGS -> PermissionDeniedDialog(messageRes = rationale, icon = icon) {
             dialog = PermissionDialog.NONE
         }
+
         PermissionDialog.NONE -> Unit
     }
 
@@ -90,8 +92,10 @@ fun rememberPermissionRequest(
                     granted.value = true
                     result(true)
                 }
+
                 activity?.shouldShowRequestPermissionRationale(permission) == true ->
                     dialog = PermissionDialog.RATIONALE
+
                 else -> launcher.launch(permission)
             }
         }

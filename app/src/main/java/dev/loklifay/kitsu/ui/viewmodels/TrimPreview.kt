@@ -132,14 +132,17 @@ class TrimPreview internal constructor(
         val window = joinWindows.getOrNull(joinIndex)
         return when {
             position >= state.endMs -> false
+
             inCut != null -> {
                 active.seekTo(inCut.last)
                 true
             }
+
             window != null && position >= window.last -> {
                 joinIndex++
                 joinWindows.getOrNull(joinIndex)?.let { next -> active.seekTo(next.first) } != null
             }
+
             else -> true
         }
     }

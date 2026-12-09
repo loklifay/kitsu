@@ -98,6 +98,7 @@ fun BatchTagEditorSheet(
                 applied()
                 dismiss()
             }
+
             null -> Unit
         }
         if (result != null) viewModel.consumeResult()

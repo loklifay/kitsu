@@ -27,16 +27,21 @@ class PortableSources @Inject constructor(
         val type = source.type.name
         return when (source.type) {
             PlaybackSourceType.LIBRARY -> null
+
             PlaybackSourceType.GENRE, PlaybackSourceType.COMPOSER, PlaybackSourceType.SYSTEM_PLAYLIST,
             PlaybackSourceType.SEARCH, PlaybackSourceType.LIBRARY_FILTER,
             -> SourceExport(type, source.key)
+
             PlaybackSourceType.FOLDER -> folderDao.getByIdOnce(source.id)?.let { SourceExport(type, it.path) }
+
             PlaybackSourceType.ALBUM -> albumDao.getByIds(listOf(source.id)).firstOrNull()?.let {
                 SourceExport(type, it.name, artist = it.artist, folder = it.folderPath)
             }
+
             PlaybackSourceType.ARTIST -> artistDao.getByIds(listOf(source.id)).firstOrNull()?.let {
                 SourceExport(type, it.name)
             }
+
             PlaybackSourceType.PLAYLIST, PlaybackSourceType.SMART_PLAYLIST ->
                 playlistDao.getByIdOnce(source.id)?.let { SourceExport(type, it.name) }
         }
@@ -56,15 +61,20 @@ class PortableSources @Inject constructor(
         val type = PlaybackSourceType.entries.firstOrNull { it.name == exported.type } ?: return null
         return when (type) {
             PlaybackSourceType.LIBRARY -> PlaybackSource.Library
+
             PlaybackSourceType.GENRE, PlaybackSourceType.COMPOSER, PlaybackSourceType.SYSTEM_PLAYLIST,
             PlaybackSourceType.SEARCH, PlaybackSourceType.LIBRARY_FILTER,
             -> PlaybackSource(type, key = exported.key).takeIf { it.hasTarget }
+
             PlaybackSourceType.FOLDER -> folderDao.getByPath(exported.key)?.let { PlaybackSource.folder(it.id) }
+
             PlaybackSourceType.ALBUM -> (
                 albumDao.getByIdentity(exported.key, exported.artist, exported.folder.orEmpty())
                     ?: albumDao.getByNameAndArtist(exported.key, exported.artist)
                 )?.let { PlaybackSource.album(it.id) }
+
             PlaybackSourceType.ARTIST -> artistDao.getByName(exported.key)?.let { PlaybackSource.artist(it.id) }
+
             PlaybackSourceType.PLAYLIST, PlaybackSourceType.SMART_PLAYLIST -> playlistDao.getByName(exported.key)?.let {
                 if (it.isSmart) PlaybackSource.smartPlaylist(it.id) else PlaybackSource.playlist(it.id)
             }

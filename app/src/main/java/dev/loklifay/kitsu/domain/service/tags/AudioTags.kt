@@ -56,14 +56,17 @@ object AudioTags {
                 edit(audio.tagOrCreateAndSetDefault)
                 AudioFileIO.write(audio)
             }
+
             Container.OGG_OPUS -> rewrite(file) { target ->
                 val tag = OggOpusTags.read(file).also(edit)
                 OggOpusTags.write(file, target, tag)
             }
+
             Container.ADTS_ID3 -> rewrite(file) { target ->
                 val tag = AdtsId3Tags.readForEdit(file).also(edit)
                 AdtsId3Tags.write(file, target, tag)
             }
+
             null -> throw IOException("No tag writer for ${file.name}")
         }
     }

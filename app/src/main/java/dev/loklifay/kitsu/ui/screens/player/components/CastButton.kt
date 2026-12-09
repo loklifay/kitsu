@@ -57,8 +57,10 @@ fun CastButton(
     when (val connection = state.connection) {
         is CastConnection.Connected ->
             DevicePill(connection.device, connecting = false, onClick = { pickerOpen = true }, modifier)
+
         is CastConnection.Connecting ->
             DevicePill(connection.device, connecting = true, onClick = { pickerOpen = true }, modifier)
+
         CastConnection.None -> if (state.supported) {
             IconButton(onClick = { pickerOpen = true }, modifier = modifier) {
                 Icon(

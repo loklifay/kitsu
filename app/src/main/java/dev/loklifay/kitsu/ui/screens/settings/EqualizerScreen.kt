@@ -124,10 +124,12 @@ fun EqualizerScreen(onNavigateBack: () -> Unit = {}, viewModel: EqualizerViewMod
             when (result) {
                 is CurveFileResult.Exported ->
                     ToastManager.show(resources.getString(R.string.eq_curve_exported), ToastType.SUCCESS)
+
                 is CurveFileResult.Imported -> ToastManager.show(
                     resources.getString(R.string.eq_curve_imported, result.name.ifBlank { curveFileName(context) }),
                     ToastType.SUCCESS,
                 )
+
                 is CurveFileResult.Failed ->
                     ToastManager.show(resources.getString(R.string.eq_curve_failed), ToastType.ERROR)
             }

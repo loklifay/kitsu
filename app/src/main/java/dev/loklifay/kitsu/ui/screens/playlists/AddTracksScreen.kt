@@ -113,8 +113,10 @@ fun AddTracksScreen(
                         title = stringResource(R.string.playlist_add_tracks),
                         subtitle = when {
                             selected.isEmpty() -> null
+
                             visibleIds.isNotEmpty() ->
                                 stringResource(R.string.selection_selected_of, selected.size, visibleIds.size)
+
                             else -> stringResource(R.string.selection_selected, selected.size)
                         },
                     )
@@ -227,6 +229,7 @@ fun AddTracksScreen(
             val listPadding = PaddingValues(bottom = LocalBottomOverlayPadding.current + FAB_CLEARANCE)
             when (val state = content) {
                 null -> Unit
+
                 is AddTracksContent.Tracks -> LazyColumn(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = listPadding,
@@ -251,7 +254,9 @@ fun AddTracksScreen(
                                     },
                                 )
                             }
+
                             is TrackEntry.Header, is TrackEntry.Gone -> Unit
+
                             null -> TrackRowPlaceholder()
                         }
                     }

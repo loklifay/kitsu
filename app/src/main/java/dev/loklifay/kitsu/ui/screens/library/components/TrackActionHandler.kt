@@ -36,7 +36,7 @@ class TrackActionHandler internal constructor(
      */
     fun offers(track: Track, action: TrackAction, removesEntry: Boolean = false): Boolean = action in supported &&
         (track.isLibraryTrack || action in ROWLESS_ACTIONS) &&
-        (track.ownsFile || action !in FILE_ACTIONS || action == TrackAction.Delete && removesEntry)
+        (track.ownsFile || action !in FILE_ACTIONS || (action == TrackAction.Delete && removesEntry))
 
     private companion object {
         val ROWLESS_ACTIONS = setOf(
@@ -114,24 +114,41 @@ fun rememberTrackActionHandler(
         TrackActionHandler(supported) { track, action ->
             when (action) {
                 TrackAction.PlayNow -> onPlayNow(track)
+
                 TrackAction.PlayNext -> playerViewModel.playNext(track)
+
                 TrackAction.AddToQueue -> playerViewModel.addToQueue(track)
+
                 TrackAction.AddToPlaylist -> onAddToPlaylist?.invoke(track)
+
                 TrackAction.ToggleFavorite -> onToggleFavorite(track)
+
                 TrackAction.Share -> shareTrack(context, track)
+
                 TrackAction.SetAsRingtone -> scope.launch { setTrackAsRingtone(context, track) }
+
                 TrackAction.FileInfo -> onShowFileInfo(track)
+
                 TrackAction.EditTags -> navigation?.toTagEditor?.invoke(track.id)
+
                 TrackAction.Trim -> trimmer?.edit(track)
+
                 TrackAction.GoToAlbum -> track.albumId?.let { navigation?.toAlbum?.invoke(it) }
+
                 TrackAction.GoToFolder -> track.folderId?.let { navigation?.toFolder?.invoke(it) }
+
                 TrackAction.GoToGenre -> track.genre?.takeIf(String::isNotBlank)?.let {
                     navigation?.toGenre?.invoke(it)
                 }
+
                 TrackAction.GoToComposer -> goToComposer(track)
+
                 TrackAction.GoToArtist -> goToArtist(track)
+
                 TrackAction.Hide -> onHide?.invoke(track)
+
                 TrackAction.ToggleLibraryHidden -> toggleLibraryHidden(track)
+
                 TrackAction.Delete -> onRemove?.invoke(track)
             }
         }

@@ -78,12 +78,14 @@ fun SettingsScaffold(
         val parent = request?.parent
         when {
             hit.found -> delay(SEARCH_HIGHLIGHT_MS)
+
             parent != null && hit.title != parent -> {
                 ToastManager.show(resources.getString(R.string.settings_search_under, parent), ToastType.INFO)
                 listState.scrollToItem(0)
                 anchor = parent
                 return@LaunchedEffect
             }
+
             else -> ToastManager.show(resources.getString(R.string.settings_search_unavailable), ToastType.INFO)
         }
         SettingsSearchRequest.consume()

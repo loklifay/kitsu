@@ -163,7 +163,9 @@ private fun CardButton(label: String, @DrawableRes icon: Int, onClick: () -> Uni
 @Composable
 private fun nameOf(output: CurrentOutput): String = when (output.kind) {
     OutputKind.BLUETOOTH, OutputKind.LE_AUDIO -> output.name ?: stringResource(R.string.bt_output_bluetooth_unnamed)
+
     OutputKind.WIRED -> stringResource(R.string.bt_wired_headphones)
+
     OutputKind.USB -> output.name ?: stringResource(
         if (output.profileAddress == AudioEffectsService.USB_ADDRESS) {
             R.string.bt_usb_dac
@@ -171,15 +173,19 @@ private fun nameOf(output: CurrentOutput): String = when (output.kind) {
             R.string.bt_usb_headphones
         },
     )
+
     OutputKind.SPEAKER -> stringResource(R.string.bt_speaker)
 }
 
 @Composable
 private fun equalizerFact(profile: DeviceProfileEntity?): String = when {
     profile == null || !profile.isActive -> stringResource(R.string.bt_profile_eq_off)
+
     !OutputMode.fromKey(profile.outputMode).processes -> outputModeLabel(OutputMode.fromKey(profile.outputMode))
+
     profile.eqPreset == AudioEffectsService.CUSTOM_PRESET ->
         stringResource(R.string.bt_fact_eq, stringResource(R.string.eq_preset_custom))
+
     else -> stringResource(R.string.bt_fact_eq, profile.eqPreset)
 }
 

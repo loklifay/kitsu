@@ -2,7 +2,7 @@
 agp = "9.5.3"
 kotlin = "2.4.21"
 ksp = "2.3.15"
-ktlint = "14.2.0"
+ktlint = "15.0.0"
 detekt = "2.0.0-alpha.7"
 detektComposeRules = "0.6.10"
 versionsPlugin = "0.67.0"

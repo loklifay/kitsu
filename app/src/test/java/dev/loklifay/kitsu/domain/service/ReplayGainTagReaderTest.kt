@@ -89,12 +89,16 @@ class ReplayGainTagReaderTest {
                 frame.body = FrameBodyTXXX(TextEncoding.ISO_8859_1, name, value)
                 addField(frame)
             }
+
             is FlacTag -> vorbisCommentTag.addField(vorbisCommentTag.createField(name, value))
+
             is VorbisCommentTag -> addField(createField(name, value))
+
             is Mp4Tag -> {
                 val atom = name.lowercase()
                 addField(Mp4TagReverseDnsField("----:com.apple.iTunes:$atom", "com.apple.iTunes", atom, value))
             }
+
             else -> error("Unexpected tag ${this::class}")
         }
     }

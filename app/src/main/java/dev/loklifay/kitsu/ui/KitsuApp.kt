@@ -265,13 +265,17 @@ fun KitsuApp(
                     R.string.playback_error_track_unavailable,
                     event.track.title,
                 )
+
                 PlaybackEvent.PlayerUnavailable -> resources.getString(
                     R.string.playback_error_player_not_ready,
                 )
+
                 PlaybackEvent.ServiceUnavailable -> resources.getString(
                     R.string.playback_error_service_unavailable,
                 )
+
                 is PlaybackEvent.PlayerError -> toastContext.playerErrorMessage(event)
+
                 is PlaybackEvent.CastFormatUnsupported -> toastContext.resources.getQuantityString(
                     R.plurals.cast_format_unsupported,
                     event.count,
@@ -287,10 +291,12 @@ fun KitsuApp(
                         contentDescription = resources.getString(R.string.action_hide),
                     ) { hideWithUndo(trackId) }
                 }
+
                 is PlaybackEvent.PlayerError -> ToastAction(
                     icon = Lucide.drawable.lucide_ic_scroll_text,
                     contentDescription = resources.getString(R.string.toast_open_log),
                 ) { navController.navigate(ErrorLogsRoute) }
+
                 else -> null
             }
             ToastManager.show(message = message, type = type, action = action)
@@ -335,7 +341,9 @@ fun KitsuApp(
     val keepsScreenOn = keepScreenOnConditions.any { condition ->
         when (condition) {
             KeepScreenOnCondition.PLAYER_OPEN -> playerExpanded
+
             KeepScreenOnCondition.PLAYING -> playbackState.isPlaying
+
             KeepScreenOnCondition.LYRICS_OPEN ->
                 (playerExpanded && lyricsOpen) || currentDestination?.hasRoute(LyricsRoute::class) == true
         }
@@ -773,22 +781,32 @@ private fun navigateToPlaybackSource(navController: NavHostController, source: P
 
     when (resolved.type) {
         PlaybackSourceType.LIBRARY -> navController.openUnderTab(LibraryGraphRoute, detail = null, restoreTab = true)
+
         PlaybackSourceType.FOLDER -> navController.openUnderTab(AlbumsGraphRoute, FolderDetailRoute(resolved.id))
+
         PlaybackSourceType.ALBUM -> navController.openUnderTab(AlbumsGraphRoute, AlbumDetailRoute(resolved.id))
+
         PlaybackSourceType.ARTIST -> navController.openUnderTab(AlbumsGraphRoute, ArtistDetailRoute(resolved.id))
+
         PlaybackSourceType.GENRE -> navController.openUnderTab(AlbumsGraphRoute, GenreDetailRoute(resolved.key))
+
         PlaybackSourceType.COMPOSER ->
             navController.openUnderTab(AlbumsGraphRoute, ComposerDetailRoute(resolved.key))
+
         PlaybackSourceType.PLAYLIST ->
             navController.openUnderTab(PlaylistsGraphRoute, PlaylistDetailRoute(resolved.id))
+
         PlaybackSourceType.SMART_PLAYLIST ->
             navController.openUnderTab(PlaylistsGraphRoute, SmartPlaylistRoute(resolved.id))
+
         PlaybackSourceType.SYSTEM_PLAYLIST ->
             navController.openUnderTab(PlaylistsGraphRoute, SystemPlaylistRoute(resolved.key))
+
         PlaybackSourceType.SEARCH -> {
             SearchQueryRequest.request(SearchQueryRequest.Target.SEARCH, resolved.key)
             navController.navigate(SearchRoute) { launchSingleTop = true }
         }
+
         PlaybackSourceType.LIBRARY_FILTER -> {
             SearchQueryRequest.request(SearchQueryRequest.Target.LIBRARY, resolved.key)
             navController.openUnderTab(LibraryGraphRoute, detail = null, restoreTab = true)
@@ -833,8 +851,10 @@ private fun Context.playerErrorMessage(event: PlaybackEvent.PlayerError): String
     return when {
         format.isNotEmpty() && event.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED ->
             getString(R.string.playback_error_format_unsupported, format)
+
         format.isNotEmpty() && event.errorCode == PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED ->
             getString(R.string.playback_error_codec_unsupported, format)
+
         else -> getString(R.string.playback_error_generic)
     }
 }

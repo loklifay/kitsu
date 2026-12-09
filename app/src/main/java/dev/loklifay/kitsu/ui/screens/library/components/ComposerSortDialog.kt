@@ -78,6 +78,7 @@ fun ComposerSortDialog(
                 )
                 dismiss()
             }
+
             null -> Unit
         }
         if (result != null) writer.consumeResult()

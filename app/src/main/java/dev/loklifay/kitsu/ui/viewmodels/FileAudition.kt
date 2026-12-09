@@ -48,6 +48,7 @@ class FileAudition internal constructor(
                 paused()
                 return
             }
+
             current.trackId != track.id -> {
                 active.setMediaItem(MediaItem.fromUri(Uri.fromFile(File(track.filePath))))
                 active.prepare()

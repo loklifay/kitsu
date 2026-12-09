@@ -54,6 +54,7 @@ fun LoudnessTagWritingHost(viewModel: LoudnessTagViewModel = hiltViewModel(), co
         viewModel.events.collect { event ->
             when (event) {
                 LoudnessTagEvent.Started -> context.showToast(R.string.loudness_tags_started, ToastType.SUCCESS)
+
                 LoudnessTagEvent.NotStarted ->
                     context.showToast(R.string.background_task_not_started, ToastType.ERROR)
             }
@@ -64,10 +65,12 @@ fun LoudnessTagWritingHost(viewModel: LoudnessTagViewModel = hiltViewModel(), co
 
     when (val shown = request) {
         null, LoudnessTagRequest.Preparing -> Unit
+
         LoudnessTagRequest.Nothing -> LaunchedEffect(shown) {
             context.showToast(R.string.loudness_tags_nothing)
             viewModel.dismiss()
         }
+
         is LoudnessTagRequest.Ready -> ConfirmDialog(
             request = shown,
             onConfirm = { askNotifications(viewModel::confirm) },

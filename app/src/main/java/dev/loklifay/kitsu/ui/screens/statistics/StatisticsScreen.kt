@@ -290,6 +290,7 @@ fun StatisticsScreen(
             onDismiss = { menu = null },
             artwork = { MenuArtwork(open.artworkUri, Lucide.drawable.lucide_ic_disc_3) },
         )
+
         is StatsMenu.Artist -> CollectionContextMenu(
             title = open.name,
             subtitle = null,
@@ -299,6 +300,7 @@ fun StatisticsScreen(
             onDismiss = { menu = null },
             artwork = { MenuArtwork(open.artworkUri, Lucide.drawable.lucide_ic_user) },
         )
+
         null -> Unit
     }
 

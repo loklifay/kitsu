@@ -134,9 +134,13 @@ val RuleField.valueKind: RuleValueKind
         RuleField.ALBUM, RuleField.GENRE, RuleField.FORMAT,
         RuleField.COMPOSER, RuleField.CONDUCTOR, RuleField.WORK,
         -> RuleValueKind.TEXT
+
         RuleField.YEAR, RuleField.PLAY_COUNT, RuleField.BITRATE, RuleField.BPM -> RuleValueKind.NUMBER
+
         RuleField.DURATION -> RuleValueKind.DURATION
+
         RuleField.DATE_ADDED, RuleField.LAST_PLAYED -> RuleValueKind.DATE
+
         RuleField.IS_FAVORITE -> RuleValueKind.BOOLEAN
     }
 
@@ -149,6 +153,7 @@ fun operatorsForField(field: RuleField): List<RuleOperator> = when (field.valueK
         RuleOperator.STARTS_WITH,
         RuleOperator.ENDS_WITH,
     )
+
     RuleValueKind.NUMBER, RuleValueKind.DURATION -> listOf(
         RuleOperator.GREATER_THAN,
         RuleOperator.LESS_THAN,
@@ -156,10 +161,12 @@ fun operatorsForField(field: RuleField): List<RuleOperator> = when (field.valueK
         RuleOperator.NOT_EQUALS,
         RuleOperator.BETWEEN,
     )
+
     RuleValueKind.DATE -> listOf(
         RuleOperator.IN_LAST_DAYS,
         RuleOperator.NOT_IN_LAST_DAYS,
     )
+
     RuleValueKind.BOOLEAN -> listOf(RuleOperator.EQUALS)
 }
 

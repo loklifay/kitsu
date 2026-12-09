@@ -257,8 +257,11 @@ class SearchService @Inject constructor(
             val normalized = field.lowercase()
             val score = when {
                 normalized == query -> 1.0f
+
                 normalized.startsWith(query) -> SCORE_PREFIX
+
                 normalized.contains(query) -> SCORE_CONTAINS
+
                 else -> {
                     val words = normalized.split(" ", "-", "_", ".", ",")
                     val bestWordScore = words.maxOfOrNull { word ->

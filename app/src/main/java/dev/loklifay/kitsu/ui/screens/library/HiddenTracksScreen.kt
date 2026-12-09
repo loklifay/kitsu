@@ -217,9 +217,11 @@ private fun HiddenList(
 ) {
     when {
         rows.isEmpty() && searching -> NoResultsState()
+
         rows.isEmpty() -> Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             EmptyState(icon = lucide(emptyIcon), message = emptyMessage)
         }
+
         else -> LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(

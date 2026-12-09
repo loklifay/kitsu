@@ -300,14 +300,17 @@ class ExternalPlayerActivity : ComponentActivity() {
         if (intent == null) return false
         val rawUris: List<Uri> = when (intent.action) {
             Intent.ACTION_VIEW -> intent.data?.let { listOf(it) }.orEmpty()
+
             Intent.ACTION_SEND -> IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
                 ?.let { listOf(it) }
                 .orEmpty()
+
             Intent.ACTION_SEND_MULTIPLE -> IntentCompat.getParcelableArrayListExtra(
                 intent,
                 Intent.EXTRA_STREAM,
                 Uri::class.java,
             ).orEmpty()
+
             else -> emptyList()
         }
         // Local sources only: never fetch a remote URL handed to us by another app (SSRF/tracking).

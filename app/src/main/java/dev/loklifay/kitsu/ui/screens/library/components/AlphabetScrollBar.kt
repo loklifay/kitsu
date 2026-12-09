@@ -153,6 +153,7 @@ fun AlphabetScrollBar(
 
     val span = when (mode) {
         AlphabetBarMode.GROUPED -> BarSpan(0, letters.size, barHeight)
+
         AlphabetBarMode.SCROLL -> {
             val start = if (dragging) {
                 dragWindowStart
@@ -260,6 +261,7 @@ fun AlphabetScrollBar(
                         )
                     }
                 }
+
                 AlphabetBarMode.SCROLL -> {
                     for (index in span.start until minOf(span.start + span.size, letters.size)) {
                         LetterRow(

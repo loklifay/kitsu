@@ -53,8 +53,11 @@ private fun parseM3u(content: String): List<ImportedEntry> {
         val line = raw.trim()
         when {
             line.isEmpty() -> Unit
+
             line.startsWith("#EXTINF:", ignoreCase = true) -> pending = parseExtInf(line)
+
             line.startsWith("#") -> Unit
+
             else -> {
                 entries += (pending ?: ImportedEntry()).copy(filePath = line)
                 pending = null
@@ -91,10 +94,12 @@ private fun parsePls(content: String): List<ImportedEntry> {
         if (key.isEmpty() || value.isEmpty() || index == null) continue
         when {
             key.startsWith("file") -> update(index) { it.copy(filePath = value) }
+
             key.startsWith("title") -> update(index) {
                 val (artist, title) = splitArtistTitle(value)
                 it.copy(artist = artist, title = title)
             }
+
             key.startsWith("length") -> update(index) {
                 it.copy(durationMs = value.toLongOrNull()?.takeIf { seconds -> seconds > 0 }?.times(MILLIS_PER_SECOND))
             }

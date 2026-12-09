@@ -84,8 +84,10 @@ class RemoteArtworkService @Inject constructor(
     ): String? {
         when (val cached = lookUp(target)) {
             is CacheLookup.Hit -> return cached.value
+
             // Trusted until it goes stale: the three sources are rate-limited.
             CacheLookup.NotFound -> return null
+
             CacheLookup.Unknown -> Unit
         }
 

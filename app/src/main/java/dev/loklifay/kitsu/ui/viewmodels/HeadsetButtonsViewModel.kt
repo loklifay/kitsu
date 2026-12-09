@@ -171,5 +171,6 @@ class HeadsetButtonsViewModel @Inject constructor(
 internal fun recordedKeys(keyCode: Int): Set<Int> = when (keyCode) {
     KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE ->
         setOf(KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE)
+
     else -> setOf(keyCode)
 }

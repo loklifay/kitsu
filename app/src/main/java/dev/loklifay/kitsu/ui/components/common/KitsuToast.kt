@@ -538,8 +538,11 @@ private fun GraphicsLayerScope.applyBadgeMotion(type: ToastType, progress: Float
             scaleX = 1f + BADGE_POP * arc
             scaleY = 1f + BADGE_POP * arc
         }
+
         ToastType.ERROR -> translationX = wave * BADGE_SHAKE.toPx()
+
         ToastType.WARNING -> rotationZ = wave * BADGE_TILT_DEGREES
+
         ToastType.INFO -> translationY = -BADGE_HOP.toPx() * arc
     }
 }

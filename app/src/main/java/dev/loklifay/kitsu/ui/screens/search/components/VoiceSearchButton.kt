@@ -158,7 +158,9 @@ fun VoiceSearchButton(
                         speechRecognizer.stopListening()
                         onStopListening()
                     }
+
                     hasPermission -> startListening()
+
                     else -> permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                 }
             },
@@ -187,11 +189,16 @@ fun VoiceSearchButton(
 @StringRes
 private fun voiceErrorMessage(error: Int): Int = when (error) {
     SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> R.string.voice_error_no_match
+
     SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT, SpeechRecognizer.ERROR_SERVER ->
         R.string.voice_error_network
+
     SpeechRecognizer.ERROR_AUDIO -> R.string.voice_error_audio
+
     SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> R.string.permission_mic_message
+
     SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> R.string.voice_error_busy
+
     else -> R.string.voice_error_generic
 }
 

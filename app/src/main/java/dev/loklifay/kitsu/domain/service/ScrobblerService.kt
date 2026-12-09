@@ -108,11 +108,13 @@ class ScrobblerService @Inject constructor(
                     retryDelayMs = FIRST_RETRY_DELAY_MS
                     null
                 }
+
                 // A refused token is not tried again; a new token or the switch starts the next sender.
                 Outcome.TokenRejected -> {
                     _tokenRejected.value = true
                     awaitCancellation()
                 }
+
                 is Outcome.RetryLater -> (outcome.afterMs ?: retryDelayMs).also {
                     retryDelayMs = (retryDelayMs * 2).coerceAtMost(MAX_RETRY_DELAY_MS)
                 }
@@ -313,10 +315,12 @@ class ScrobblerService @Inject constructor(
                 KitsuLog.w(TAG, "ListenBrainz no longer accepts the token", e, category = ErrorCategory.NETWORK)
                 Outcome.TokenRejected
             }
+
             in HTTP_CLIENT_ERRORS -> {
                 KitsuLog.w(TAG, "ListenBrainz refused a listen", e, category = ErrorCategory.NETWORK)
                 Outcome.ListenRejected
             }
+
             else -> {
                 KitsuLog.i(TAG, "ListenBrainz is busy: HTTP ${e.code()}")
                 Outcome.RetryLater(retryAfterMs(e))

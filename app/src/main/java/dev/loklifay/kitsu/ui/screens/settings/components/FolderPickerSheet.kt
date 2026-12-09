@@ -194,6 +194,7 @@ fun FolderPickerSheet(
             path in included -> {
                 included.remove(path)
             }
+
             else -> {
                 excluded.remove(path)
                 included.add(path)
@@ -207,6 +208,7 @@ fun FolderPickerSheet(
             path in excluded -> {
                 excluded.remove(path)
             }
+
             else -> {
                 included.remove(path)
                 excluded.add(path)

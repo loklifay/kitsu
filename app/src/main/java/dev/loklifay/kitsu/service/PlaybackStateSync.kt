@@ -138,11 +138,14 @@ class PlaybackStateSync(
     } else {
         when (ctrl.playbackState) {
             Player.STATE_IDLE -> PlaybackStatus.IDLE
+
             // The intent, as Util.handlePlayPauseButtonAction reads it: the rebuffer after every seek
             // must not flash the play button and repaint the whole player.
             Player.STATE_BUFFERING, Player.STATE_READY ->
                 if (ctrl.showsPause()) PlaybackStatus.PLAYING else PlaybackStatus.PAUSED
+
             Player.STATE_ENDED -> PlaybackStatus.PAUSED
+
             else -> PlaybackStatus.IDLE
         }
     }

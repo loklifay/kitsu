@@ -276,26 +276,34 @@ internal fun LyricsEvents(events: Flow<LyricsEvent>, onUndo: (LyricsSnapshot) ->
             when (event) {
                 LyricsEvent.ExportSuccess ->
                     ToastManager.show(resources.getString(R.string.lyrics_export_success), ToastType.SUCCESS)
+
                 LyricsEvent.ExportFailed ->
                     ToastManager.show(resources.getString(R.string.lyrics_export_failed), ToastType.ERROR)
+
                 is LyricsEvent.Undoable -> ToastManager.undoable(
                     message = when (val change = event.change) {
                         LyricsChange.Applied -> resources.getString(R.string.lyrics_applied)
+
                         LyricsChange.Reverted -> resources.getString(R.string.lyrics_reverted)
+
                         LyricsChange.LinesRetimed -> resources.getString(R.string.lyrics_lines_retimed)
+
                         is LyricsChange.Offset ->
                             resources.getString(R.string.lyrics_offset_set, offsetText(context, change.offsetMs))
                     },
                     undoDescription = resources.getString(R.string.action_undo),
                     onUndo = { undo(event.before) },
                 )
+
                 is LyricsEvent.Published -> {
                     published()
                     when (event.outcome) {
                         PublishOutcome.Published ->
                             ToastManager.show(resources.getString(R.string.lyrics_publish_success), ToastType.SUCCESS)
+
                         PublishOutcome.Rejected ->
                             ToastManager.show(resources.getString(R.string.lyrics_publish_rejected), ToastType.ERROR)
+
                         PublishOutcome.Unreachable ->
                             ToastManager.show(resources.getString(R.string.lyrics_publish_unreachable), ToastType.ERROR)
                     }

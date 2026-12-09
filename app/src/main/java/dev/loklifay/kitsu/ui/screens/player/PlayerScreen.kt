@@ -499,15 +499,23 @@ fun PlayerScreen(
     fun onGesture(action: GestureAction) {
         when (action) {
             GestureAction.NONE -> Unit
+
             GestureAction.NEXT ->
                 if (!skipInFlight && neighbours.canSkipNext) skipScope.launch { commitSkip(forward = true) }
+
             GestureAction.PREVIOUS ->
                 if (!skipInFlight && neighbours.canSkipPrevious) skipScope.launch { commitSkip(forward = false) }
+
             GestureAction.PLAY_PAUSE -> playerViewModel.playPause()
+
             GestureAction.PAUSE -> playerViewModel.pause()
+
             GestureAction.SEEK_BACK -> playerViewModel.seekBack()
+
             GestureAction.SEEK_FORWARD -> playerViewModel.seekForward()
+
             GestureAction.FAVORITE -> playerViewModel.toggleFavorite()
+
             GestureAction.SHUFFLE -> playerViewModel.toggleShuffle()
         }
     }

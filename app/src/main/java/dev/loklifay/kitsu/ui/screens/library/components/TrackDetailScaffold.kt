@@ -285,7 +285,9 @@ fun TrackDetailScaffold(
                     )
                 }
             }
+
             loading -> TrackListSkeleton(contentModifier)
+
             else -> {
                 @Composable
                 fun TrackRow(index: Int, track: Track) {
@@ -338,6 +340,7 @@ fun TrackDetailScaffold(
                             key = { _, track -> track.id },
                             contentType = { _, _ -> "track" },
                         ) { index, track -> TrackRow(index, track) }
+
                         is DetailRows.Paged -> items(
                             count = rows.pages.itemCount,
                             key = rows.pages.itemKey(TrackEntry::key),

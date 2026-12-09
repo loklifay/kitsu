@@ -43,7 +43,9 @@ fun LibraryScopeConfirmation(
         when (val result = backupResult) {
             is BackupResult.Success ->
                 ToastManager.show(resources.getString(R.string.backup_saved, result.location), ToastType.SUCCESS)
+
             BackupResult.Failure -> ToastManager.show(resources.getString(R.string.backup_failed), ToastType.ERROR)
+
             null -> return@LaunchedEffect
         }
         onBackupResultShown()

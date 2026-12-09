@@ -156,10 +156,12 @@ fun HiddenFolderRulesSheet(
                 textStyle = MaterialTheme.typography.bodyLarge.copy(fontFamily = FontFamily.Monospace),
                 supportingText = when {
                     inputInvalid -> stringResource(R.string.library_hidden_rules_invalid)
+
                     inputRule != null -> stringResource(
                         R.string.library_hidden_rules_matches,
                         countFoldersHiddenBy(inputRule, libraryFolders),
                     )
+
                     else -> null
                 },
                 trailingIcon = {

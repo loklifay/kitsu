@@ -26,7 +26,9 @@ fun Player.removeRuns(indices: List<Int>) {
                 runEnd = index
                 runStart = index
             }
+
             index == runStart - 1 -> runStart = index
+
             else -> {
                 removeMediaItems(runStart, runEnd + 1)
                 runEnd = index

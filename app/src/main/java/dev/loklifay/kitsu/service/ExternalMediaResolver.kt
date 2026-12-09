@@ -117,6 +117,7 @@ class ExternalMediaResolver @Inject constructor(@param:ApplicationContext privat
                     context.contentResolver.openAssetFileDescriptor(Uri.parse(path), "r")
                         ?.use { true } ?: false
                 }
+
                 else -> {
                     val file = File(path)
                     file.exists() && file.canRead() && file.length() > 0

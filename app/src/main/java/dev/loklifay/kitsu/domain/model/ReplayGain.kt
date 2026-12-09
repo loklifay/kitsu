@@ -90,14 +90,17 @@ data class ReplayGainSettings(
                 gainDb = known.albumGainDb + preampDb
                 peak = known.albumPeak ?: known.trackPeak
             }
+
             known.trackGainDb != null -> {
                 gainDb = known.trackGainDb + preampDb
                 peak = known.trackPeak
             }
+
             known.albumGainDb != null -> {
                 gainDb = known.albumGainDb + preampDb
                 peak = known.albumPeak
             }
+
             else -> {
                 gainDb = minOf(untaggedDb, 0).toFloat()
                 peak = null

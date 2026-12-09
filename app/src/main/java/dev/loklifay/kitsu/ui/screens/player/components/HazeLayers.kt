@@ -110,7 +110,9 @@ internal fun <T : Any> CoverOverSoftHaze(
     LaunchedEffect(cover) {
         val target = when (cover) {
             HazeCover.Loading -> return@LaunchedEffect
+
             HazeCover.Missing -> 0f
+
             is HazeCover.Ready -> {
                 shown = cover.value
                 1f

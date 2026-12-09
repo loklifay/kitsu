@@ -57,8 +57,11 @@ fun PressGlyphBadge(glyph: PressGlyph, active: Boolean, modifier: Modifier = Mod
         Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
             when (glyph) {
                 is PressGlyph.Taps -> repeat(glyph.count) { Dot(ink) }
+
                 PressGlyph.Hold -> Bar(ink, width = 26)
+
                 is PressGlyph.Steps -> glyph.up.forEach { StepIcon(it, ink) }
+
                 is PressGlyph.HeldStep -> {
                     StepIcon(glyph.up, ink)
                     Bar(ink, width = 14)

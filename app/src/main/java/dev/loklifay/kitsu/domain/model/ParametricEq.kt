@@ -105,6 +105,7 @@ fun ParametricBand.coefficients(sampleRate: Int): BiquadCoefficients {
             a1 = -2 * cosW0,
             a2 = 1 - alpha / amplitude,
         )
+
         BandShape.LOW_SHELF -> {
             val twoSqrtA = 2 * sqrt(amplitude) * alpha
             normalised(
@@ -116,6 +117,7 @@ fun ParametricBand.coefficients(sampleRate: Int): BiquadCoefficients {
                 a2 = (amplitude + 1) + (amplitude - 1) * cosW0 - twoSqrtA,
             )
         }
+
         BandShape.HIGH_SHELF -> {
             val twoSqrtA = 2 * sqrt(amplitude) * alpha
             normalised(

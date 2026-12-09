@@ -62,14 +62,17 @@ fun TrackDeleterHost(viewModel: TrackDeleteViewModel = hiltViewModel(), content:
             when (event) {
                 TrackDeleteEvent.CueTracksKept ->
                     ToastManager.show(resources.getString(R.string.delete_cue_tracks_kept), ToastType.WARNING)
+
                 is TrackDeleteEvent.Deleted -> ToastManager.show(
                     resources.getQuantityString(R.plurals.delete_tracks_success, event.count, event.count),
                     ToastType.SUCCESS,
                 )
+
                 TrackDeleteEvent.Failed -> ToastManager.show(
                     resources.getString(R.string.delete_track_error),
                     ToastType.ERROR,
                 )
+
                 is TrackDeleteEvent.Partly -> ToastManager.show(
                     resources.getQuantityString(
                         R.plurals.delete_tracks_partial,
@@ -79,6 +82,7 @@ fun TrackDeleterHost(viewModel: TrackDeleteViewModel = hiltViewModel(), content:
                     ),
                     ToastType.WARNING,
                 )
+
                 is TrackDeleteEvent.ChangedKept -> ToastManager.show(
                     resources.getQuantityString(R.plurals.duplicates_changed_kept, event.count, event.count),
                     ToastType.WARNING,

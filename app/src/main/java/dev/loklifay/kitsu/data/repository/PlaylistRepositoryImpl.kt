@@ -191,6 +191,7 @@ class PlaylistRepositoryImpl @Inject constructor(
             merged.forEachIndexed { index, slot ->
                 when (slot) {
                     is Slot.Kept -> if (slot.entry.position != index) moved += EntryPosition(slot.entry.id, index)
+
                     is Slot.Restored -> inserted += PlaylistTrackEntity(
                         playlistId = playlistId,
                         trackId = slot.entry.trackId,

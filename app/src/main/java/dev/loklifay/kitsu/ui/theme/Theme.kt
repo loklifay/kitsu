@@ -145,7 +145,9 @@ private fun kitsuColorScheme(
     val base = when {
         useDynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
             if (isDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+
         isDark -> buildDarkColorScheme(accentColor, customAccentHue, customAccentContrast)
+
         else -> buildLightColorScheme(accentColor, customAccentHue, customAccentContrast)
     }
     val amoled = if (isDark && amoledMode) base.toAmoled() else base

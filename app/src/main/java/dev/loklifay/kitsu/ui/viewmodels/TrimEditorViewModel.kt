@@ -238,10 +238,13 @@ class TrimEditorViewModel @Inject constructor(
             val clamped = positionMs.coerceIn(0, state.durationMs)
             when (handle) {
                 TrimHandle.Start -> state.copy(startMs = clamped.coerceAtMost(state.endMs - MIN_KEPT_MS))
+
                 TrimHandle.End -> state.copy(endMs = clamped.coerceAtLeast(state.startMs + MIN_KEPT_MS))
+
                 is TrimHandle.CutStart -> state.withCut(handle.index) { cut ->
                     clamped.coerceIn(state.startMs, cut.last - MIN_KEPT_MS)..cut.last
                 }
+
                 is TrimHandle.CutEnd -> state.withCut(handle.index) { cut ->
                     cut.first..clamped.coerceIn(cut.first + MIN_KEPT_MS, state.endMs)
                 }
@@ -310,6 +313,7 @@ class TrimEditorViewModel @Inject constructor(
             val result = when (val first = trim()) {
                 is TrimResult.NeedsConsent ->
                     if (consent.ask(ConsentKind.WRITE, listOf(first.uri)).allGranted) trim() else null
+
                 else -> first
             }
             val event = when (result) {
@@ -321,7 +325,9 @@ class TrimEditorViewModel @Inject constructor(
                         tagsLost = result.tagsLost,
                         movedLyrics = result.movedLyrics,
                     )
+
                 is TrimResult.Failed -> TrimEditorEvent.Failed(result.reason)
+
                 is TrimResult.NeedsConsent, null -> null
             }
             _state.update { it.copy(saving = false) }

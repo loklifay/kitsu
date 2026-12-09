@@ -44,11 +44,13 @@ fun FolderContextMenu(
                 MenuSubject.OfFolder(folder).source,
                 loadIds = { viewModel.trackIdsUnder(folder.id) },
             )
+
             FolderAction.CopyPath -> {
                 context.getSystemService(ClipboardManager::class.java)
                     ?.setPrimaryClip(ClipData.newPlainText(folder.name, folder.path))
                 context.showToast(R.string.file_info_copied, ToastType.SUCCESS)
             }
+
             FolderAction.ToggleHide -> {
                 val hide = !folder.isHidden
                 viewModel.setFolderHidden(folder.id, hide)
@@ -56,6 +58,7 @@ fun FolderContextMenu(
                     ToastManager.undoable(hiddenMessage, undoLabel) { viewModel.setFolderHidden(folder.id, false) }
                 }
             }
+
             FolderAction.Exclude -> onExclude?.invoke()
         }
     }

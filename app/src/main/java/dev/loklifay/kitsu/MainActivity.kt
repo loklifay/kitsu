@@ -348,13 +348,19 @@ class MainActivity : ComponentActivity() {
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         when (keyCode) {
             KeyEvent.KEYCODE_SPACE -> playbackManager.playPause()
+
             KeyEvent.KEYCODE_DPAD_RIGHT ->
                 if (event.isShiftPressed) seekBy(SEEK_STEP_MS) else playbackManager.seekToNext()
+
             KeyEvent.KEYCODE_DPAD_LEFT ->
                 if (event.isShiftPressed) seekBy(-SEEK_STEP_MS) else playbackManager.seekToPrevious()
+
             KeyEvent.KEYCODE_S -> playbackManager.toggleShuffle()
+
             KeyEvent.KEYCODE_R -> playbackManager.cycleRepeatMode()
+
             KeyEvent.KEYCODE_F -> playbackManager.toggleFavorite()
+
             else -> return super.onKeyDown(keyCode, event)
         }
         return true

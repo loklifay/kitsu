@@ -29,10 +29,12 @@ class BrowseSearch @Inject constructor(
         val bounds = BrowsePage(page, pageSize)
         val tracks = when (val hits = hits(query)) {
             null -> emptyList()
+
             is Hits.Composer -> {
                 val ids = hits.ids.asList().page(bounds)
                 trackOrders.rows(ids).inIdOrder(ids)
             }
+
             is Hits.Matches -> hits.tracks.page(bounds)
         }
         return tracks.map(items::playable)

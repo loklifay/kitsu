@@ -111,8 +111,10 @@ class CastRoutes @Inject constructor(@param:ApplicationContext private val conte
             .map { it.toDevice() }
         val connection = when {
             selected == null -> CastConnection.None
+
             selected.connectionState == MediaRouter.RouteInfo.CONNECTION_STATE_CONNECTING ->
                 CastConnection.Connecting(selected.toDevice())
+
             else -> CastConnection.Connected(
                 device = selected.toDevice(),
                 volume = selected.volume.takeIf {
@@ -149,10 +151,13 @@ private fun MediaRouter.RouteInfo.toDevice() = CastDevice(
     name = name,
     kind = when (deviceType) {
         MediaRouter.RouteInfo.DEVICE_TYPE_TV -> CastDeviceKind.TV
+
         MediaRouter.RouteInfo.DEVICE_TYPE_GROUP -> CastDeviceKind.GROUP
+
         MediaRouter.RouteInfo.DEVICE_TYPE_REMOTE_SPEAKER,
         MediaRouter.RouteInfo.DEVICE_TYPE_AUDIO_VIDEO_RECEIVER,
         -> CastDeviceKind.SPEAKER
+
         else -> CastDeviceKind.OTHER
     },
 )

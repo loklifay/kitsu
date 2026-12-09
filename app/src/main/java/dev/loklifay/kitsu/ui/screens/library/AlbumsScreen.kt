@@ -232,6 +232,7 @@ fun AlbumsScreen(
                     },
                     searchActive = searching,
                 )
+
                 ARTISTS_PAGE -> ArtistsTab(
                     artists = viewModel.displayArtists.collectAsStateWithLifecycle().value,
                     onArtistClick = onArtistClick,
@@ -244,6 +245,7 @@ fun AlbumsScreen(
                     sortedByName = artistSort.mode == ArtistSortMode.NAME,
                     searchActive = searching,
                 )
+
                 FOLDERS_PAGE -> {
                     // While searching, every matching folder is listed flat, wherever it sits in the tree.
                     val tree = foldersAsTree && !searching
@@ -262,6 +264,7 @@ fun AlbumsScreen(
                         searchActive = searching,
                     )
                 }
+
                 GENRES_PAGE -> GenresTab(
                     genres = viewModel.displayGenres.collectAsStateWithLifecycle().value,
                     onGenreClick = onGenreClick,
@@ -274,6 +277,7 @@ fun AlbumsScreen(
                     onLetterChange = trackActionsViewModel::selectionFeedback,
                     sortedByName = genreSort.mode == GenreSortMode.NAME,
                 )
+
                 else -> ComposersTab(
                     composers = viewModel.displayComposers.collectAsStateWithLifecycle().value,
                     onComposerClick = onComposerClick,
@@ -380,19 +384,23 @@ fun AlbumsScreen(
                         } else {
                             viewModel.albumCount.collectAsStateWithLifecycle().value
                         }
+
                         ARTISTS_PAGE -> R.plurals.artists_count to if (searching) {
                             viewModel.displayArtists.collectAsStateWithLifecycle().value.size
                         } else {
                             viewModel.artistCount.collectAsStateWithLifecycle().value
                         }
+
                         FOLDERS_PAGE -> R.plurals.folders_count to if (searching) {
                             viewModel.displayFolders.collectAsStateWithLifecycle().value.size
                         } else {
                             viewModel.folderCount.collectAsStateWithLifecycle().value
                         }
+
                         GENRES_PAGE ->
                             R.plurals.genres_count to
                                 viewModel.displayGenres.collectAsStateWithLifecycle().value.size
+
                         else ->
                             R.plurals.composers_count to
                                 viewModel.displayComposers.collectAsStateWithLifecycle().value.size
@@ -410,7 +418,9 @@ fun AlbumsScreen(
         val dismiss = { showSortSheet = false }
         when (pagerState.currentPage) {
             ALBUMS_PAGE -> LibrarySortSheet(albumSort, albumSortOptions(), viewModel::setAlbumSort, dismiss)
+
             ARTISTS_PAGE -> LibrarySortSheet(artistSort, artistSortOptions(), viewModel::setArtistSort, dismiss)
+
             FOLDERS_PAGE -> LibrarySortSheet(
                 sort = folderSort,
                 options = folderSortOptions(),
@@ -418,7 +428,9 @@ fun AlbumsScreen(
                 onDismiss = dismiss,
                 extraContent = { FolderViewChips(tree = foldersAsTree, onChange = viewModel::setFoldersAsTree) },
             )
+
             GENRES_PAGE -> LibrarySortSheet(genreSort, genreSortOptions(), viewModel::setGenreSort, dismiss)
+
             else -> LibrarySortSheet(composerSort, composerSortOptions(), viewModel::setComposerSort, dismiss)
         }
     }
@@ -433,7 +445,9 @@ fun AlbumsScreen(
 
     when (val subject = menuSubject) {
         null -> Unit
+
         is MenuSubject.OfComposer -> ComposerContextMenu(subject.composer, onDismiss = { menuSubject = null })
+
         else -> LibraryCollectionMenu(
             subject = subject,
             onDismiss = { menuSubject = null },

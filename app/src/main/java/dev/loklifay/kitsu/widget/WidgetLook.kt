@@ -18,8 +18,10 @@ fun widgetAccentOf(
     val app = appAccent(theme, dynamicAvailable)
     return when (source) {
         WidgetColorSource.SYSTEM -> if (dynamicAvailable) null else app
+
         WidgetColorSource.ARTWORK -> artwork?.takeUnless { it.isDefault }?.primary?.toArgb()
             ?.let { WidgetAccent(it, it) } ?: app
+
         WidgetColorSource.APP -> app
     }
 }

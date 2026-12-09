@@ -150,7 +150,7 @@ class SilenceTrimmer @Inject constructor(
         val updates = HashMap<Int, MediaItem>()
 
         for (index in 0 until player.mediaItemCount) {
-            val endsAtSound = trimsEnd || crossfadeTrims && crossfadeService.fadesOutOf(player, index)
+            val endsAtSound = trimsEnd || (crossfadeTrims && crossfadeService.fadesOutOf(player, index))
             reclippedItemAt(player, index, endsAtSound, playingIndex)?.let { updates[index] = it }
         }
         if (updates.isEmpty()) return

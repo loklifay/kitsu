@@ -22,7 +22,9 @@ fun progressColors(key: String, artworkColors: ArtworkColors, appAccent: Color):
     val accent = when (key) {
         // White in either theme: every player style draws on a darkened backdrop.
         "neutral" -> Color.White
+
         "app_accent" -> appAccent
+
         else -> artworkColors.playerAccent()
     }
     val gradient = key == "gradient" && !artworkColors.isDefault

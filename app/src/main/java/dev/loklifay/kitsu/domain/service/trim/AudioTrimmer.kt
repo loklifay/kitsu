@@ -127,6 +127,7 @@ class AudioTrimmer @Inject constructor(
             )
             when (mode) {
                 TrimMode.SPLIT -> changed(trackId, filePath, opened) ?: split(trackId, source, engine, plan, peaks)
+
                 // Held from the render on: the cut is made from the version it replaces.
                 TrimMode.REPLACE -> fileMutations.of(source) {
                     changed(trackId, filePath, opened) ?: run {
@@ -134,6 +135,7 @@ class AudioTrimmer @Inject constructor(
                         cut(trackId, source, engine, plan, mode, mediaUri, peaks, lyrics = lyrics)
                     }
                 }
+
                 TrimMode.COPY ->
                     changed(trackId, filePath, opened) ?: cut(trackId, source, engine, plan, mode, mediaUri, peaks)
             }
@@ -163,6 +165,7 @@ class AudioTrimmer @Inject constructor(
                     if (first == null) first = result.outputPath
                     tagsLost = tagsLost || result.tagsLost
                 }
+
                 else -> return result
             }
         }
@@ -175,11 +178,15 @@ class AudioTrimmer @Inject constructor(
         val replacing = mode == TrimMode.REPLACE
         return when {
             !source.isFile -> TrimResult.Failed(TrimFailure.NOT_FOUND)
+
             plan.isEmpty -> TrimResult.Failed(TrimFailure.NOTHING_LEFT)
+
             replacing && engine == Engine.REENCODE -> TrimResult.Failed(TrimFailure.REPLACE_NEEDS_LOSSLESS)
+
             replacing && !source.canWrite() -> mediaUri?.takeIf(::needsWriteConsent)?.let {
                 TrimResult.NeedsConsent(it)
             }
+
             else -> null
         }
     }

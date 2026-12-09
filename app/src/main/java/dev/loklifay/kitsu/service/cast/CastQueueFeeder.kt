@@ -64,7 +64,9 @@ class CastQueueFeeder(private val remote: RemoteCastPlayer) : Player.Listener {
         awaitedCount = if (steps.isEmpty()) -1 else count + step.items.size
         when (step) {
             is Step.AtEnd -> remote.addMediaItems(step.items)
+
             is Step.AtHead -> remote.addMediaItems(0, step.items)
+
             is Step.After -> {
                 val at = endOfRun(step.anchor)
                 if (at == null) remote.addMediaItems(step.items) else remote.addMediaItems(at, step.items)

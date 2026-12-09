@@ -138,23 +138,32 @@ class SessionCommandCoordinator @Inject constructor(
     fun handleCustomCommand(action: String, args: Bundle): Boolean {
         when (action) {
             Constants.CUSTOM_ACTION_TOGGLE_FAVORITE -> toggleFavorite()
+
             Constants.CUSTOM_ACTION_STOP -> stopPlayback()
+
             Constants.CUSTOM_ACTION_DISMISS -> dismissPlayback()
+
             Constants.CUSTOM_ACTION_SET_SHUFFLE_ORDER ->
                 applyShuffleOrder(args.getIntArray(Constants.EXTRA_SHUFFLE_ORDER))
+
             Constants.CUSTOM_ACTION_SWITCH_QUEUE ->
                 queuePersistence.switchTo(args.getLong(Constants.EXTRA_QUEUE_ID))
+
             Constants.CUSTOM_ACTION_PLAY_NEXT ->
                 BundleCompat.getParcelableArrayList(args, Constants.EXTRA_MEDIA_ITEMS, Bundle::class.java)
                     ?.map { MediaItem.fromBundle(it, MediaLibraryInfo.INTERFACE_VERSION) }
                     ?.let(::playNext)
+
             Constants.CUSTOM_ACTION_PREVIEW_CROSSFADE -> crossfadeService.preview()
+
             Constants.CUSTOM_ACTION_QUEUE_SOURCE -> queueSourceFeeder.sourceChanged()
+
             Constants.CUSTOM_ACTION_ADD_QUEUE_SOURCE -> queueSourceFeeder.addSource(
                 args.getLong(Constants.EXTRA_SOURCE_GENERATION),
                 queueId = args.getLong(Constants.EXTRA_QUEUE_ID),
                 next = args.getBoolean(Constants.EXTRA_PLAY_NEXT),
             )
+
             else -> return false
         }
         return true

@@ -122,9 +122,13 @@ private fun MenuSubject.subtitle(): String? = when (this) {
         artistLabel(album.albumArtist?.takeIf(String::isNotBlank) ?: album.artist),
         album.year?.toString(),
     ).joinToString(" • ")
+
     is MenuSubject.OfArtist -> pluralStringResource(R.plurals.tracks_count, artist.trackCount, artist.trackCount)
+
     is MenuSubject.OfGenre -> null
+
     is MenuSubject.OfComposer -> stringResource(R.string.tag_composer)
+
     is MenuSubject.OfFolder -> folder.path
 }
 
@@ -142,11 +146,16 @@ private fun SubjectArtwork(subject: MenuSubject) {
             contentScale = ContentScale.Crop,
             modifier = Modifier.size(56.dp).clip(RoundedCornerShape(KitsuRadius.TILE)),
         )
+
         subject is MenuSubject.OfArtist -> NameAvatar(artistLabel(subject.artist.name), size = 56.dp)
+
         subject is MenuSubject.OfGenre ->
             NameAvatar(subject.genre, size = 56.dp, icon = GenreIcon.of(subject.genre).drawable)
+
         subject is MenuSubject.OfComposer -> NameAvatar(subject.composer, size = 56.dp)
+
         subject is MenuSubject.OfFolder -> CollectionMenuIcon(Lucide.drawable.lucide_ic_folder)
+
         else -> CollectionMenuIcon(Lucide.drawable.lucide_ic_disc_3)
     }
 }

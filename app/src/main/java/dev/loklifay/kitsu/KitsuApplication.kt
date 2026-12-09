@@ -283,10 +283,12 @@ class KitsuApplication :
     private suspend fun syncLanguage(stored: String) = languageLock.withLock {
         when (val sync = languageSyncOf(stored, AppLanguage.synced(this), AppLanguage.systemChoice(this))) {
             LanguageSync.InSync -> Unit
+
             is LanguageSync.Apply -> {
                 AppLanguage.handToSystem(this, sync.choice)
                 AppLanguage.remember(this, sync.choice)
             }
+
             is LanguageSync.Follow -> {
                 AppLanguage.remember(this, sync.choice)
                 userPreferencesRepository.updatePreference(PreferenceKeys.APP_LANGUAGE, sync.choice)

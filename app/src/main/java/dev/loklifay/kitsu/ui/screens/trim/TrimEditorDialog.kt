@@ -174,8 +174,10 @@ private fun TrimEditor(
                 is TrimEditorEvent.Saved -> {
                     val message = when (event.mode) {
                         TrimMode.COPY -> resources.getString(R.string.trim_saved_copy, File(event.outputPath).name)
+
                         TrimMode.SPLIT ->
                             context.resources.getQuantityString(R.plurals.trim_saved_parts, event.files, event.files)
+
                         TrimMode.REPLACE -> resources.getString(R.string.trim_done)
                     }
                     ToastManager.show(message, ToastType.SUCCESS)
@@ -189,7 +191,9 @@ private fun TrimEditor(
                     }
                     close()
                 }
+
                 is TrimEditorEvent.ReadyToShare -> shareAudioFile(context, File(event.path))
+
                 is TrimEditorEvent.Failed -> context.showToast(failureText(event.reason), ToastType.ERROR)
             }
         }
@@ -346,8 +350,10 @@ private fun SaveBar(state: TrimEditorState, onSave: () -> Unit, onShare: () -> U
                     Spacer(modifier = Modifier.width(10.dp))
                     Text(stringResource(R.string.trim_saving))
                 }
+
                 state.mode == TrimMode.REPLACE ->
                     ButtonContent(icon = Lucide.drawable.lucide_ic_replace, text = R.string.trim_save_replace)
+
                 state.mode == TrimMode.SPLIT -> {
                     Icon(
                         lucide(Lucide.drawable.lucide_ic_split),
@@ -357,6 +363,7 @@ private fun SaveBar(state: TrimEditorState, onSave: () -> Unit, onShare: () -> U
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(pluralStringResource(R.plurals.trim_save_parts, state.pieces, state.pieces), maxLines = 1)
                 }
+
                 else -> ButtonContent(icon = Lucide.drawable.lucide_ic_copy_plus, text = R.string.trim_save_copy)
             }
         }
@@ -786,7 +793,9 @@ private fun OutputChoice(state: TrimEditorState, libraryMinMs: Long, onModeChang
             Text(
                 text = when (state.mode) {
                     TrimMode.REPLACE -> stringResource(R.string.trim_replace_below_minimum, seconds)
+
                     TrimMode.COPY -> stringResource(R.string.trim_copy_below_minimum, seconds)
+
                     TrimMode.SPLIT ->
                         pluralStringResource(R.plurals.trim_split_below_minimum, shortFiles, shortFiles, seconds)
                 },

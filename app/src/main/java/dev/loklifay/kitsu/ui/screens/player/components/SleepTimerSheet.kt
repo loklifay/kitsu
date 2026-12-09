@@ -146,6 +146,7 @@ private fun ActiveTimerContent(
             Text(
                 text = when (timerState.mode) {
                     SleepTimerMode.COUNTDOWN -> timerState.formattedRemaining
+
                     SleepTimerMode.AFTER_TRACKS -> pluralStringResource(
                         R.plurals.tracks_count,
                         timerState.tracksRemaining,
@@ -281,11 +282,13 @@ private fun TimerSetupContent(
                     onTrackCountChange = { trackCount = it },
                     onTick = onTick,
                 )
+
                 SleepTimerSetupMode.END_OF_TRACK -> EndOfTrackPane(
                     trackTitle = currentTrackTitle,
                     positionFlow = positionFlow,
                     durationMs = durationMs,
                 )
+
                 else -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     val resources = LocalResources.current
                     PresetRow(

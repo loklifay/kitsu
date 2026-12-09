@@ -116,6 +116,7 @@ class AudioFocusController @Inject constructor(
                 _pausedByFocusLoss.value = false
                 if (behaviorPrefs.resumeAfterInterruption) player.play() else abandonFocus()
             }
+
             AudioManager.AUDIOFOCUS_LOSS -> {
                 // Permanent loss (another player took over): stop and let go of the focus.
                 hasFocus = false
@@ -123,6 +124,7 @@ class AudioFocusController @Inject constructor(
                 volume.duck(false)
                 player.pause()
             }
+
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT, AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
                 hasFocus = false
                 interruptionFor(focusChange, behaviorPrefs)?.let { applyInterruption(player, it) }
@@ -137,6 +139,7 @@ class AudioFocusController @Inject constructor(
                 _pausedByFocusLoss.value = true
                 player.pause()
             }
+
             INTERRUPTION_DUCK -> volume.duck(true)
             // "nothing": keep playing
         }

@@ -374,7 +374,7 @@ private fun WheelKeypadEntry(
             BasicTextField(
                 value = text,
                 onValueChange = { input ->
-                    text = input.filter { it.isDigit() || allowsDecimal && it in DECIMAL_SEPARATORS }.take(maxLength)
+                    text = input.filter { it.isDigit() || (allowsDecimal && it in DECIMAL_SEPARATORS) }.take(maxLength)
                 },
                 singleLine = true,
                 textStyle = MaterialTheme.typography.headlineMedium.copy(

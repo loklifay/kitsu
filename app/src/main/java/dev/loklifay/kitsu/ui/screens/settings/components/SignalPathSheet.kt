@@ -157,7 +157,9 @@ private fun LimiterRow(ui: SignalPathUi) {
     val dsp = ui.dsp
     val status = when {
         !dsp.filtering && dsp.limiterEngagements == 0 -> stringResource(R.string.signal_path_limiter_idle)
+
         dsp.limiterEngagements == 0 -> stringResource(R.string.signal_path_limiter_clean)
+
         else -> pluralStringResource(
             R.plurals.signal_path_limiter_caught,
             dsp.limiterEngagements,
@@ -222,19 +224,28 @@ private fun processingLabel(ui: SignalPathUi): String {
 @Composable
 private fun stageLabel(stage: ProcessingStage): String = when (stage) {
     ProcessingStage.PlatformEqualizer -> stringResource(R.string.signal_path_stage_platform_eq)
+
     is ProcessingStage.ParametricEq ->
         pluralStringResource(R.plurals.signal_path_stage_parametric, stage.bands, stage.bands)
+
     is ProcessingStage.BassBoost -> stringResource(
         if (stage.ownDsp) R.string.signal_path_stage_bass_own else R.string.signal_path_stage_bass_platform,
     )
+
     is ProcessingStage.Virtualizer -> stringResource(
         if (stage.ownDsp) R.string.signal_path_stage_widening_own else R.string.signal_path_stage_virtualizer,
     )
+
     ProcessingStage.Dynamics -> stringResource(R.string.signal_path_stage_dynamics)
+
     ProcessingStage.Mono -> stringResource(R.string.eq_mono)
+
     is ProcessingStage.Crossfeed -> stringResource(R.string.signal_path_stage_crossfeed, crossfeedName(stage.preset))
+
     is ProcessingStage.Balance -> stringResource(R.string.signal_path_stage_balance, stage.value)
+
     is ProcessingStage.OutputLevel -> stringResource(R.string.signal_path_stage_level, stage.percent)
+
     is ProcessingStage.ReplayGain -> stringResource(R.string.signal_path_stage_replay_gain, decibels(stage.db))
 }
 
@@ -273,7 +284,9 @@ private fun outputFormatLabel(ui: SignalPathUi, facts: FileFacts): String {
 @Composable
 private fun trackEncodingLabel(output: AudioTrackFormat): String = when {
     output.offload -> stringResource(R.string.signal_path_output_offload)
+
     output.encoding == C.ENCODING_PCM_FLOAT -> stringResource(R.string.signal_path_output_float)
+
     else -> pcmBits(output.encoding)?.let { stringResource(R.string.signal_path_output_pcm, it) }
         ?: stringResource(R.string.signal_path_output_encoded)
 }
@@ -298,8 +311,10 @@ private fun pathNote(ui: SignalPathUi, input: StreamFormat): String? {
     return when {
         ui.policy.mode == OutputMode.PROCESSING && hiRes && ui.path.output?.encoding == C.ENCODING_PCM_16BIT ->
             stringResource(R.string.signal_path_note_hi_res)
+
         ui.policy.mode == OutputMode.BATTERY && ui.path.output?.offload == false ->
             stringResource(R.string.signal_path_note_no_offload)
+
         else -> null
     }
 }

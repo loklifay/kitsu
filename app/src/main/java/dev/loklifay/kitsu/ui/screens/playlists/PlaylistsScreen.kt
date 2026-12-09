@@ -378,15 +378,21 @@ fun PlaylistEventToasts(events: Flow<PlaylistEvent>, onOpenPlaylist: (Long) -> U
                         resources.getString(R.string.playlist_created, event.name),
                         ToastType.SUCCESS,
                     )
+
                 is PlaylistEvent.Converted -> {
                     ToastManager.show(resources.getString(R.string.playlist_created, event.name), ToastType.SUCCESS)
                     openConverted(event.id)
                 }
+
                 is PlaylistEvent.ExportSuccess -> context.showToast(R.string.playlist_export_success, ToastType.SUCCESS)
+
                 is PlaylistEvent.CoverUpdated -> context.showToast(R.string.cover_updated, ToastType.SUCCESS)
+
                 is PlaylistEvent.CoverFailed -> context.showToast(R.string.cover_failed, ToastType.ERROR)
+
                 is PlaylistEvent.ShortcutUnsupported ->
                     context.showToast(R.string.playlist_shortcut_unsupported, ToastType.WARNING)
+
                 is PlaylistEvent.Error -> context.showToast(event.messageRes, ToastType.ERROR)
             }
         }

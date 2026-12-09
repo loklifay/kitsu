@@ -26,7 +26,9 @@ enum class FadeCurve(val key: String) {
         val t = progress.coerceIn(0f, 1f)
         return when (this) {
             LINEAR -> FadeGains(outgoing = 1f - t, incoming = t)
+
             EQUAL_POWER -> FadeGains(outgoing = sqrt(1f - t), incoming = sqrt(t))
+
             S_CURVE -> FadeGains(
                 outgoing = 0.5f * (1f + cos(PI.toFloat() * t)),
                 incoming = 0.5f * (1f - cos(PI.toFloat() * t)),

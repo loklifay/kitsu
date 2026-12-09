@@ -105,7 +105,10 @@ sealed interface LanguageSync {
 fun languageSyncOf(stored: String, synced: String?, system: String?): LanguageSync = when {
     // A language picked in the system settings before the first sync wins over the default.
     system != null && synced == null && stored == AppLanguage.SYSTEM -> LanguageSync.Follow(system)
+
     stored != synced -> LanguageSync.Apply(stored)
+
     system != null && system != stored -> LanguageSync.Follow(system)
+
     else -> LanguageSync.InSync
 }

@@ -124,6 +124,7 @@ class TrackPlaybackParameters @Inject constructor(
                 if (restore == null) baselineState.value = player.playbackParameters
                 if (player.playbackParameters != stored) player.playbackParameters = stored
             }
+
             restore != null -> {
                 baselineState.value = null
                 player.playbackParameters = restore

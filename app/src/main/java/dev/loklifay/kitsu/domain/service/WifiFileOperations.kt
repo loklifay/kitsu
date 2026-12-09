@@ -312,8 +312,11 @@ class WifiFileOperations @Inject constructor(
         val target = renameTargetOf(source, newName)
         return when {
             isInsideFolder(appMusicFolder().path, source.path) -> FolderRename.APP_FOLDER
+
             target == null -> FolderRename.FAILED
+
             target.path == source.path -> FolderRename.DONE
+
             else -> scopeLock.unlessScanning {
                 fileMutations.ofTree(source) {
                     if (folderMoves.move(source, target)) FolderRename.DONE else FolderRename.FAILED
@@ -326,7 +329,7 @@ class WifiFileOperations @Inject constructor(
     private suspend fun renameTargetOf(source: File, newName: String): File? {
         val target = sanitizeFolderName(newName)?.let { name -> source.parentFile?.let { File(it, name) } }
         val free = target != null &&
-            (target.path == source.path || !target.exists() && folderDao.getByPath(target.path) == null)
+            (target.path == source.path || (!target.exists() && folderDao.getByPath(target.path) == null))
         return target?.takeIf { free && source.isDirectory && isEditableFolder(source, storageRoots()) }
     }
 

@@ -289,15 +289,19 @@ class LyricsViewModel @Inject constructor(
                 }
                 when {
                     !outdated && !change.restored -> Unit
+
                     // The editor keeps its draft; the panel catches up once it closes.
                     _editState.value.isOpen -> reloadPending = true
+
                     !outdated -> timing.load(trackId)
+
                     stored != null -> {
                         _lyricsLines.value = stored
                         _lyricsSource.value = LyricsSource.USER
                         _newerLrc.value = false
                         if (change.restored) timing.load(trackId)
                     }
+
                     else -> loadLyricsForTrack(track)
                 }
             }
@@ -367,10 +371,12 @@ class LyricsViewModel @Inject constructor(
                 originalEditText = editText
                 _editState.value = LyricsEditState(isEditing = true)
             }
+
             LyricsEditorMode.SYNC -> {
                 sync.begin(timing.offsetMs.value)
                 _editState.value = LyricsEditState(isSyncing = true)
             }
+
             LyricsEditorMode.SEARCH -> {
                 val track = loadedTrack
                 searchQuery = "${track?.title.orEmpty()} ${track?.artist.orEmpty()}".trim()

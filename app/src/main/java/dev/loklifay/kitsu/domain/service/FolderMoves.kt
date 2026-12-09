@@ -68,11 +68,14 @@ class FolderMoves @Inject constructor(
         val target = File(to)
         when {
             source.exists() -> KitsuLog.w(TAG, "A folder rename never made on disk is dropped")
+
             target.exists() -> {
                 KitsuLog.w(TAG, "Finishing a folder rename left half done", category = ErrorCategory.FILE_SYSTEM)
                 carry(from, to)
             }
+
             source.parentFile?.exists() != true -> throw IOException("A folder rename waits for its volume: $from")
+
             else -> KitsuLog.w(TAG, "A folder renamed and then deleted outside the app is dropped: $from")
         }
         journal.delete()

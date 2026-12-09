@@ -113,6 +113,7 @@ fun SystemPlaylistScreen(
                 val tracks = if (shuffled) rows.tracks.shuffled() else rows.tracks
                 playerViewModel.playTracks(tracks, index, playbackSource)
             }
+
             is DetailRows.Paged -> {
                 val ids = if (shuffled) rows.order.ids.shuffledCopy() else rows.order.ids
                 playerViewModel.playOrder(ids, index, playbackSource)
@@ -200,8 +201,11 @@ fun SystemPlaylistScreen(
 private fun scopeLabel(kind: SystemPlaylistKind, prefs: PlaylistPreferences, topPeriod: StatsPeriod): String? =
     when (kind) {
         SystemPlaylistKind.FAVORITES -> null
+
         SystemPlaylistKind.RECENTLY_PLAYED -> limitLabel(prefs.recentlyPlayedLimit, R.string.system_playlist_scope_last)
+
         SystemPlaylistKind.MOST_PLAYED -> limitLabel(prefs.mostPlayedLimit, R.string.system_playlist_scope_top)
+
         SystemPlaylistKind.RECENTLY_ADDED -> stringResource(
             when (prefs.recentlyAddedPeriod) {
                 "off" -> R.string.playlist_disabled
@@ -210,6 +214,7 @@ private fun scopeLabel(kind: SystemPlaylistKind, prefs: PlaylistPreferences, top
                 else -> R.string.period_all_time
             },
         )
+
         SystemPlaylistKind.TOP_OF_PERIOD -> statsPeriodLabel(topPeriod)
     }
 
@@ -318,18 +323,21 @@ private fun SystemPlaylistScopeSheet(
             SheetTitle(stringResource(kind.title))
             when (kind) {
                 SystemPlaylistKind.FAVORITES -> Unit
+
                 SystemPlaylistKind.RECENTLY_PLAYED -> PlaylistLimitSlider(
                     title = stringResource(R.string.library_recently_played_limit),
                     currentValue = prefs.recentlyPlayedLimit,
                     onValueChange = onRecentlyPlayedLimit,
                     icon = lucide(kind.icon),
                 )
+
                 SystemPlaylistKind.MOST_PLAYED -> PlaylistLimitSlider(
                     title = stringResource(R.string.library_most_played_limit),
                     currentValue = prefs.mostPlayedLimit,
                     onValueChange = onMostPlayedLimit,
                     icon = lucide(kind.icon),
                 )
+
                 SystemPlaylistKind.RECENTLY_ADDED -> SegmentedSettingsTile(
                     title = stringResource(R.string.library_recently_added_period),
                     icon = lucide(kind.icon),
@@ -342,6 +350,7 @@ private fun SystemPlaylistScopeSheet(
                     ),
                     onSelect = onRecentlyAddedPeriod,
                 )
+
                 SystemPlaylistKind.TOP_OF_PERIOD -> SlidingSegmentedControl(
                     options = TOP_PERIODS.map { statsPeriodLabel(it) },
                     selectedIndex = TOP_PERIODS.indexOf(topPeriod).coerceAtLeast(0),

@@ -437,7 +437,7 @@ class UserPreferencesRepository @Inject constructor(
             crossfadeCurve = prefs[PreferenceKeys.CROSSFADE_CURVE] ?: playbackDefaults.crossfadeCurve,
             crossfadeMode = prefs[PreferenceKeys.CROSSFADE_MODE] ?: playbackDefaults.crossfadeMode,
             crossfadeSeamlessJoints =
-            prefs[PreferenceKeys.CROSSFADE_SEAMLESS_JOINTS] ?: playbackDefaults.crossfadeSeamlessJoints,
+                prefs[PreferenceKeys.CROSSFADE_SEAMLESS_JOINTS] ?: playbackDefaults.crossfadeSeamlessJoints,
             pauseAfterEachTrack = prefs[PreferenceKeys.GAPLESS_PLAYBACK] == false,
             skipSilence = prefs[PreferenceKeys.SKIP_SILENCE] ?: playbackDefaults.skipSilence,
             silenceThreshold = prefs[PreferenceKeys.SILENCE_THRESHOLD] ?: playbackDefaults.silenceThreshold,

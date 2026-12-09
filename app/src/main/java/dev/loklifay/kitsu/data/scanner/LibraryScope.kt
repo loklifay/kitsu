@@ -70,7 +70,9 @@ internal fun segmentsBelowVolume(folderPath: String): List<String> {
 internal fun storageVolumeDepth(segments: List<String>): Int = when {
     segments.size >= EMULATED_VOLUME_DEPTH && segments[0] == "storage" && segments[1] == "emulated" ->
         EMULATED_VOLUME_DEPTH
+
     segments.size >= REMOVABLE_VOLUME_DEPTH && segments[0] == "storage" -> REMOVABLE_VOLUME_DEPTH
+
     else -> 0
 }
 

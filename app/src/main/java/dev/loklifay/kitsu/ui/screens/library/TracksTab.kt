@@ -221,6 +221,7 @@ fun TracksTab(
         Box(modifier = Modifier.fillMaxSize()) {
             when {
                 order == null -> Unit
+
                 order.entryCount == 0 && content.searchActive -> NoResultsState(Modifier.padding(top = topPadding)) {
                     EmptyStateAction(
                         label = stringResource(R.string.library_search_everywhere),
@@ -229,6 +230,7 @@ fun TracksTab(
                         primary = false,
                     )
                 }
+
                 order.entryCount == 0 -> EmptyState(
                     icon = lucide(Lucide.drawable.lucide_ic_music),
                     message = stringResource(R.string.empty_tracks),
@@ -240,6 +242,7 @@ fun TracksTab(
                         icon = Lucide.drawable.lucide_ic_refresh_cw,
                     )
                 }
+
                 isGrid -> {
                     val railLetters = order.letters?.takeIf { content.grouping == null && it.available.isNotEmpty() }
                     LazyVerticalGrid(
@@ -272,8 +275,11 @@ fun TracksTab(
                                 is TrackEntry.Header -> GroupHeader(entry.run, content.grouping) {
                                     callbacks.onPlayGroup(entry.run)
                                 }
+
                                 is TrackEntry.Row -> TrackGridCard(entry.row, entry.track, rowParams)
+
                                 is TrackEntry.Gone -> Unit
+
                                 null -> GridCardPlaceholder()
                             }
                         }
@@ -287,6 +293,7 @@ fun TracksTab(
                         modifier = Modifier.align(Alignment.CenterEnd),
                     )
                 }
+
                 else -> {
                     val detailed = look.listViewMode == "detailed"
                     LazyColumn(
@@ -303,8 +310,11 @@ fun TracksTab(
                                 is TrackEntry.Header -> GroupHeader(entry.run, content.grouping) {
                                     callbacks.onPlayGroup(entry.run)
                                 }
+
                                 is TrackEntry.Row -> TrackRow(entry.row, entry.track, detailed, rowParams)
+
                                 is TrackEntry.Gone -> Unit
+
                                 null -> TrackRowPlaceholder()
                             }
                         }
@@ -441,8 +451,10 @@ private fun TrackGridCard(row: Int, track: Track, params: RowParams) {
     val shape = RoundedCornerShape(KitsuRadius.M)
     val container = when {
         selected -> MaterialTheme.colorScheme.secondaryContainer
+
         playingTint != null -> playingTint.copy(alpha = PLAYING_CARD_TINT_ALPHA)
             .compositeOver(MaterialTheme.colorScheme.surfaceContainerLow)
+
         else -> MaterialTheme.colorScheme.surfaceContainerLow
     }
     val selecting = params.content.selectedTrackIds.isNotEmpty()
@@ -590,6 +602,7 @@ private fun ScanCard(progress: () -> ScanProgress, onStop: () -> Unit) {
                         } else {
                             stringResource(R.string.library_scanning)
                         }
+
                         else -> stringResource(R.string.scan_preparing)
                     },
                     style = MaterialTheme.typography.labelLarge,

@@ -112,6 +112,7 @@ fun PlaylistImportScreen(
                 openPlaylist(current.playlistId)
                 viewModel.consumeEvent()
             }
+
             is ImportEvent.AddedToExisting -> {
                 ToastManager.show(
                     resources.getString(R.string.import_added_to_existing, current.count),
@@ -120,14 +121,17 @@ fun PlaylistImportScreen(
                 openPlaylist(current.playlistId)
                 viewModel.consumeEvent()
             }
+
             is ImportEvent.UnmatchedExported -> {
                 context.showToast(R.string.import_unmatched_saved, ToastType.SUCCESS)
                 viewModel.consumeEvent()
             }
+
             ImportEvent.Error -> {
                 context.showToast(R.string.import_failed, ToastType.ERROR)
                 viewModel.consumeEvent()
             }
+
             null -> Unit
         }
     }
@@ -157,7 +161,9 @@ fun PlaylistImportScreen(
         ) {
             when (val current = state) {
                 is ImportState.Loading -> CenteredMessage(stringResource(R.string.import_reading), busy = true)
+
                 ImportState.Failed -> CenteredMessage(stringResource(R.string.import_failed))
+
                 is ImportState.Ready -> if (current.rows.isEmpty()) {
                     CenteredMessage(stringResource(R.string.import_nothing_parsed))
                 } else {

@@ -95,12 +95,14 @@ fun ProcessingOutputTile(
                     description = stringResource(R.string.processing_output_float_desc),
                     icon = Lucide.drawable.lucide_ic_spline,
                 )
+
                 ProcessingOutput.DITHERED_16 -> ChoiceCard(
                     key = output.key,
                     title = processingOutputLabel(output),
                     description = stringResource(R.string.processing_output_dithered_desc),
                     icon = Lucide.drawable.lucide_ic_audio_lines,
                 )
+
                 ProcessingOutput.SHAPED_16 -> ChoiceCard(
                     key = output.key,
                     title = processingOutputLabel(output),

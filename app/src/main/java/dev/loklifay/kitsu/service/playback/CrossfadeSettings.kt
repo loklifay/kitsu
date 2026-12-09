@@ -32,7 +32,9 @@ data class CrossfadeSettings(
     fun fades(outgoing: MediaItem, incoming: MediaItem, shuffled: Boolean, gapMs: Long? = null): Boolean = enabled &&
         when (mode) {
             CrossfadeMode.ALWAYS -> true
+
             CrossfadeMode.SHUFFLE_ONLY -> shuffled
+
             CrossfadeMode.EXCEPT_ALBUM, CrossfadeMode.SMART ->
                 !continuesAlbum(outgoing, incoming) && !(measuresJoints && joinsSeamlessly(outgoing, incoming, gapMs))
         }

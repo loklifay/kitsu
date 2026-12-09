@@ -49,7 +49,9 @@ class CollectionActionsViewModel @Inject constructor(private val playbackManager
         val loadLogged = suspend { loadOr(emptyList(), action, load) }
         when (action) {
             CollectionAction.PLAY -> queue.playLoaded(source) { loadLogged() }
+
             CollectionAction.SHUFFLE -> queue.playLoaded(source) { loadLogged().shuffled() }
+
             CollectionAction.PLAY_NEXT, CollectionAction.ADD_TO_QUEUE -> viewModelScope.launch {
                 val tracks = loadLogged()
                 if (tracks.isEmpty()) return@launch
@@ -76,7 +78,9 @@ class CollectionActionsViewModel @Inject constructor(private val playbackManager
         val load = suspend { loadOr(LongArray(0), action, loadIds) }
         when (action) {
             CollectionAction.PLAY -> queue.playLoadedIds(source) { load() }
+
             CollectionAction.SHUFFLE -> queue.playLoadedIds(source) { load().shuffledCopy() }
+
             CollectionAction.PLAY_NEXT, CollectionAction.ADD_TO_QUEUE -> viewModelScope.launch {
                 val ids = load()
                 if (ids.isEmpty()) return@launch

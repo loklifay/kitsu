@@ -160,7 +160,9 @@ class TagEditorService @Inject constructor(
                 when {
                     // Moved while this waited for the file: the next attempt goes after its new path.
                     trackDao.getTrackById(trackId)?.filePath != track.filePath -> null
+
                     opened != null && FileVersion.of(file) != opened -> TagEditResult.Error(TagEditFailure.CHANGED)
+
                     else -> editFile(trackId, track.filePath, updates, newArtwork, removeArtwork)
                 }
             }

@@ -296,6 +296,7 @@ private fun RuleChildren(
                     onRuleChange = { replaceChild(index, it) },
                     onRemove = { onRemove(path + index) },
                 )
+
                 is SmartRuleGroup -> NestedGroupCard(
                     group = child,
                     path = path + index,

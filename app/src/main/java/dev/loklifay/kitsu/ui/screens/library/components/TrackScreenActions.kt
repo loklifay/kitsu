@@ -80,9 +80,11 @@ fun rememberTrackScreenActions(
         },
         onRemove = when {
             onRemoveFromPlaylist != null -> onRemoveFromPlaylist
+
             canRemove -> { track: Track ->
                 if (trackDeleter.confirmsInApp) dialogs.deleteConfirm = track else trackDeleter(track)
             }
+
             else -> null
         },
         onHide = if (canHide) {

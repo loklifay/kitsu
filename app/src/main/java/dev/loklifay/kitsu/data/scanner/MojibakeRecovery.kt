@@ -148,8 +148,11 @@ private fun String.tallyScripts(): ScriptTally? {
         tally.considered++
         when {
             char.isDigit() -> Unit
+
             char.isLetter() -> tally.addLetter(char)
+
             char in ALLOWED_PUNCTUATION -> Unit
+
             // Stray ‰ ‚ € ¤ ¶ … are what a wrong charset produces; real titles lack them.
             else -> tally.noise++
         }
@@ -167,12 +170,15 @@ private class ScriptTallyBuilder {
     fun addLetter(char: Char) {
         when (val script = char.script()) {
             Script.LATIN -> if (char.code <= ASCII_MAX) asciiLatin++ else noise++
+
             Script.NOISE -> noise++
+
             // Kana and kanji mix in Japanese, so they share a group; kana is also tallied to tell it from Chinese.
             Script.KANA -> {
                 kana++
                 byScript[Script.CJK] = (byScript[Script.CJK] ?: 0) + 1
             }
+
             else -> byScript[script] = (byScript[script] ?: 0) + 1
         }
     }

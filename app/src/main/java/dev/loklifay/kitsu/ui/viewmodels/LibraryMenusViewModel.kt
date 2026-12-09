@@ -59,9 +59,13 @@ class LibraryMenusViewModel @Inject constructor(
 
     suspend fun tracksOf(subject: MenuSubject): List<Track> = when (subject) {
         is MenuSubject.OfAlbum -> trackRepository.getTracksByAlbumId(subject.album.id).first()
+
         is MenuSubject.OfArtist -> trackRepository.getTracksByArtistId(subject.artist.id).first()
+
         is MenuSubject.OfGenre -> trackRepository.getTracksByGenre(subject.genre).first()
+
         is MenuSubject.OfComposer -> trackRepository.getTracksByComposer(subject.composer).first()
+
         is MenuSubject.OfFolder -> if (subject.folder.trackCount > 0) {
             trackRepository.getTracksByFolderId(subject.folder.id).first()
         } else {
@@ -72,9 +76,13 @@ class LibraryMenusViewModel @Inject constructor(
     /** [tracksOf] as ids, read without the rows wherever the subject may be the whole library. */
     suspend fun idsOf(subject: MenuSubject): LongArray = when (subject) {
         is MenuSubject.OfAlbum -> trackOrders.observeAlbum(subject.album.id).first().ids
+
         is MenuSubject.OfArtist -> trackOrders.observeArtist(subject.artist.id).first().ids
+
         is MenuSubject.OfGenre -> trackOrders.observeGenre(subject.genre).first().ids
+
         is MenuSubject.OfComposer -> trackOrders.observeComposer(subject.composer).first().ids
+
         is MenuSubject.OfFolder -> if (subject.folder.trackCount > 0) {
             trackOrders.observeFolder(subject.folder.id).first().ids
         } else {

@@ -50,10 +50,12 @@ object ReplayGainTagKeys {
     private fun Tag.putFields(remove: Set<String>, fields: List<Pair<String, String>>) {
         when (this) {
             is AbstractID3v2Tag -> putTxxx(remove, fields)
+
             is WavTag -> {
                 val id3 = iD3Tag ?: WavTag.createDefaultID3Tag().also(::setID3Tag)
                 id3.putTxxx(remove, fields)
             }
+
             is Mp4Tag -> {
                 fieldIds().filter { it.substringAfterLast(':').uppercase() in remove }.forEach(::deleteField)
                 fields.forEach { (name, value) ->
@@ -61,8 +63,11 @@ object ReplayGainTagKeys {
                     setField(Mp4TagReverseDnsField("$ITUNES_PREFIX$atom", ITUNES_ISSUER, atom, value))
                 }
             }
+
             is FlacTag -> vorbisCommentTag.putComments(remove, fields)
+
             is VorbisCommentTag -> putComments(remove, fields)
+
             else -> throw UnsupportedOperationException("No ReplayGain fields in ${this::class.simpleName}")
         }
     }

@@ -116,8 +116,11 @@ class PendingDeletions @Inject constructor(
                 playlists.restore(id)
                 playlistShortcuts.refreshDynamicShortcuts()
             }
+
             DeletionKind.QUEUE -> queues.restore(id)
+
             DeletionKind.RADIO_STATION -> stations.restore(id)
+
             DeletionKind.BOOKMARK -> bookmarks.restore(id)
         }
     }

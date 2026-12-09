@@ -105,6 +105,7 @@ private class DecodePass(
             val outputIndex = codec.dequeueOutputBuffer(info, timeoutUs)
             when {
                 outputIndex == MediaCodec.INFO_TRY_AGAIN_LATER -> return drained
+
                 outputIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
                     val output = codec.outputFormat
                     encoding = output.pcmEncoding()
@@ -112,6 +113,7 @@ private class DecodePass(
                     sampleRate = output.getInteger(MediaFormat.KEY_SAMPLE_RATE)
                     onFormat(output)
                 }
+
                 outputIndex >= 0 && !consume(outputIndex) -> return Drained.FINISHED
             }
             drained = Drained.SOME

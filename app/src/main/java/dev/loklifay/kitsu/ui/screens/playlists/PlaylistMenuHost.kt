@@ -75,25 +75,41 @@ fun PlaylistMenuHost(
         }
         when (action) {
             PlaylistAction.Play -> play(CollectionAction.PLAY)
+
             PlaylistAction.Shuffle -> play(CollectionAction.SHUFFLE)
+
             PlaylistAction.PlayNext -> play(CollectionAction.PLAY_NEXT)
+
             PlaylistAction.AddToQueue -> play(CollectionAction.ADD_TO_QUEUE)
+
             PlaylistAction.GoToPlaying -> onGoToPlaying?.invoke()
+
             PlaylistAction.AddTracks -> onAddTracks(playlist.id)
+
             PlaylistAction.EditInfo -> editing = PlaylistEdit(playlist, PlaylistDraft.of(playlist))
+
             PlaylistAction.EditRules -> onEditRules(playlist.id)
+
             PlaylistAction.Refresh -> viewModel.refreshSmartPlaylist(playlist.id)
+
             PlaylistAction.Convert -> converting = playlist
+
             PlaylistAction.ChangeCover -> cover = playlist
+
             PlaylistAction.TogglePin -> viewModel.setPinned(playlist.id, !playlist.isPinned)
+
             PlaylistAction.AddShortcut -> viewModel.addHomeScreenShortcut(playlist.id)
+
             PlaylistAction.Duplicate -> duplicating = playlist
+
             PlaylistAction.Export -> exportChoice = playlist
+
             PlaylistAction.Clear -> viewModel.clearPlaylist(playlist.id) { restore ->
                 ToastManager.undoable(resources.getString(R.string.playlist_cleared, playlist.name), undoLabel) {
                     restore()
                 }
             }
+
             PlaylistAction.Delete -> viewModel.deletePlaylist(playlist.id) { pending ->
                 ToastManager.undoable(
                     message = resources.getString(R.string.playlist_deleted_named, pending.label),

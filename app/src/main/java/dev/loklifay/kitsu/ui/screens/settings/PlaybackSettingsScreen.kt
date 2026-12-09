@@ -359,7 +359,9 @@ private fun replayGainNoteText(note: ReplayGainNote, output: String): String = w
             },
         ),
     )
+
     ReplayGainNote.Pure -> stringResource(R.string.replay_gain_note_pure, output)
+
     ReplayGainNote.Volume -> stringResource(R.string.replay_gain_note_volume, output)
 }
 
@@ -507,13 +509,17 @@ private fun LoudnessMeasurementTiles(
         icon = lucide(Lucide.drawable.lucide_ic_gauge),
         subtitle = when {
             pass.running -> stringResource(R.string.loudness_analysis_running, pass.done, pass.total)
+
             coverage.waiting > 0 ->
                 stringResource(R.string.loudness_analysis_waiting, coverage.waiting, coverage.measured)
+
             coverage.measured > 0 -> stringResource(
                 if (everyFile) R.string.loudness_analysis_done_all else R.string.loudness_analysis_done,
                 coverage.measured,
             )
+
             everyFile -> stringResource(R.string.loudness_analysis_desc_all)
+
             else -> stringResource(R.string.loudness_analysis_desc)
         },
         pass = pass,

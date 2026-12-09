@@ -76,6 +76,7 @@ fun AlbumArtDisplay(
                 cornerRadius = cornerRadius,
                 fit = fitArtwork,
             )
+
             "vinyl" -> VinylArt(
                 artworkUri = artworkUri,
                 albumTitle = albumTitle,
@@ -83,6 +84,7 @@ fun AlbumArtDisplay(
                 trackId = trackId,
                 labelModifier = labelModifier,
             )
+
             "compact" -> CompactArt(
                 artworkUri = artworkUri,
                 albumTitle = albumTitle,
@@ -90,6 +92,7 @@ fun AlbumArtDisplay(
                 fit = fitArtwork,
                 coverModifier = coverModifier,
             )
+
             else -> CardArt(
                 artworkUri = artworkUri,
                 albumTitle = albumTitle,

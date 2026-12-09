@@ -75,8 +75,11 @@ class FileTagWriter @Inject constructor(private val fileReplacer: FileReplacer) 
         val file = File(filePath)
         return when {
             !AudioTags.isWritable(file.extension) -> FileTagWriteResult.Unsupported
+
             !file.exists() -> FileTagWriteResult.Failed("File not found")
+
             !file.canWrite() && mediaUri == null -> FileTagWriteResult.Failed("File not found in MediaStore")
+
             else -> try {
                 fileReplacer.edit(file, mediaUri) { copy ->
                     AudioTags.edit(copy) { tag -> edit(copy, tag) }
@@ -175,10 +178,12 @@ class FileTagWriter @Inject constructor(private val fileReplacer: FileReplacer) 
         deleteArtworkField()
         when (this) {
             is FlacTag -> setField(createArtworkField(bytes, FRONT_COVER, mime, "", 0, 0, 0, 0))
+
             is VorbisCommentTag -> setField(
                 VorbisCommentFieldKey.METADATA_BLOCK_PICTURE.fieldName,
                 String(Base64Coder.encode(picture(bytes, mime).rawContent)),
             )
+
             else -> setField(
                 AndroidArtwork().apply {
                     binaryData = bytes

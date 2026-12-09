@@ -142,23 +142,28 @@ class PlaylistViewModel @Inject constructor(
 
     private fun systemPlaylistFlow(type: String): Flow<SystemPlaylistContent> = when (type) {
         "favorites" -> trackOrders.observeFavorites().map { SystemPlaylistContent(emptyList(), order = it) }
+
         "recently_played" -> playlistPreferences.flatMapLatest { prefs ->
             val limit = prefs.recentlyPlayedLimit
             if (limit <= 0) flowOf(emptyList<Track>()) else trackRepository.getRecentlyPlayed(limit)
         }.map { SystemPlaylistContent(it) }
+
         "most_played" -> playlistPreferences.flatMapLatest { prefs ->
             val limit = prefs.mostPlayedLimit
             if (limit <= 0) flowOf(emptyList<Track>()) else trackRepository.getMostPlayed(limit)
         }.map { tracks -> SystemPlaylistContent(tracks, tracks.associate { it.id to it.knownStats.playCount }) }
+
         "recently_added" -> playlistPreferences.flatMapLatest { prefs ->
             val since = prefs.recentlyAddedSince()
             if (since == null) flowOf(TrackOrder.EMPTY) else trackOrders.observeRecentlyAdded(since)
         }.map { SystemPlaylistContent(emptyList(), order = it) }
+
         TOP_OF_PERIOD -> topPeriod.flatMapLatest { period ->
             statisticsService.getTopTracks(period, TOP_OF_PERIOD_LIMIT)
         }.map { stats ->
             SystemPlaylistContent(stats.map { it.track }, stats.associate { it.track.id to it.playCount })
         }
+
         else -> flowOf(SystemPlaylistContent(emptyList()))
     }
 
@@ -454,8 +459,8 @@ class PlaylistViewModel @Inject constructor(
     }
 }
 
-/** A system playlist's tracks and, where the list is ranked by them, each track's plays. */
 /**
+ * A system playlist's tracks and, where the list is ranked by them, each track's plays.
  * [order] replaces [tracks] for the playlists that may hold the whole library (favourites and
  * recently added), whose rows are paged in; the capped ones are held whole.
  */

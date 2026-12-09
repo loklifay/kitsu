@@ -130,10 +130,15 @@ private fun BarBadge(text: String, modifier: Modifier = Modifier) {
 
 private fun PlayerBarAction.isLit(state: PlayerBarState): Boolean = when (this) {
     PlayerBarAction.FAVORITE -> state.isFavorite
+
     PlayerBarAction.SLEEP_TIMER -> state.sleepTimerActive
+
     PlayerBarAction.SPEED -> state.speedChanged
+
     PlayerBarAction.BOOKMARKS -> state.hasBookmarks
+
     PlayerBarAction.LYRICS -> state.lyricsOpen
+
     PlayerBarAction.QUEUE,
     PlayerBarAction.ADD_TO_PLAYLIST,
     PlayerBarAction.EQUALIZER,
@@ -153,18 +158,31 @@ fun PlayerBarAction.icon(state: PlayerBarState = PlayerBarState()): ImageVector 
     } else {
         lucide(Lucide.drawable.lucide_ic_heart)
     }
+
     PlayerBarAction.LYRICS -> lucide(Lucide.drawable.lucide_ic_mic_vocal)
+
     PlayerBarAction.QUEUE -> lucide(Lucide.drawable.lucide_ic_list_music)
+
     PlayerBarAction.SLEEP_TIMER -> lucide(Lucide.drawable.lucide_ic_timer)
+
     PlayerBarAction.BOOKMARKS -> lucide(Lucide.drawable.lucide_ic_bookmark_check)
+
     PlayerBarAction.SPEED -> lucide(Lucide.drawable.lucide_ic_gauge)
+
     PlayerBarAction.ADD_TO_PLAYLIST -> lucide(Lucide.drawable.lucide_ic_list_plus)
+
     PlayerBarAction.EQUALIZER -> lucide(Lucide.drawable.lucide_ic_sliders_vertical)
+
     PlayerBarAction.SHARE -> lucide(Lucide.drawable.lucide_ic_share_2)
+
     PlayerBarAction.AOD -> lucide(Lucide.drawable.lucide_ic_moon)
+
     PlayerBarAction.ARTWORK -> lucide(Lucide.drawable.lucide_ic_maximize)
+
     PlayerBarAction.FILE_INFO -> lucide(Lucide.drawable.lucide_ic_info)
+
     PlayerBarAction.TRIM -> lucide(Lucide.drawable.lucide_ic_scissors)
+
     PlayerBarAction.MORE -> lucide(Lucide.drawable.lucide_ic_ellipsis)
 }
 

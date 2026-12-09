@@ -415,6 +415,7 @@ class WifiTransferService @Inject constructor(
                                 okCount++
                                 scanUploaded(outcome.path, scanRequest)
                             }
+
                             is UploadOutcome.Rejected -> failed += FailedUpload(name, outcome.code)
                         }
                     }

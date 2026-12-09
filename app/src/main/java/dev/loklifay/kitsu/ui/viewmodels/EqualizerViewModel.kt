@@ -287,6 +287,7 @@ class EqualizerViewModel @Inject constructor(
             }
             when (imported) {
                 is ImportedCurve.Kitsu -> applyEdit { it.withCurve(imported.curve) }
+
                 is ImportedCurve.AutoEq -> {
                     val name = EqualizerManager.autoEqPresetName(imported.name, eqPresetDao.getAll())
                     eqPresetDao.upsert(

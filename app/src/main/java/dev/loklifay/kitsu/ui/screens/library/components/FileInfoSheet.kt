@@ -433,8 +433,10 @@ private fun extendedItems(tags: ExtendedTags): List<InfoItem> {
     return ExtendedTag.entries.mapNotNull { tag ->
         val value = when (tag) {
             ExtendedTag.MOVEMENT -> listOfNotNull(tags.movementLabel, movementPosition).joinToString(" · ")
+
             // Shown inside the movement's row.
             ExtendedTag.MOVEMENT_NUMBER, ExtendedTag.MOVEMENT_COUNT -> null
+
             else -> tags[tag]
         }
         value?.takeIf { it.isNotBlank() }?.let { InfoItem(tag.icon, stringResource(tag.labelRes), it) }

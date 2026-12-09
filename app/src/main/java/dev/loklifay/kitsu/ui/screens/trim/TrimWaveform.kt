@@ -232,12 +232,15 @@ private class WaveGesture(
                 lift(event.changes.firstOrNull()?.position?.x ?: downX, viewport(), callbacks)
                 false
             }
+
             pressed.size >= 2 -> {
                 pinching = true
                 pinch(event, viewport(), onViewport)
                 true
             }
+
             pinching -> true
+
             else -> move(pressed.first(), viewport(), onViewport, callbacks)
         }
     }
@@ -276,7 +279,9 @@ private class WaveGesture(
             val ms = view.msAt(change.position.x, width)
             when (grip) {
                 is Grip.Edge -> callbacks.onMove(grip.handle, ms)
+
                 Grip.Playhead -> callbacks.onSeek(ms)
+
                 Grip.View -> if (view.isZoomedIn(durationMs)) {
                     onViewport(view.panned(-(change.positionChange().x / width * view.spanMs).toLong(), durationMs))
                 }

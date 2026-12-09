@@ -158,6 +158,7 @@ fun TagEditorScreen(
                 ToastManager.show(resources.getString(R.string.tag_editor_saved), ToastType.SUCCESS)
                 currentOnNavigateBack()
             }
+
             is TagEditResult.Error -> {
                 ToastManager.show(
                     message = resources.getString(result.failure.messageRes),
@@ -169,8 +170,10 @@ fun TagEditorScreen(
                             label = resources.getString(R.string.tag_editor_index_file),
                             onClick = viewModel::indexFile,
                         )
+
                         // A retry would meet the same file again.
                         TagEditFailure.CHANGED -> null
+
                         else -> ToastAction(
                             icon = Lucide.drawable.lucide_ic_refresh_cw,
                             contentDescription = resources.getString(R.string.action_retry),
@@ -181,6 +184,7 @@ fun TagEditorScreen(
                 )
                 viewModel.clearSaveResult()
             }
+
             is TagEditResult.NeedsConsent, null -> {}
         }
     }
@@ -196,7 +200,9 @@ fun TagEditorScreen(
                     ),
                     undoDescription = resources.getString(R.string.action_undo),
                 ) { viewModel.restore(event.previous) }
+
                 TagEditorEvent.NothingFound -> ToastManager.info(resources.getString(R.string.search_no_results))
+
                 TagEditorEvent.CoverNotFound ->
                     ToastManager.info(resources.getString(R.string.tag_editor_cover_not_found))
             }
@@ -244,9 +250,11 @@ fun TagEditorScreen(
                     icon = Lucide.drawable.lucide_ic_arrow_left,
                 )
             }
+
             state.isLoading -> Box(modifier = contentModifier, contentAlignment = Alignment.Center) {
                 CircularProgressIndicator()
             }
+
             else -> {
                 val editable = !state.isSaving
                 val header: @Composable ColumnScope.() -> Unit = {

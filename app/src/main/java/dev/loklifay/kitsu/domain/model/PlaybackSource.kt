@@ -13,9 +13,11 @@ data class PlaybackSource(
     val hasTarget: Boolean
         get() = when (type) {
             PlaybackSourceType.LIBRARY -> true
+
             PlaybackSourceType.GENRE, PlaybackSourceType.COMPOSER, PlaybackSourceType.SYSTEM_PLAYLIST,
             PlaybackSourceType.SEARCH, PlaybackSourceType.LIBRARY_FILTER,
             -> key.isNotBlank()
+
             else -> id > 0
         }
 

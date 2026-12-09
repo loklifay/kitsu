@@ -202,6 +202,7 @@ class KitsuNotificationProvider(
                         )
                     }
                 }
+
                 Constants.CUSTOM_ACTION_STOP -> {
                     if ("stop" in enabledButtons) {
                         actions.add(
@@ -212,6 +213,7 @@ class KitsuNotificationProvider(
                         )
                     }
                 }
+
                 else -> {
                     actions.add(
                         actionFactory.createCustomActionFromCustomCommandButton(

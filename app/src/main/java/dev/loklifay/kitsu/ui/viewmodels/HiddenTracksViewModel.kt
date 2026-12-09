@@ -57,7 +57,9 @@ class HiddenTracksViewModel @Inject constructor(
             val glob = query.trim().takeIf { it.isNotEmpty() }?.let { "*" + it.toCaseFoldingGlob() + "*" }
             when (kind) {
                 HiddenKind.EVERYWHERE -> hiddenTracks.observeHiddenEverywhere(glob).map { it.map(::trackRow) }
+
                 HiddenKind.LIBRARY -> hiddenTracks.observeHiddenFromLibrary(glob).map { it.map(::trackRow) }
+
                 HiddenKind.FOLDERS -> folderRepository.observeHidden().map { folders ->
                     folders.narrowedBy(query) { folder, text ->
                         folder.matchesFilter(text) || folder.path.contains(text, ignoreCase = true)

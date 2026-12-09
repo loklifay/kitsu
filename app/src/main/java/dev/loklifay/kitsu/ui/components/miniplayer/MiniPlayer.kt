@@ -237,6 +237,7 @@ fun MiniPlayer(
                                     slideForward = true
                                     onNext()
                                 }
+
                                 horizontalDrag > swipePx -> {
                                     slideForward = false
                                     onPrevious()
@@ -409,10 +410,13 @@ private fun MiniButtons(
                 onPlayPause = onPlayPause,
                 iconSize = playIconSize,
             )
+
             MiniPlayerButton.NEXT ->
                 MiniSkipButton(Lucide.drawable.lucide_ic_skip_forward, R.string.player_next, skipIconSize, onNext)
+
             MiniPlayerButton.PREVIOUS ->
                 MiniSkipButton(Lucide.drawable.lucide_ic_skip_back, R.string.player_previous, skipIconSize, onPrevious)
+
             MiniPlayerButton.FAVORITE -> IconButton(onClick = onToggleFavorite) {
                 Icon(
                     imageVector = if (isFavorite) {
@@ -539,6 +543,7 @@ private fun PathBadge(castingDevice: String?, outputMode: OutputMode, modifier: 
             description = stringResource(R.string.cast_playing_on, castingDevice),
             modifier = modifier,
         )
+
         !outputMode.processes -> {
             val label = outputModeLabel(outputMode)
             CaptionBadge(

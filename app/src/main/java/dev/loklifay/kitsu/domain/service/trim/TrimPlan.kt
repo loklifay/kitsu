@@ -71,6 +71,7 @@ class TrimPlan private constructor(val spans: List<KeptSpan>) {
 
         private fun KeptSpan.minus(cutStart: Long, cutEnd: Long): List<KeptSpan> = when {
             cutEnd <= startUs || cutStart >= endUs -> listOf(this)
+
             else -> listOfNotNull(
                 KeptSpan(startUs, cutStart).takeIf { cutStart > startUs },
                 KeptSpan(cutEnd, endUs).takeIf { cutEnd < endUs },

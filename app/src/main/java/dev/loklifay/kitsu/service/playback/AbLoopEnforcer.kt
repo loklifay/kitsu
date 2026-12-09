@@ -87,6 +87,7 @@ class AbLoopEnforcer @Inject constructor(
                 player.seekTo(pointA)
                 loop.update { it.copy(loopCount = it.loopCount + 1) }
             }
+
             // A seek before A pulls back to A.
             position < pointA - LOOP_ENTRY_TOLERANCE_MS -> player.seekTo(pointA)
         }

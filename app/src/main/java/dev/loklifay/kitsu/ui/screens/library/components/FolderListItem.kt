@@ -127,12 +127,14 @@ fun FolderCover(coverUris: List<String>, size: Dp, modifier: Modifier = Modifier
                 tint = if (hidden) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(size / 2),
             )
+
             coverUris.size == 1 -> AsyncImage(
                 model = coverUris.first(),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
             )
+
             else -> Column {
                 // Two or three covers repeat to fill the grid.
                 val cells = List(MOSAIC_CELLS) { coverUris[it % coverUris.size] }

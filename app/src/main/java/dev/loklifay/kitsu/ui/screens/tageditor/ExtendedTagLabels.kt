@@ -30,13 +30,20 @@ val ExtendedTag.labelRes: Int
 val ExtendedTag.icon: Int
     get() = when (this) {
         ExtendedTag.COMPOSER -> Lucide.drawable.lucide_ic_feather
+
         ExtendedTag.LYRICIST -> Lucide.drawable.lucide_ic_pen_line
+
         ExtendedTag.CONDUCTOR -> Lucide.drawable.lucide_ic_wand
+
         ExtendedTag.ORCHESTRA -> Lucide.drawable.lucide_ic_users
+
         ExtendedTag.WORK -> Lucide.drawable.lucide_ic_book_open
+
         ExtendedTag.MOVEMENT, ExtendedTag.MOVEMENT_NUMBER, ExtendedTag.MOVEMENT_COUNT ->
             Lucide.drawable.lucide_ic_list_music
+
         ExtendedTag.BPM -> Lucide.drawable.lucide_ic_activity
+
         ExtendedTag.TITLE_SORT, ExtendedTag.ARTIST_SORT, ExtendedTag.ALBUM_SORT,
         ExtendedTag.ALBUM_ARTIST_SORT, ExtendedTag.COMPOSER_SORT,
         -> Lucide.drawable.lucide_ic_arrow_down_a_z
