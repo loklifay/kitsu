@@ -20,7 +20,6 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -54,6 +53,7 @@ import dev.loklifay.kitsu.ui.components.common.ToastManager
 import dev.loklifay.kitsu.ui.components.common.ToastType
 import dev.loklifay.kitsu.ui.components.common.lucide
 import dev.loklifay.kitsu.ui.components.common.rememberFileFacts
+import dev.loklifay.kitsu.ui.components.common.rememberFullSheetState
 import dev.loklifay.kitsu.ui.components.common.rememberUnsavedChangesGuard
 import dev.loklifay.kitsu.ui.screens.settings.components.InfoNote
 import dev.loklifay.kitsu.ui.viewmodels.BatchFieldEdit
@@ -106,8 +106,7 @@ fun BatchTagEditorSheet(
 
     val askToLeave = rememberUnsavedChangesGuard(hasChanges = hasChanges && !running, onLeave = onDismiss)
     val keepOpen by rememberUpdatedState(running || hasChanges)
-    val sheetState = rememberModalBottomSheetState(
-        skipPartiallyExpanded = true,
+    val sheetState = rememberFullSheetState(
         confirmValueChange = { target ->
             // A swipe or a tap on the scrim with edits in the fields asks first, and a running edit stays.
             if (target == SheetValue.Hidden && keepOpen) {

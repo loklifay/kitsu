@@ -13,9 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -54,7 +52,9 @@ import dev.loklifay.kitsu.ui.components.common.KitsuBottomSheet
 import dev.loklifay.kitsu.ui.components.common.SheetTitle
 import dev.loklifay.kitsu.ui.components.common.ToastManager
 import dev.loklifay.kitsu.ui.components.common.ToastType
+import dev.loklifay.kitsu.ui.components.common.ValueSlider
 import dev.loklifay.kitsu.ui.components.common.lucide
+import dev.loklifay.kitsu.ui.components.common.rememberFullSheetState
 import dev.loklifay.kitsu.ui.components.common.rememberSheetCloser
 import dev.loklifay.kitsu.ui.screens.settings.components.NestedSettings
 import dev.loklifay.kitsu.ui.screens.settings.components.OutputModeTile
@@ -559,7 +559,7 @@ private fun OutputPlaybackSection(
 @Composable
 private fun TemplateSheet(onDismiss: () -> Unit, onPick: (OutputTemplate) -> Unit) {
     val context = LocalContext.current
-    val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val state = rememberFullSheetState()
     val close = rememberSheetCloser(state, onDismiss)
     KitsuBottomSheet(onDismiss = onDismiss, sheetState = state) {
         Column(
@@ -707,7 +707,7 @@ private fun VerticalSlider(value: Float, onValueChange: (Float) -> Unit) {
             .padding(vertical = 8.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Slider(
+        ValueSlider(
             value = live,
             onValueChange = { live = it },
             onValueChangeFinished = { onValueChange(live) },

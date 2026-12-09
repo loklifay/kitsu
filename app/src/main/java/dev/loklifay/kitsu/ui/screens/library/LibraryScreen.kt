@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -41,6 +43,7 @@ import dev.loklifay.kitsu.ui.components.common.CountPill
 import dev.loklifay.kitsu.ui.components.common.FieldButton
 import dev.loklifay.kitsu.ui.components.common.FloatingSearchField
 import dev.loklifay.kitsu.ui.components.common.rememberHideOnScroll
+import dev.loklifay.kitsu.ui.components.common.rememberQueryState
 import dev.loklifay.kitsu.ui.navigation.SearchQueryRequest
 import dev.loklifay.kitsu.ui.screens.library.components.AlphabetBarMode
 import dev.loklifay.kitsu.ui.screens.library.components.TrackNavigation
@@ -102,21 +105,15 @@ fun LibraryScreen(
     var batchTagTracks by remember { mutableStateOf(emptyList<Track>()) }
     var showSortSheet by remember { mutableStateOf(false) }
     var isSearchFocused by remember { mutableStateOf(false) }
-    // The field owns its text: a round trip through a StateFlow is asynchronous and drops fast keystrokes.
-    // Seeded from the ViewModel so a rotation keeps the query.
-    var searchQuery by remember { mutableStateOf(viewModel.filterQuery.value) }
-    val onQueryChange: (String) -> Unit = { query ->
-        searchQuery = query
-        viewModel.setFilterQuery(query)
-    }
+    val searchQuery = rememberQueryState(viewModel.filterQuery.value, viewModel::setFilterQuery)
     val queryRequest by SearchQueryRequest.pending.collectAsStateWithLifecycle()
     LaunchedEffect(queryRequest) {
         val request = queryRequest?.takeIf { it.target == SearchQueryRequest.Target.LIBRARY } ?: return@LaunchedEffect
-        onQueryChange(request.query)
+        searchQuery.setTextAndPlaceCursorAtEnd(request.query)
         SearchQueryRequest.consume()
     }
     // The later handler wins: back clears a selection first, then the query.
-    BackHandler(enabled = searchQuery.isNotEmpty()) { onQueryChange("") }
+    BackHandler(enabled = searchQuery.text.isNotEmpty(), onBack = searchQuery::clearText)
     BackHandler(enabled = selectedTrackIds.isNotEmpty(), onBack = viewModel::clearSelection)
 
     val header = rememberHideOnScroll()
@@ -144,7 +141,7 @@ fun LibraryScreen(
                 grouping = grouping,
                 selectedTrackIds = selectedTrackIds,
                 resumePoints = resumePoints,
-                searchActive = searchQuery.isNotBlank(),
+                searchActive = searchQuery.text.isNotBlank(),
             ),
             look = TracksTabLook(
                 listViewMode = appearancePrefs.listViewMode,
@@ -203,8 +200,7 @@ fun LibraryScreen(
 
                 SearchSlot(visible = header.visible && selectedTrackIds.isEmpty()) {
                     FloatingSearchField(
-                        query = searchQuery,
-                        onQueryChange = onQueryChange,
+                        state = searchQuery,
                         placeholder = stringResource(R.string.library_search_placeholder),
                         onFocusChange = { isSearchFocused = it },
                         modifier = Modifier
@@ -247,7 +243,7 @@ fun LibraryScreen(
                         ) + fadeOut(),
                     ),
                 ) {
-                    val count = if (searchQuery.isBlank()) trackCount else order?.size ?: 0
+                    val count = if (searchQuery.text.isBlank()) trackCount else order?.size ?: 0
                     CountPill(
                         text = pluralStringResource(R.plurals.tracks_count, count, count),
                         modifier = Modifier.padding(end = 20.dp, top = 2.dp),

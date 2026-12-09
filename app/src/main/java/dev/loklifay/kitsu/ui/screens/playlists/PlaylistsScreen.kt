@@ -44,6 +44,8 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -104,6 +106,7 @@ import dev.loklifay.kitsu.ui.components.common.ToastType
 import dev.loklifay.kitsu.ui.components.common.lucide
 import dev.loklifay.kitsu.ui.components.common.pinnedLine
 import dev.loklifay.kitsu.ui.components.common.rememberHideOnScroll
+import dev.loklifay.kitsu.ui.components.common.rememberQueryState
 import dev.loklifay.kitsu.ui.components.common.showToast
 import dev.loklifay.kitsu.ui.components.stats.statsPeriodLabel
 import dev.loklifay.kitsu.ui.navigation.OnTabReselected
@@ -149,12 +152,8 @@ fun PlaylistsScreen(
     val topPeriod by viewModel.topPeriod.collectAsStateWithLifecycle()
     val sortMode by viewModel.sortMode.collectAsStateWithLifecycle()
     val gridView by viewModel.gridView.collectAsStateWithLifecycle()
-    // Typed text stays local: a round trip through the ViewModel's flow drops fast keystrokes.
-    var query by rememberSaveable { mutableStateOf(viewModel.searchQuery.value) }
-    BackHandler(enabled = query.isNotEmpty()) {
-        query = ""
-        viewModel.setSearchQuery("")
-    }
+    val query = rememberQueryState(viewModel.searchQuery.value, viewModel::setSearchQuery)
+    BackHandler(enabled = query.text.isNotEmpty(), onBack = query::clearText)
     val artwork by viewModel.playlistArtwork.collectAsStateWithLifecycle()
 
     var showCreateMenu by remember { mutableStateOf(false) }
@@ -218,8 +217,8 @@ fun PlaylistsScreen(
         if (playlist.isSmart) onNavigateToSmartPlaylist(playlist.id) else onNavigateToPlaylistDetail(playlist.id)
     }
     val emptyContent: @Composable () -> Unit = {
-        if (query.isNotBlank()) {
-            NoResultsState(query = query)
+        if (query.text.isNotBlank()) {
+            NoResultsState(query = query.text.toString())
         } else {
             EmptyPlaylists(onCreate = { showCreateSheet = true }, onImport = startImport)
         }
@@ -270,7 +269,7 @@ fun PlaylistsScreen(
                 playlists = playlists,
                 artwork = artwork,
                 listState = listState,
-                reorderable = sortMode == PlaylistSortMode.CUSTOM && query.isBlank(),
+                reorderable = sortMode == PlaylistSortMode.CUSTOM && query.text.isBlank(),
                 contentPadding = PaddingValues(top = HEADER_HEIGHT.dp, bottom = bottomPadding + FAB_CLEARANCE),
                 header = {
                     Column {
@@ -314,10 +313,6 @@ fun PlaylistsScreen(
         ) {
             PlaylistsHeader(
                 query = query,
-                onQueryChange = {
-                    query = it
-                    viewModel.setSearchQuery(it)
-                },
                 sortMode = sortMode,
                 onSortSelect = viewModel::setSortMode,
                 gridView = gridView,
@@ -401,8 +396,7 @@ fun PlaylistEventToasts(events: Flow<PlaylistEvent>, onOpenPlaylist: (Long) -> U
 
 @Composable
 private fun PlaylistsHeader(
-    query: String,
-    onQueryChange: (String) -> Unit,
+    query: TextFieldState,
     sortMode: PlaylistSortMode,
     onSortSelect: (PlaylistSortMode) -> Unit,
     gridView: Boolean,
@@ -412,8 +406,7 @@ private fun PlaylistsHeader(
     val sortOptions = PlaylistSortMode.entries.map { SortOption(it, sortModeLabel(it), sortModeIcon(it)) }
 
     FloatingSearchField(
-        query = query,
-        onQueryChange = onQueryChange,
+        state = query,
         placeholder = stringResource(R.string.playlist_search_hint),
         modifier = Modifier
             .fillMaxWidth()

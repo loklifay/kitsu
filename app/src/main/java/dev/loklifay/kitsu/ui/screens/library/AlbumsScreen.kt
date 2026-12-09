@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.text.input.clearText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -57,6 +58,7 @@ import dev.loklifay.kitsu.ui.components.common.FloatingSearchField
 import dev.loklifay.kitsu.ui.components.common.GroupLabel
 import dev.loklifay.kitsu.ui.components.common.KitsuChip
 import dev.loklifay.kitsu.ui.components.common.rememberHideOnScroll
+import dev.loklifay.kitsu.ui.components.common.rememberQueryState
 import dev.loklifay.kitsu.ui.components.navigation.FloatingTabBar
 import dev.loklifay.kitsu.ui.components.navigation.NavTabHighlight
 import dev.loklifay.kitsu.ui.screens.library.components.AlphabetBarMode
@@ -143,14 +145,8 @@ fun AlbumsScreen(
     var menuFolder by remember { mutableStateOf<FolderMenuTarget?>(null) }
     var showSortSheet by remember { mutableStateOf(false) }
     var isSearchFocused by remember { mutableStateOf(false) }
-    // The field owns its text: a round trip through a StateFlow is asynchronous and drops fast keystrokes.
-    // Seeded from the ViewModel so a rotation keeps the query.
-    var searchQuery by remember { mutableStateOf(viewModel.filterQuery.value) }
-    val onQueryChange: (String) -> Unit = { query ->
-        searchQuery = query
-        viewModel.setFilterQuery(query)
-    }
-    BackHandler(enabled = searchQuery.isNotEmpty()) { onQueryChange("") }
+    val searchQuery = rememberQueryState(viewModel.filterQuery.value, viewModel::setFilterQuery)
+    BackHandler(enabled = searchQuery.text.isNotEmpty(), onBack = searchQuery::clearText)
 
     val pagerState = rememberPagerState(
         initialPage = initialPage.coerceIn(0, tabCount - 1),
@@ -158,7 +154,7 @@ fun AlbumsScreen(
     )
     val scope = rememberCoroutineScope()
 
-    val searching = searchQuery.isNotBlank()
+    val searching = searchQuery.text.isNotBlank()
     val header = rememberHideOnScroll()
     val motion = currentMotion()
 
@@ -321,8 +317,7 @@ fun AlbumsScreen(
                     )
 
                     FloatingSearchField(
-                        query = searchQuery,
-                        onQueryChange = onQueryChange,
+                        state = searchQuery,
                         placeholder = stringResource(SEARCH_HINT_RES[pagerState.currentPage]),
                         onFocusChange = { isSearchFocused = it },
                         modifier = Modifier

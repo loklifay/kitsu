@@ -33,7 +33,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -51,6 +50,7 @@ import com.composables.icons.lucide.R as Lucide
 import dev.loklifay.kitsu.ui.components.common.KitsuBottomSheet
 import dev.loklifay.kitsu.ui.components.common.SheetTitle
 import dev.loklifay.kitsu.ui.components.common.lucide
+import dev.loklifay.kitsu.ui.components.common.rememberFullSheetState
 import dev.loklifay.kitsu.ui.components.common.rememberSheetCloser
 import dev.loklifay.kitsu.ui.theme.KitsuRadius
 import dev.loklifay.kitsu.ui.theme.currentMotion
@@ -141,7 +141,7 @@ private fun StylePickerSheet(
     previewAspect: Float,
     columns: Int,
 ) {
-    val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val state = rememberFullSheetState()
     val close = rememberSheetCloser(state, onDismiss)
 
     KitsuBottomSheet(onDismiss = onDismiss, sheetState = state) {

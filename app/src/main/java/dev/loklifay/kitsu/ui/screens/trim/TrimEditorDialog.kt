@@ -30,8 +30,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -78,7 +79,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -630,24 +630,23 @@ private fun PlayheadChip(enabled: Boolean, color: Color, onClick: (() -> Unit)?)
 @Composable
 private fun TimeField(initialMs: Long, color: Color, onDone: (Long?) -> Unit) {
     val initial = initialMs.trimTime()
-    var text by remember { mutableStateOf(TextFieldValue(initial, TextRange(0, initial.length))) }
+    val text = rememberTextFieldState(initial, TextRange(0, initial.length))
     val focus = remember { FocusRequester() }
     var focused by remember { mutableStateOf(false) }
     val finish by rememberUpdatedState(onDone)
     LaunchedEffect(Unit) { focus.requestFocus() }
     BasicTextField(
-        value = text,
-        onValueChange = { text = it },
-        singleLine = true,
+        state = text,
+        lineLimits = TextFieldLineLimits.SingleLine,
         textStyle = MaterialTheme.typography.titleLarge.copy(color = color),
         cursorBrush = SolidColor(color),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, imeAction = ImeAction.Done),
-        keyboardActions = KeyboardActions(onDone = { finish(parseTrimTime(text.text)) }),
+        onKeyboardAction = { finish(parseTrimTime(text.text.toString())) },
         modifier = Modifier
             .fillMaxWidth()
             .focusRequester(focus)
             .onFocusChanged { state ->
-                if (focused && !state.isFocused) finish(parseTrimTime(text.text))
+                if (focused && !state.isFocused) finish(parseTrimTime(text.text.toString()))
                 focused = state.isFocused
             },
     )

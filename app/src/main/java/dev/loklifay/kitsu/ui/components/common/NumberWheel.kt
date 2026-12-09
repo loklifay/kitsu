@@ -22,8 +22,9 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -352,11 +353,11 @@ private fun WheelKeypadEntry(
     onCancel: () -> Unit,
 ) {
     val focusRequester = remember { FocusRequester() }
-    var text by remember { mutableStateOf(initialText) }
+    val text = rememberTextFieldState(initialText)
     var hadFocus by remember { mutableStateOf(false) }
 
     val commit = {
-        val typed = parse(text)
+        val typed = parse(text.text.toString())
         if (typed == null) onCancel() else onCommit(typed)
     }
 
@@ -372,11 +373,11 @@ private fun WheelKeypadEntry(
     ) {
         Box(contentAlignment = Alignment.Center) {
             BasicTextField(
-                value = text,
-                onValueChange = { input ->
-                    text = input.filter { it.isDigit() || (allowsDecimal && it in DECIMAL_SEPARATORS) }.take(maxLength)
+                state = text,
+                inputTransformation = remember(maxLength, allowsDecimal) {
+                    filteringInput(maxLength) { it.isDigit() || (allowsDecimal && it in DECIMAL_SEPARATORS) }
                 },
-                singleLine = true,
+                lineLimits = TextFieldLineLimits.SingleLine,
                 textStyle = MaterialTheme.typography.headlineMedium.copy(
                     color = MaterialTheme.colorScheme.primary,
                     fontWeight = FontWeight.Bold,
@@ -387,7 +388,7 @@ private fun WheelKeypadEntry(
                     keyboardType = if (allowsDecimal) KeyboardType.Decimal else KeyboardType.Number,
                     imeAction = ImeAction.Done,
                 ),
-                keyboardActions = KeyboardActions(onDone = { commit() }),
+                onKeyboardAction = { commit() },
                 modifier = Modifier
                     .fillMaxWidth()
                     .focusRequester(focusRequester)

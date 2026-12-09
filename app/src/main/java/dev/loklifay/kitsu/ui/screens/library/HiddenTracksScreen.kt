@@ -31,9 +31,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -58,6 +55,7 @@ import dev.loklifay.kitsu.ui.components.common.SlidingSegmentedControl
 import dev.loklifay.kitsu.ui.components.common.ToastManager
 import dev.loklifay.kitsu.ui.components.common.artistLabel
 import dev.loklifay.kitsu.ui.components.common.lucide
+import dev.loklifay.kitsu.ui.components.common.rememberQueryState
 import dev.loklifay.kitsu.ui.components.common.segmentShape
 import dev.loklifay.kitsu.ui.screens.library.components.SelectionCheck
 import dev.loklifay.kitsu.ui.theme.KitsuRadius
@@ -79,7 +77,7 @@ fun HiddenTracksScreen(onNavigateBack: () -> Unit = {}, viewModel: HiddenTracksV
     val kinds = HiddenKind.entries
     val resources = LocalResources.current
     val undoLabel = stringResource(R.string.action_undo)
-    var query by remember { mutableStateOf("") }
+    val query = rememberQueryState("", viewModel::setQuery)
     BackHandler(enabled = selectedIds.isNotEmpty(), onBack = viewModel::clearSelection)
 
     /** Returns [ids] to view with one toast that can put them away again. */
@@ -182,11 +180,7 @@ fun HiddenTracksScreen(onNavigateBack: () -> Unit = {}, viewModel: HiddenTracksV
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             )
             FloatingSearchField(
-                query = query,
-                onQueryChange = {
-                    query = it
-                    viewModel.setQuery(it)
-                },
+                state = query,
                 placeholder = stringResource(R.string.library_search_placeholder),
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
             )
@@ -195,7 +189,7 @@ fun HiddenTracksScreen(onNavigateBack: () -> Unit = {}, viewModel: HiddenTracksV
                 isFolder = kind == HiddenKind.FOLDERS,
                 emptyIcon = kind.iconRes,
                 emptyMessage = stringResource(kind.emptyRes),
-                searching = query.isNotBlank(),
+                searching = query.text.isNotBlank(),
                 selectedIds = selectedIds,
                 onToggle = viewModel::toggleSelected,
                 onRestore = { id -> restore(listOf(id)) },

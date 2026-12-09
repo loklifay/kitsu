@@ -29,7 +29,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -57,6 +56,7 @@ import dev.loklifay.kitsu.ui.components.common.KitsuBottomSheet
 import dev.loklifay.kitsu.ui.components.common.KitsuTextField
 import dev.loklifay.kitsu.ui.components.common.SheetTitle
 import dev.loklifay.kitsu.ui.components.common.lucide
+import dev.loklifay.kitsu.ui.components.common.rememberFullSheetState
 import dev.loklifay.kitsu.ui.components.common.rememberSheetCloser
 import dev.loklifay.kitsu.ui.components.common.segmentShape
 
@@ -90,7 +90,7 @@ fun HiddenFolderRulesSheet(
     val inputRule = remember(input) { input.takeIf { it.isNotBlank() }?.let(LibraryScope::compilePatternOrNull) }
     val inputInvalid = input.isNotBlank() && inputRule == null
     val templates = RULE_TEMPLATES.filter { it !in draft }
-    val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val state = rememberFullSheetState()
     val close = rememberSheetCloser(state, onDismiss)
 
     KitsuBottomSheet(onDismiss = onDismiss, sheetState = state) {

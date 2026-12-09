@@ -9,10 +9,12 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SecureTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldColors
@@ -33,7 +35,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.composables.icons.lucide.R as Lucide
 import dev.loklifay.kitsu.R
@@ -60,7 +61,6 @@ fun KitsuTextField(
     textStyle: TextStyle = LocalTextStyle.current,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     keyboardActions: KeyboardActions = KeyboardActions.Default,
-    visualTransformation: VisualTransformation = VisualTransformation.None,
 ) {
     var focused by remember { mutableStateOf(false) }
     ReleaseFocusWithKeyboard(focused)
@@ -77,7 +77,6 @@ fun KitsuTextField(
         suffix = suffix?.let { { Text(it) } },
         supportingText = supportingText?.let { { Text(it) } },
         isError = isError,
-        visualTransformation = visualTransformation,
         keyboardOptions = keyboardOptions,
         keyboardActions = keyboardActions,
         singleLine = singleLine,
@@ -90,7 +89,7 @@ fun KitsuTextField(
 
 /**
  * Only this form can keep the label minimized over an empty field ([alwaysMinimizeLabel]):
- * Material3 1.4 has `labelPosition` on the state overload alone.
+ * Material3 1.5 has `labelPosition` on the state overload alone.
  */
 @Composable
 fun KitsuTextField(
@@ -112,7 +111,7 @@ fun KitsuTextField(
         state = state,
         modifier = modifier.onFocusChanged { focused = it.isFocused },
         enabled = enabled,
-        labelPosition = TextFieldLabelPosition.Attached(alwaysMinimize = alwaysMinimizeLabel),
+        labelPosition = TextFieldLabelPosition.Inside(alwaysMinimizeLabel),
         label = label?.let { { Text(it) } },
         placeholder = placeholder?.let { { Text(it) } },
         leadingIcon = leadingIcon?.let { icon -> { Icon(icon, contentDescription = null) } },
@@ -124,6 +123,46 @@ fun KitsuTextField(
         shape = FIELD_SHAPE,
         colors = kitsuTextFieldColors(),
     )
+}
+
+/** A secret field over [state], shown in the clear while [revealed]. */
+@Composable
+fun KitsuSecureTextField(
+    state: TextFieldState,
+    revealed: Boolean,
+    modifier: Modifier = Modifier,
+    label: String? = null,
+    placeholder: String? = null,
+    leadingIcon: ImageVector? = null,
+    trailingIcon: @Composable (() -> Unit)? = null,
+    supportingText: String? = null,
+    isError: Boolean = false,
+    inputTransformation: InputTransformation? = null,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+) {
+    var focused by remember { mutableStateOf(false) }
+    ReleaseFocusWithKeyboard(focused)
+    SecureTextField(
+        state = state,
+        modifier = modifier.onFocusChanged { focused = it.isFocused },
+        label = label?.let { { Text(it) } },
+        placeholder = placeholder?.let { { Text(it) } },
+        leadingIcon = leadingIcon?.let { icon -> { Icon(icon, contentDescription = null) } },
+        trailingIcon = trailingIcon,
+        supportingText = supportingText?.let { { Text(it) } },
+        isError = isError,
+        inputTransformation = inputTransformation,
+        textObfuscationMode = if (revealed) TextObfuscationMode.Visible else TextObfuscationMode.Hidden,
+        keyboardOptions = keyboardOptions,
+        shape = FIELD_SHAPE,
+        colors = kitsuTextFieldColors(),
+    )
+}
+
+/** Keeps only the characters [accepts] takes, typed or pasted, up to [maxLength]. */
+fun filteringInput(maxLength: Int, accepts: (Char) -> Boolean): InputTransformation = InputTransformation {
+    val kept = asCharSequence().filter(accepts).take(maxLength)
+    if (kept.length != length) replace(0, length, kept)
 }
 
 @Composable

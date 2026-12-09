@@ -34,6 +34,8 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.clearText
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -45,7 +47,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -76,6 +77,7 @@ import dev.loklifay.kitsu.ui.components.common.SectionLabel
 import dev.loklifay.kitsu.ui.components.common.SingleChoiceSheet
 import dev.loklifay.kitsu.ui.components.common.ToastType
 import dev.loklifay.kitsu.ui.components.common.lucide
+import dev.loklifay.kitsu.ui.components.common.rememberQueryState
 import dev.loklifay.kitsu.ui.components.common.showToast
 import dev.loklifay.kitsu.ui.theme.KitsuRadius
 import dev.loklifay.kitsu.ui.viewmodels.ErrorLogsViewModel
@@ -213,8 +215,7 @@ private fun FilterPanel(
     onPeriod: (LogPeriod) -> Unit,
     onClearFilters: () -> Unit,
 ) {
-    // Typed text stays local: a round trip through the ViewModel's flow drops fast keystrokes.
-    var query by rememberSaveable { mutableStateOf(filter.query) }
+    val query = rememberQueryState(filter.query, onQuery)
     var fieldFocused by remember { mutableStateOf(false) }
     Column(modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
         Row(
@@ -235,7 +236,7 @@ private fun FilterPanel(
             )
             Spacer(modifier = Modifier.width(10.dp))
             Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                if (query.isEmpty()) {
+                if (query.text.isEmpty()) {
                     Text(
                         text = stringResource(R.string.logs_search_hint),
                         style = MaterialTheme.typography.bodyMedium,
@@ -243,15 +244,11 @@ private fun FilterPanel(
                     )
                 }
                 BasicTextField(
-                    value = query,
-                    onValueChange = {
-                        query = it
-                        onQuery(it)
-                    },
+                    state = query,
                     textStyle = MaterialTheme.typography.bodyMedium.copy(
                         color = MaterialTheme.colorScheme.onSurface,
                     ),
-                    singleLine = true,
+                    lineLimits = TextFieldLineLimits.SingleLine,
                     cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -262,7 +259,7 @@ private fun FilterPanel(
             if (filter.isActive) {
                 IconButton(
                     onClick = {
-                        query = ""
+                        query.clearText()
                         onClearFilters()
                     },
                 ) {

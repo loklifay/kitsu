@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -36,6 +35,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import dev.loklifay.kitsu.R
 import dev.loklifay.kitsu.ui.components.common.NumberWheelDialog
+import dev.loklifay.kitsu.ui.components.common.ValueSlider
 import dev.loklifay.kitsu.ui.theme.KitsuRadius
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -111,7 +111,7 @@ fun AnchoredSliderSettingsTile(
             ExactValue(text = valueText, onDoubleTapOnly = exactOnDoubleTap, onOpen = { showWheel = true })
         }
 
-        Slider(
+        ValueSlider(
             value = sliderValue,
             onValueChange = {
                 sliderValue = it

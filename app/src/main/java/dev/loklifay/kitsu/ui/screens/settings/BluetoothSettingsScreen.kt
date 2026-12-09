@@ -32,7 +32,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -73,6 +72,7 @@ import dev.loklifay.kitsu.ui.components.common.PermissionDeniedDialog
 import dev.loklifay.kitsu.ui.components.common.SheetTitle
 import dev.loklifay.kitsu.ui.components.common.lucide
 import dev.loklifay.kitsu.ui.components.common.outputModeLabel
+import dev.loklifay.kitsu.ui.components.common.rememberFullSheetState
 import dev.loklifay.kitsu.ui.components.common.rememberSheetCloser
 import dev.loklifay.kitsu.ui.components.common.segmentShape
 import dev.loklifay.kitsu.ui.screens.settings.components.CurrentOutputCard
@@ -811,7 +811,7 @@ private fun PairedDeviceSheet(
 ) {
     val context = LocalContext.current
     val devices = remember(known) { pairedDevices(context).filterNot { it.address in known } }
-    val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val state = rememberFullSheetState()
     val close = rememberSheetCloser(state, onDismiss)
 
     KitsuBottomSheet(onDismiss = onDismiss, sheetState = state) {

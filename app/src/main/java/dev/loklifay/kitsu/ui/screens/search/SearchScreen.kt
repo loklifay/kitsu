@@ -13,8 +13,9 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -54,6 +55,7 @@ import dev.loklifay.kitsu.domain.service.SearchFilter
 import dev.loklifay.kitsu.ui.components.common.ReleaseFocusWithKeyboard
 import dev.loklifay.kitsu.ui.components.common.ToastManager
 import dev.loklifay.kitsu.ui.components.common.lucide
+import dev.loklifay.kitsu.ui.components.common.rememberQueryState
 import dev.loklifay.kitsu.ui.navigation.SearchQueryRequest
 import dev.loklifay.kitsu.ui.screens.library.components.ComposerContextMenu
 import dev.loklifay.kitsu.ui.screens.search.components.ActiveFilterPills
@@ -80,10 +82,10 @@ fun SearchScreen(
     playerViewModel: PlayerViewModel = sharedPlayerViewModel(),
 ) {
     val scope = rememberCoroutineScope()
-    // The field owns its text; the view model only hears about changes.
-    var query by rememberSaveable { mutableStateOf(viewModel.query.value) }
+    val query = rememberQueryState(viewModel.query.value, viewModel::updateQuery)
+    // Told at once as well: a history tap submits right after setting the text.
     val setQuery: (String) -> Unit = { text ->
-        query = text
+        query.setTextAndPlaceCursorAtEnd(text)
         viewModel.updateQuery(text)
     }
     val queryRequest by SearchQueryRequest.pending.collectAsStateWithLifecycle()
@@ -132,8 +134,8 @@ fun SearchScreen(
         showAllLyrics = filter == SearchFilter.LYRICS
     }
 
-    val hasQuery = query.isNotBlank()
-    val searching = query.trim() != searchState.query
+    val hasQuery = query.text.isNotBlank()
+    val searching = query.text.trim() != searchState.query
     val historyCleared = stringResource(R.string.search_history_cleared)
     val undoLabel = stringResource(R.string.action_undo)
 
@@ -173,7 +175,7 @@ fun SearchScreen(
                         .padding(end = 4.dp),
                     contentAlignment = Alignment.CenterStart,
                 ) {
-                    if (query.isEmpty()) {
+                    if (query.text.isEmpty()) {
                         Text(
                             text = stringResource(R.string.search_placeholder),
                             style = MaterialTheme.typography.bodyLarge,
@@ -181,20 +183,18 @@ fun SearchScreen(
                         )
                     }
                     BasicTextField(
-                        value = query,
-                        onValueChange = setQuery,
+                        state = query,
                         textStyle = MaterialTheme.typography.bodyLarge.copy(
                             color = MaterialTheme.colorScheme.onSurface,
                         ),
-                        singleLine = true,
+                        lineLimits = TextFieldLineLimits.SingleLine,
                         cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                        keyboardActions = KeyboardActions(
-                            onSearch = {
-                                viewModel.submitSearch()
-                                keyboardController?.hide()
-                            },
-                        ),
+                        onKeyboardAction = {
+                            viewModel.updateQuery(query.text.toString())
+                            viewModel.submitSearch()
+                            keyboardController?.hide()
+                        },
                         modifier = Modifier
                             .fillMaxWidth()
                             .focusRequester(focusRequester)
@@ -219,7 +219,7 @@ fun SearchScreen(
                         onStopListening = { viewModel.setListening(false) },
                         onPartialResult = setQuery,
                         onResult = { text ->
-                            query = text
+                            query.setTextAndPlaceCursorAtEnd(text)
                             viewModel.onVoiceResult(text)
                         },
                         onError = { viewModel.setListening(false) },

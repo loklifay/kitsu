@@ -34,7 +34,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -68,6 +67,7 @@ import dev.loklifay.kitsu.ui.components.common.KitsuBottomSheet
 import dev.loklifay.kitsu.ui.components.common.KitsuSwitch
 import dev.loklifay.kitsu.ui.components.common.SheetTitle
 import dev.loklifay.kitsu.ui.components.common.lucide
+import dev.loklifay.kitsu.ui.components.common.rememberFullSheetState
 import dev.loklifay.kitsu.ui.components.common.rememberSheetCloser
 import dev.loklifay.kitsu.ui.theme.AccentColor
 import dev.loklifay.kitsu.ui.theme.KitsuRadius
@@ -313,7 +313,7 @@ private fun CustomAccentSheet(
     val preview = if (isDark) dark else light
     val lightness = if (isDark) 0.65f else 0.4f
 
-    val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val state = rememberFullSheetState()
     val close = rememberSheetCloser(state, onDismiss)
 
     KitsuBottomSheet(onDismiss = onDismiss, sheetState = state) {

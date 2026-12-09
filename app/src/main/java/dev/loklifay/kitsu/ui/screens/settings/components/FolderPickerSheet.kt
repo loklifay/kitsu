@@ -36,7 +36,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -66,6 +65,7 @@ import dev.loklifay.kitsu.ui.components.common.GroupLabel
 import dev.loklifay.kitsu.ui.components.common.KitsuBottomSheet
 import dev.loklifay.kitsu.ui.components.common.SheetTitle
 import dev.loklifay.kitsu.ui.components.common.lucide
+import dev.loklifay.kitsu.ui.components.common.rememberFullSheetState
 import dev.loklifay.kitsu.ui.theme.KitsuRadius
 import dev.loklifay.kitsu.util.KitsuLog
 import java.io.File
@@ -130,7 +130,7 @@ fun FolderPickerSheet(
     showExclude: Boolean = true,
     showInclude: Boolean = true,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberFullSheetState()
     val included = remember { mutableStateListOf(*includedFolders.toTypedArray()) }
     val excluded = remember { mutableStateListOf(*excludedFolders.toTypedArray()) }
 

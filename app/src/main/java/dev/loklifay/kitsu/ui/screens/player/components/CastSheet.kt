@@ -26,7 +26,6 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -58,6 +57,7 @@ import dev.loklifay.kitsu.ui.components.common.EmptyStateAction
 import dev.loklifay.kitsu.ui.components.common.GroupLabel
 import dev.loklifay.kitsu.ui.components.common.KitsuBottomSheet
 import dev.loklifay.kitsu.ui.components.common.SheetTitle
+import dev.loklifay.kitsu.ui.components.common.ValueSlider
 import dev.loklifay.kitsu.ui.components.common.lucide
 import dev.loklifay.kitsu.ui.theme.KitsuRadius
 import kotlin.math.roundToInt
@@ -234,7 +234,7 @@ private fun CastVolume(volume: Int, maxVolume: Int, onVolumeChange: (Int) -> Uni
                 modifier = Modifier.size(20.dp),
             )
         }
-        Slider(
+        ValueSlider(
             value = position,
             onValueChange = {
                 position = it

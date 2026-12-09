@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -64,8 +65,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
@@ -80,9 +79,10 @@ import dev.loklifay.kitsu.domain.service.NetworkAddress
 import dev.loklifay.kitsu.domain.service.NetworkInterfaceType
 import dev.loklifay.kitsu.ui.components.common.ActionGroup
 import dev.loklifay.kitsu.ui.components.common.FactPill
+import dev.loklifay.kitsu.ui.components.common.KitsuSecureTextField
 import dev.loklifay.kitsu.ui.components.common.KitsuSwitch
-import dev.loklifay.kitsu.ui.components.common.KitsuTextField
 import dev.loklifay.kitsu.ui.components.common.ToastType
+import dev.loklifay.kitsu.ui.components.common.filteringInput
 import dev.loklifay.kitsu.ui.components.common.lucide
 import dev.loklifay.kitsu.ui.components.common.rememberNotificationPermission
 import dev.loklifay.kitsu.ui.components.common.showToast
@@ -90,6 +90,7 @@ import dev.loklifay.kitsu.ui.theme.KitsuRadius
 import dev.loklifay.kitsu.ui.theme.MotionLevel
 import dev.loklifay.kitsu.ui.theme.currentMotion
 import dev.loklifay.kitsu.ui.viewmodels.WifiTransferViewModel
+import dev.loklifay.kitsu.ui.viewmodels.WifiTransferViewModel.Companion.MAX_PIN_LENGTH
 import dev.loklifay.kitsu.util.KitsuLog
 
 /**
@@ -102,7 +103,6 @@ fun WifiTransferCard(modifier: Modifier = Modifier, viewModel: WifiTransferViewM
     val serverState by viewModel.serverState.collectAsStateWithLifecycle()
     val qrBitmap by viewModel.qrBitmap.collectAsStateWithLifecycle()
     val addresses by viewModel.addresses.collectAsStateWithLifecycle()
-    val pin by viewModel.pin.collectAsStateWithLifecycle()
     val pinTooShort by viewModel.pinTooShort.collectAsStateWithLifecycle()
     val startError by viewModel.startError.collectAsStateWithLifecycle()
 
@@ -202,8 +202,7 @@ fun WifiTransferCard(modifier: Modifier = Modifier, viewModel: WifiTransferViewM
                                 folderEdits = folderEdits,
                                 onFolderEditsChange = viewModel::setFolderEdits,
                                 hasAllFilesAccess = viewModel::hasAllFilesAccess,
-                                pin = pin,
-                                onPinChange = viewModel::updatePin,
+                                pin = viewModel.pin,
                                 onGeneratePin = viewModel::generatePin,
                                 pinTooShort = pinTooShort,
                                 startError = startError,
@@ -448,14 +447,13 @@ private fun ServerOptions(
     folderEdits: Boolean,
     onFolderEditsChange: (Boolean) -> Unit,
     hasAllFilesAccess: () -> Boolean,
-    pin: String,
-    onPinChange: (String) -> Unit,
+    pin: TextFieldState,
     onGeneratePin: () -> Unit,
     pinTooShort: Boolean,
     startError: Boolean,
 ) {
     // The server ignores both switches without a PIN, so they are shown off.
-    val pinSet = pin.isNotEmpty() && !pinTooShort
+    val pinSet = pin.text.isNotEmpty() && !pinTooShort
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         ActionGroup {
             val interactions = remember { MutableInteractionSource() }
@@ -502,15 +500,15 @@ private fun ServerOptions(
         }
 
         var pinVisible by rememberSaveable { mutableStateOf(false) }
-        KitsuTextField(
-            value = pin,
-            onValueChange = onPinChange,
+        KitsuSecureTextField(
+            state = pin,
+            revealed = pinVisible,
+            inputTransformation = remember { filteringInput(MAX_PIN_LENGTH, Char::isLetterOrDigit) },
             isError = pinTooShort,
             label = stringResource(R.string.wifi_pin_label),
             placeholder = stringResource(R.string.wifi_pin_hint),
             supportingText = stringResource(if (pinTooShort) R.string.wifi_pin_too_short else R.string.wifi_pin_desc),
             leadingIcon = lucide(Lucide.drawable.lucide_ic_key_round),
-            visualTransformation = if (pinVisible) VisualTransformation.None else PasswordVisualTransformation(),
             trailingIcon = {
                 Row {
                     IconButton(onClick = { pinVisible = !pinVisible }) {

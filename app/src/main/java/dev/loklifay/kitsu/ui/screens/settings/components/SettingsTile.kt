@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
@@ -31,6 +30,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import dev.loklifay.kitsu.ui.components.common.KitsuSwitch
 import dev.loklifay.kitsu.ui.components.common.SingleChoiceSheet
+import dev.loklifay.kitsu.ui.components.common.ValueSlider
 import kotlin.math.roundToInt
 
 @Composable
@@ -170,7 +170,7 @@ fun SliderSettingsTile(
             )
         }
 
-        Slider(
+        ValueSlider(
             value = sliderValue,
             onValueChange = { sliderValue = it },
             onValueChangeFinished = { onValueChange(sliderValue) },

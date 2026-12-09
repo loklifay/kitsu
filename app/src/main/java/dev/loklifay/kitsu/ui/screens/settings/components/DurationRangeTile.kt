@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RangeSlider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -32,7 +31,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.loklifay.kitsu.R
 import dev.loklifay.kitsu.domain.model.DurationScale
-import dev.loklifay.kitsu.ui.components.common.holdsGestureOnceTaken
+import dev.loklifay.kitsu.ui.components.common.ValueRangeSlider
 import kotlin.math.sqrt
 
 /** Both duration limits on one range slider over a length histogram; the change is reported on release. */
@@ -84,8 +83,7 @@ fun DurationRangeTile(
         }
         Spacer(modifier = Modifier.height(12.dp))
         DurationHistogram(bands = bands, minPosition = minPosition, maxPosition = maxPosition)
-        RangeSlider(
-            modifier = Modifier.holdsGestureOnceTaken(),
+        ValueRangeSlider(
             value = minPosition.toFloat()..maxPosition.toFloat(),
             onValueChange = { range ->
                 val min = DurationScale.snapMin(range.start)

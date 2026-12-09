@@ -21,7 +21,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RangeSlider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -51,8 +50,8 @@ import dev.loklifay.kitsu.ui.components.common.KitsuChip
 import dev.loklifay.kitsu.ui.components.common.KitsuSwitch
 import dev.loklifay.kitsu.ui.components.common.KitsuTextField
 import dev.loklifay.kitsu.ui.components.common.SheetTitle
+import dev.loklifay.kitsu.ui.components.common.ValueRangeSlider
 import dev.loklifay.kitsu.ui.components.common.clearTextTrailing
-import dev.loklifay.kitsu.ui.components.common.holdsGestureOnceTaken
 import dev.loklifay.kitsu.ui.components.common.lucide
 import dev.loklifay.kitsu.ui.theme.KitsuRadius
 import dev.loklifay.kitsu.ui.viewmodels.matchesFilter
@@ -168,14 +167,12 @@ fun AdvancedSearchFilterSheet(
                 onEnabledChange = { yearEnabled = it },
                 value = "${yearRange.first} – ${yearRange.last}",
             ) {
-                RangeSlider(
+                ValueRangeSlider(
                     value = yearRange.first.toFloat()..yearRange.last.toFloat(),
                     onValueChange = { range -> yearRange = range.start.toInt()..range.endInclusive.toInt() },
                     valueRange = bounds.first.toFloat()..bounds.last.toFloat(),
                     steps = (bounds.last - bounds.first - 1).coerceAtLeast(0),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .holdsGestureOnceTaken(),
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
 
@@ -186,7 +183,7 @@ fun AdvancedSearchFilterSheet(
                 onEnabledChange = { durationEnabled = it },
                 value = durationLabel(durationPositions),
             ) {
-                RangeSlider(
+                ValueRangeSlider(
                     value = durationPositions.first.toFloat()..durationPositions.second.toFloat(),
                     onValueChange = { range ->
                         val min = DurationScale.snapMin(range.start)
@@ -194,9 +191,7 @@ fun AdvancedSearchFilterSheet(
                         durationPositions = min to DurationScale.snapMax(max.toFloat())
                     },
                     valueRange = 0f..DurationScale.NO_MAX.toFloat(),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .holdsGestureOnceTaken(),
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
 

@@ -1,6 +1,9 @@
 package dev.loklifay.kitsu.ui.viewmodels
 
 import android.graphics.Bitmap
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -43,12 +46,11 @@ class WifiTransferViewModel @Inject constructor(
     val addresses: StateFlow<List<NetworkAddress>> = localIPv4AddressChanges()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptyList())
 
-    // Optional PIN, persisted. Blank means an open server.
-    private val _pin = MutableStateFlow("")
-    val pin: StateFlow<String> = _pin.asStateFlow()
+    /** Optional PIN, persisted. Blank means an open server. */
+    val pin = TextFieldState()
 
     /** True while the field holds a PIN too short to be worth having. Blank stays valid. */
-    val pinTooShort: StateFlow<Boolean> = _pin
+    val pinTooShort: StateFlow<Boolean> = snapshotFlow { pin.text.toString() }
         .map { !isPinAcceptable(it) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), false)
 
@@ -85,27 +87,24 @@ class WifiTransferViewModel @Inject constructor(
                 }
         }
         viewModelScope.launch {
-            _pin.value = userPreferencesRepository.readPreference(PreferenceKeys.WIFI_TRANSFER_PIN, "")
+            val savedPin = userPreferencesRepository.readPreference(PreferenceKeys.WIFI_TRANSFER_PIN, "")
+            pin.setTextAndPlaceCursorAtEnd(savedPin)
             _fullAccess.value = userPreferencesRepository.readPreference(PreferenceKeys.WIFI_FULL_ACCESS, false)
             _folderEdits.value = userPreferencesRepository.readPreference(PreferenceKeys.WIFI_FOLDER_EDITS, false)
         }
     }
 
-    fun updatePin(value: String) {
-        _pin.value = value.filter { it.isLetterOrDigit() }.take(MAX_PIN_LENGTH)
-    }
-
     /** A random numeric PIN of the longest length the field takes; digits type fastest on another device. */
     fun generatePin() {
         val random = SecureRandom()
-        updatePin(String(CharArray(MAX_PIN_LENGTH) { '0' + random.nextInt(DECIMAL_DIGITS) }))
+        pin.setTextAndPlaceCursorAtEnd(String(CharArray(MAX_PIN_LENGTH) { '0' + random.nextInt(DECIMAL_DIGITS) }))
     }
 
     fun startServer() {
+        val pin = pin.text.toString()
         viewModelScope.launch(ioDispatcher) {
             _startError.value = false
             val fullAccess = _fullAccess.value
-            val pin = _pin.value
             if (!isPinAcceptable(pin)) return@launch
             userPreferencesRepository.updatePreference(PreferenceKeys.WIFI_TRANSFER_PIN, pin)
             val started = wifiTransferService.startServer(
@@ -129,7 +128,7 @@ class WifiTransferViewModel @Inject constructor(
     }
 
     internal companion object {
-        private const val MAX_PIN_LENGTH = 8
+        const val MAX_PIN_LENGTH = 8
         private const val MIN_PIN_LENGTH = 4
         private const val DECIMAL_DIGITS = 10
         private const val STOP_TIMEOUT_MS = 5000L
