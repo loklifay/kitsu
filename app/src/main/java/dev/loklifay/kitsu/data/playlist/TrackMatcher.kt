@@ -23,26 +23,30 @@ class TrackMatcher(library: List<Track>) {
     /** A cue image is one path for all its tracks, so a path names a list. */
     private val byPath: Map<String, List<Track>> = library.groupBy { it.filePath }
 
-    private val byNormalizedPath: Map<String, List<Track>> = library.groupBy { it.filePath.normalizePath() }
+    // The fallback indexes are built on first use, so an import that matches by exact path never folds the library.
+    private val byNormalizedPath: Map<String, List<Track>> by lazy { library.groupBy { it.filePath.normalizePath() } }
 
-    private val byFileName: Map<String, List<Track>> = library.groupBy { it.filePath.fileNameOf() }
+    private val byFileName: Map<String, List<Track>> by lazy { library.groupBy { it.filePath.fileNameOf() } }
 
-    private val byArtistTitle: Map<String, List<Track>> =
+    private val byArtistTitle: Map<String, List<Track>> by lazy {
         library.groupBy { "${it.artist.foldForMatching()}|${it.title.foldForMatching()}" }
+    }
 
     /** Folded once per track: scoring runs for every imported entry against every candidate. */
     private class Candidate(val track: Track, val titleTokens: Set<String>, val artistTokens: Set<String>)
 
     /** token -> tracks whose title contains it, so scoring sees only plausible candidates. */
-    private val byTitleToken: Map<String, List<Candidate>> = buildMap<String, MutableList<Candidate>> {
-        for (track in library) {
-            val candidate = Candidate(
-                track = track,
-                titleTokens = track.title.foldForMatching().tokens(),
-                artistTokens = (track.artist + " " + track.albumArtist.orEmpty()).foldForMatching().tokens(),
-            )
-            for (token in candidate.titleTokens) {
-                if (token.length >= MIN_TOKEN_LENGTH) getOrPut(token) { mutableListOf() }.add(candidate)
+    private val byTitleToken: Map<String, List<Candidate>> by lazy {
+        buildMap<String, MutableList<Candidate>> {
+            for (track in library) {
+                val candidate = Candidate(
+                    track = track,
+                    titleTokens = track.title.foldForMatching().tokens(),
+                    artistTokens = (track.artist + " " + track.albumArtist.orEmpty()).foldForMatching().tokens(),
+                )
+                for (token in candidate.titleTokens) {
+                    if (token.length >= MIN_TOKEN_LENGTH) getOrPut(token) { mutableListOf() }.add(candidate)
+                }
             }
         }
     }
