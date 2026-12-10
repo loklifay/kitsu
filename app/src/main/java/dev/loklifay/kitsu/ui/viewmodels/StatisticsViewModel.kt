@@ -105,7 +105,7 @@ class StatisticsViewModel @Inject constructor(
 
     private fun export(format: String, onSuccess: () -> Unit, onError: () -> Unit, write: suspend () -> Unit) {
         viewModelScope.launch {
-            if (userFile(TAG, "Statistics $format export", write) != null) onSuccess() else onError()
+            if (userFile(TAG, "Statistics $format export", block = write) != null) onSuccess() else onError()
         }
     }
 }

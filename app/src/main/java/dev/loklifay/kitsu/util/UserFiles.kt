@@ -6,13 +6,19 @@ import dev.loklifay.kitsu.domain.model.ErrorCategory
 import java.io.IOException
 import java.io.OutputStream
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /** Null, logged, on failure. */
 // The boundary to another app's provider: whatever it throws is a failed file, not a crash.
 @Suppress("TooGenericExceptionCaught")
-suspend fun <T : Any> userFile(tag: String, what: String, block: suspend () -> T?): T? = withContext(Dispatchers.IO) {
+suspend fun <T : Any> userFile(
+    tag: String,
+    what: String,
+    dispatcher: CoroutineDispatcher = Dispatchers.IO,
+    block: suspend () -> T?,
+): T? = withContext(dispatcher) {
     try {
         block()
     } catch (e: CancellationException) {

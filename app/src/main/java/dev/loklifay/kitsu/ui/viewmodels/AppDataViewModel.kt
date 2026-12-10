@@ -96,7 +96,7 @@ class AppDataViewModel @Inject constructor(
      */
     fun exportSettings(openStream: () -> OutputStream?) {
         applicationScope.launch(ioDispatcher) {
-            val written = userFile(TAG, "Settings export") {
+            val written = userFile(TAG, "Settings export", ioDispatcher) {
                 openStream()?.use { settingsExportService.exportToStream(it) }
             }
             _exportResult.value = written == true
@@ -110,7 +110,7 @@ class AppDataViewModel @Inject constructor(
     /** Restoring overwrites every preference the file names, so a backup is offered first. */
     fun importSettings(openStream: () -> InputStream?, backupFirst: Boolean) {
         launchOperation(AppDataOperation.Import, backupFirst) {
-            _importResult.value = userFile(TAG, "Settings import") {
+            _importResult.value = userFile(TAG, "Settings import", ioDispatcher) {
                 openStream()?.use { settingsExportService.importFromStream(it) }
             } ?: ImportResult.Error
         }
