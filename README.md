@@ -1,23 +1,18 @@
 <div align="center">
 
-<img src=".github/logo-light.png" width="128" height="128" alt="Kitsu">
+<img src=".github/readme/header-en.svg" width="100%" alt="Kitsu. A music player for the files you actually own.">
 
-# Kitsu
+<p>
+<a href="#download"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/nav-en-download-dark.svg"><img src=".github/readme/nav-en-download-light.svg" height="34" alt="Download"></picture></a>
+<a href="#what-it-does"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/nav-en-sparkles-dark.svg"><img src=".github/readme/nav-en-sparkles-light.svg" height="34" alt="Features"></picture></a>
+<a href="#formats"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/nav-en-file-music-dark.svg"><img src=".github/readme/nav-en-file-music-light.svg" height="34" alt="Formats"></picture></a>
+<a href="#privacy"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/nav-en-shield-check-dark.svg"><img src=".github/readme/nav-en-shield-check-light.svg" height="34" alt="Privacy"></picture></a>
+</p>
 
-**A music player for the files you actually own.**<br>
-Local library, careful sound, no account and no cloud in between.
-
-[![Latest release](https://img.shields.io/github/v/release/loklifay/kitsu?style=for-the-badge&labelColor=2f2f36&include_prereleases&label=release&color=8b5cf6)](https://github.com/loklifay/kitsu/releases/latest)
-[![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-f97316?style=for-the-badge&labelColor=2f2f36)](LICENSE)
-![Android 8+](https://img.shields.io/badge/Android-8%2B-3DDC84?style=for-the-badge&labelColor=2f2f36&logo=android&logoColor=white)
-<br>
-[![Kotlin](https://img.shields.io/badge/Kotlin-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white)](https://kotlinlang.org)
-[![Jetpack Compose](https://img.shields.io/badge/Jetpack%20Compose-4285F4?style=for-the-badge&logo=jetpackcompose&logoColor=white)](https://developer.android.com/compose)
-[![Media3](https://img.shields.io/badge/Media3-34A853?style=for-the-badge&logo=android&logoColor=white)](https://developer.android.com/media/media3)
-
-[**Download**](#download) · [Features](#what-it-does) · [Formats](#formats) · [Privacy](#privacy)
-
-**English** · [Русский](README.ru.md)
+<p>
+<picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/language-en-current-dark.svg"><img src=".github/readme/language-en-current-light.svg" height="34" alt="English"></picture>
+<a href="README.ru.md"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/language-ru-link-dark.svg"><img src=".github/readme/language-ru-link-light.svg" height="34" alt="Русский"></picture></a>
+</p>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset=".github/preview-dark.webp">
