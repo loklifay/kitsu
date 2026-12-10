@@ -281,6 +281,10 @@ dependencies {
     baselineProfile(project(":baselineprofile"))
 }
 
+configurations.matching { it.name.startsWith("hiltAnnotationProcessor") }.configureEach {
+    exclude(group = "com.squareup.moshi", module = "moshi-kotlin-codegen")
+}
+
 val robolectricRuntime: Configuration = configurations.create("robolectricRuntime")
 
 dependencies {
@@ -289,6 +293,7 @@ dependencies {
 
 tasks.withType<Test>().configureEach {
     useJUnitPlatform()
+    jvmArgs("-Xshare:off")
     val androidAllJars: FileCollection = robolectricRuntime
     inputs.files(androidAllJars).withPropertyName("robolectricAndroidAll")
     jvmArgumentProviders += CommandLineArgumentProvider {
