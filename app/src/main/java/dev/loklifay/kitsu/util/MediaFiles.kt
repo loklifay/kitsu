@@ -1,5 +1,6 @@
 package dev.loklifay.kitsu.util
 
+import android.content.ContentResolver
 import android.content.ContentValues
 import android.content.Context
 import android.media.MediaExtractor
@@ -39,8 +40,8 @@ fun Context.pathOfContentUri(uri: Uri): String? = try {
 }
 
 /**
- * Inserts a pending MediaStore row, lets [write] fill it and publishes it. The row is deleted when
- * [write] returns false or throws an [IOException]; null then, or when MediaStore refused the insert.
+ * Inserts a pending MediaStore row, lets [write] fill it and publishes it.
+ * Null when a step fails; the row is deleted then, as when [write] returns false or throws an [IOException].
  */
 @RequiresApi(Build.VERSION_CODES.Q)
 inline fun Context.insertPending(collection: Uri, values: ContentValues, write: (OutputStream) -> Boolean): Uri? {
@@ -60,12 +61,26 @@ inline fun Context.insertPending(collection: Uri, values: ContentValues, write: 
         KitsuLog.w("MediaFiles", "Writing $uri failed", e, category = ErrorCategory.FILE_SYSTEM)
         false
     }
-    if (!written) {
-        resolver.delete(uri, null, null)
-        return null
+    if (written && resolver.publishPending(uri)) return uri
+    resolver.delete(uri, null, null)
+    return null
+}
+
+/** False when MediaStore leaves the row pending, hidden from other apps until it expires. */
+@PublishedApi
+@RequiresApi(Build.VERSION_CODES.Q)
+internal fun ContentResolver.publishPending(uri: Uri): Boolean {
+    val published = try {
+        update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null) == 1
+    } catch (e: IllegalStateException) {
+        KitsuLog.w("MediaFiles", "Publishing $uri failed", e, category = ErrorCategory.FILE_SYSTEM)
+        return false
+    } catch (e: IllegalArgumentException) {
+        KitsuLog.w("MediaFiles", "Publishing $uri failed", e, category = ErrorCategory.FILE_SYSTEM)
+        return false
     }
-    resolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
-    return uri
+    if (!published) KitsuLog.w("MediaFiles", "$uri was not published", category = ErrorCategory.FILE_SYSTEM)
+    return published
 }
 
 /** "[base].[extension]", or "[base] 2.[extension]" and on, whichever [isTaken] does not claim first. */
