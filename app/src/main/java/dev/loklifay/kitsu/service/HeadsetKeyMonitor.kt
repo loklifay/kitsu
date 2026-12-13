@@ -24,7 +24,7 @@ class HeadsetKeyMonitor @Inject constructor() {
     private val _recorded = MutableSharedFlow<Int>(extraBufferCapacity = 1)
     val recorded: SharedFlow<Int> = _recorded.asSharedFlow()
 
-    // The key that ended a recording; its release must not reach the player either.
+    // The key that ended a recording; its auto-repeats and release must not reach the player either.
     @Volatile
     private var swallowUpOf: Int? = null
 
@@ -44,6 +44,11 @@ class HeadsetKeyMonitor @Inject constructor() {
         if (event.action == KeyEvent.ACTION_UP && swallowUpOf == event.keyCode) {
             swallowUpOf = null
             return true
+        }
+        if (event.action == KeyEvent.ACTION_DOWN && swallowUpOf != null) {
+            if (event.repeatCount > 0 && swallowUpOf == event.keyCode) return true
+            // A fresh press: the recorded one ended without a release, as on headsets that send none.
+            swallowUpOf = null
         }
         if (!_recording.value || event.action != KeyEvent.ACTION_DOWN) return false
         _recording.value = false

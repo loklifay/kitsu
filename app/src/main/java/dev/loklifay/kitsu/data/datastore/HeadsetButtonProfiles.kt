@@ -1,5 +1,6 @@
 package dev.loklifay.kitsu.data.datastore
 
+import androidx.datastore.preferences.core.Preferences
 import dev.loklifay.kitsu.util.KitsuLog
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -49,12 +50,20 @@ internal fun decodeHeadsetProfiles(json: String?): Map<String, HeadsetButtonProf
 internal fun readHeadsetProfiles(json: String?): Map<String, HeadsetButtonProfile>? {
     if (json.isNullOrBlank()) return emptyMap()
     return try {
-        profilesJson.decodeFromString<Map<String, HeadsetButtonProfile>>(json)
+        profilesJson.decodeFromString<Map<String, HeadsetButtonProfile>>(json).mapValues { it.value.withinRanges() }
     } catch (e: IllegalArgumentException) {
         KitsuLog.w(TAG, "Unreadable headset button profiles; using the general settings", e)
         null
     }
 }
+
+/** Clamps each timing to its general setting's range, which an imported profile string is not checked against. */
+private fun HeadsetButtonProfile.withinRanges() = copy(
+    clickWindowMs = clickWindowMs?.coerceIn(rangeOf(PreferenceKeys.EXPERIMENTAL_CLICK_WINDOW)),
+    longPressMs = longPressMs?.coerceIn(rangeOf(PreferenceKeys.HEADSET_LONG_PRESS_MS)),
+)
+
+private fun rangeOf(key: Preferences.Key<Int>) = PreferenceKeys.INT_RANGES.getValue(key)
 
 internal fun encodeHeadsetProfiles(profiles: Map<String, HeadsetButtonProfile>): String =
     profilesJson.encodeToString(profiles)

@@ -53,6 +53,17 @@ class HeadsetButtonProfilesTest {
     }
 
     @Test
+    fun `timings outside what the app writes read back at the nearest end`() {
+        val stored = decodeHeadsetProfiles(
+            """{"AA:BB":{"name":"G435","clickWindowMs":2147483647,"longPressMs":-5}}""",
+        )
+
+        val profile = stored.getValue("AA:BB")
+        assertEquals(1000, profile.clickWindowMs)
+        assertEquals(300, profile.longPressMs)
+    }
+
+    @Test
     fun `a field written by a newer build does not make the profiles unreadable`() {
         val stored = readHeadsetProfiles("""{"AA:BB":{"name":"G435","futureOption":true}}""")
 

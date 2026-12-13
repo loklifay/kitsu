@@ -41,6 +41,7 @@ import dev.loklifay.kitsu.data.datastore.BluetoothPreferences
 import dev.loklifay.kitsu.data.datastore.DEFAULT_HEADSET_LONG_PRESS_MS
 import dev.loklifay.kitsu.data.datastore.HeadsetButtonProfile
 import dev.loklifay.kitsu.data.datastore.HeadsetButtonSettings
+import dev.loklifay.kitsu.data.datastore.PreferenceKeys
 import dev.loklifay.kitsu.domain.service.BluetoothOutput
 import dev.loklifay.kitsu.ui.components.common.lucide
 
@@ -268,8 +269,8 @@ private fun PressTimeline(windowMs: Int, longPressMs: Int, focus: TimelineFocus,
     }
 }
 
-private val CLICK_WINDOW_RANGE_MS = 150..1000
-private val LONG_PRESS_RANGE_MS = 300..1500
+private val CLICK_WINDOW_RANGE_MS = PreferenceKeys.INT_RANGES.getValue(PreferenceKeys.EXPERIMENTAL_CLICK_WINDOW)
+private val LONG_PRESS_RANGE_MS = PreferenceKeys.INT_RANGES.getValue(PreferenceKeys.HEADSET_LONG_PRESS_MS)
 private const val CLICK_WINDOW_STEP_MS = 10
 private const val LONG_PRESS_STEP_MS = 50
 private const val FAST_CLICK_WINDOW_MS = 250

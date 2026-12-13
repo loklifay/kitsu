@@ -19,10 +19,10 @@ class HeadsetKeyMonitorTest {
 
     private val monitor = HeadsetKeyMonitor()
 
-    private fun key(keyCode: Int, action: Int) = mockk<KeyEvent> {
+    private fun key(keyCode: Int, action: Int, repeat: Int = 0) = mockk<KeyEvent> {
         every { this@mockk.keyCode } returns keyCode
         every { this@mockk.action } returns action
-        every { repeatCount } returns 0
+        every { repeatCount } returns repeat
     }
 
     @Test
@@ -43,6 +43,29 @@ class HeadsetKeyMonitorTest {
 
             assertFalse(monitor.offer(key(KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.ACTION_DOWN)))
         }
+    }
+
+    @Test
+    fun `holding the recorded key swallows its repeats and release, and the next press passes`() {
+        monitor.startRecording()
+        monitor.offer(key(KeyEvent.KEYCODE_HEADSETHOOK, KeyEvent.ACTION_DOWN))
+
+        assertTrue(monitor.offer(key(KeyEvent.KEYCODE_HEADSETHOOK, KeyEvent.ACTION_DOWN, repeat = 1)))
+        assertTrue(monitor.offer(key(KeyEvent.KEYCODE_HEADSETHOOK, KeyEvent.ACTION_DOWN, repeat = 2)))
+        assertTrue(monitor.offer(key(KeyEvent.KEYCODE_HEADSETHOOK, KeyEvent.ACTION_UP)))
+
+        assertFalse(monitor.offer(key(KeyEvent.KEYCODE_HEADSETHOOK, KeyEvent.ACTION_DOWN)))
+        assertFalse(monitor.offer(key(KeyEvent.KEYCODE_HEADSETHOOK, KeyEvent.ACTION_DOWN, repeat = 1)))
+    }
+
+    @Test
+    fun `a headset that sends no release is not left with its keys taken`() {
+        monitor.startRecording()
+        monitor.offer(key(KeyEvent.KEYCODE_HEADSETHOOK, KeyEvent.ACTION_DOWN))
+
+        assertFalse(monitor.offer(key(KeyEvent.KEYCODE_HEADSETHOOK, KeyEvent.ACTION_DOWN)))
+        assertFalse(monitor.wantsActivityKeys())
+        assertFalse(monitor.offer(key(KeyEvent.KEYCODE_HEADSETHOOK, KeyEvent.ACTION_UP)))
     }
 
     @Test
