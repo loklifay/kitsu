@@ -73,6 +73,25 @@ class PlaylistEntryEditsTest {
     }
 
     @Test
+    fun `a duplicate keeps when each entry was added, a repeated track's entries included`() = runTest {
+        val id = repository.createPlaylist("Road trip")
+        database.playlistDao().addTracksToPlaylist(
+            listOf(2L to 300L, 1L to 100L, 2L to 200L).mapIndexed { index, (trackId, addedAt) ->
+                PlaylistTrackEntity(playlistId = id, trackId = trackId, position = index, addedAt = addedAt)
+            },
+        )
+
+        val copy = repository.duplicatePlaylist(id, "Road trip 2")
+
+        assertEquals(
+            listOf(2L to 300L, 1L to 100L, 2L to 200L),
+            database.playlistDao().getAllEntries(copy).map { it.trackId to it.addedAt },
+        )
+        assertEquals(listOf(0, 1, 2), positions(copy))
+        assertEquals(3, database.playlistDao().getAllEntries(id).size)
+    }
+
+    @Test
     fun `positions an older build left equal are evened out by the first move`() = runTest {
         val id = database.playlistDao().insert(PlaylistEntity(name = "Old"))
         database.playlistDao().addTracksToPlaylist(

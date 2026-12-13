@@ -133,7 +133,10 @@ class PlaylistRepositoryImpl @Inject constructor(
                 sortMode = original.sortMode,
             ),
         )
-        insertAt(newId, playlistDao.getTrackIdsForPlaylist(playlistId), firstPosition = 0)
+        val entries = playlistDao.getAllEntries(playlistId)
+        playlistDao.addTracksToPlaylist(
+            entries.mapIndexed { index, entry -> entry.copy(id = 0, playlistId = newId, position = index) },
+        )
         playlistDao.refreshCounts(newId)
         newId
     }

@@ -118,7 +118,7 @@ interface PlaylistDao {
     @Query("SELECT * FROM playlist_tracks WHERE id IN (:entryIds)")
     suspend fun getEntries(entryIds: List<Long>): List<PlaylistTrackEntity>
 
-    @Query("SELECT * FROM playlist_tracks WHERE playlist_id = :playlistId")
+    @Query("SELECT * FROM playlist_tracks WHERE playlist_id = :playlistId ORDER BY position, id")
     suspend fun getAllEntries(playlistId: Long): List<PlaylistTrackEntity>
 
     @Query("SELECT id FROM tracks WHERE id IN (:trackIds)")

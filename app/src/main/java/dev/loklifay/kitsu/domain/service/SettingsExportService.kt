@@ -84,9 +84,9 @@ class SettingsExportService @Inject constructor(
             val library = allTracks.associateBy { it.id }
             val playlists = playlistDao.getAllPlaylistsList()
             val playlistExports = playlists.map { playlist ->
-                val tracks = playlistDao.getTrackIdsForPlaylist(playlist.id)
-                    .mapNotNull { library[it] }
-                    .map { it.toPlaylistTrackExport() }
+                val tracks = playlistDao.getAllEntries(playlist.id).mapNotNull { entry ->
+                    library[entry.trackId]?.toPlaylistTrackExport()?.copy(addedAt = entry.addedAt)
+                }
                 PlaylistExport(
                     name = playlist.name,
                     description = playlist.description,
@@ -244,6 +244,7 @@ class SettingsExportService @Inject constructor(
         var tracksRestored = 0
         var tracksMissing = 0
         val covers = mutableListOf<Pair<Long, String>>()
+        val now = System.currentTimeMillis()
         for (playlist in playlists.filter { playlistDao.getByName(it.name) == null }) {
             val playlistId = playlistDao.insert(
                 PlaylistEntity(
@@ -261,18 +262,23 @@ class SettingsExportService @Inject constructor(
             playlistsRestored++
             if (playlist.isSmart) smartRestored++
 
-            val trackIds = playlist.tracks.mapNotNull { exported ->
+            val found = playlist.tracks.mapNotNull { exported ->
                 matcher.match(exported.toImportedEntry())
                     .takeIf { it.confidence == MatchConfidence.HIGH }
-                    ?.track?.id
+                    ?.track?.let { it.id to (exported.addedAt ?: now) }
             }
-            tracksRestored += trackIds.size
-            tracksMissing += playlist.tracks.size - trackIds.size
+            tracksRestored += found.size
+            tracksMissing += playlist.tracks.size - found.size
 
-            if (trackIds.isNotEmpty()) {
+            if (found.isNotEmpty()) {
                 playlistDao.addTracksToPlaylist(
-                    trackIds.mapIndexed { position, trackId ->
-                        PlaylistTrackEntity(playlistId = playlistId, trackId = trackId, position = position)
+                    found.mapIndexed { position, (trackId, addedAt) ->
+                        PlaylistTrackEntity(
+                            playlistId = playlistId,
+                            trackId = trackId,
+                            position = position,
+                            addedAt = addedAt,
+                        )
                     },
                 )
                 playlistDao.refreshCounts(playlistId)
@@ -401,6 +407,8 @@ data class PlaylistTrackExport(
     val durationMs: Long? = null,
     /** The track's number in its cue image, which shares [filePath] with the image's other tracks. */
     val cueTrack: Int? = null,
+    /** Null in an older file and for a track outside a playlist. */
+    val addedAt: Long? = null,
 )
 
 internal fun Track.toPlaylistTrackExport() = PlaylistTrackExport(filePath, title, artist, album, duration, cue?.number)
