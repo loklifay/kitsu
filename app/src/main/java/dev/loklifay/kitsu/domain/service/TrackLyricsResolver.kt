@@ -18,6 +18,7 @@ import kotlinx.coroutines.withContext
 class TrackLyricsResolver @Inject constructor(
     private val userLyrics: UserLyrics,
     private val localLyrics: LocalLyrics,
+    private val lyricsExport: LyricsExport,
     private val lyricsService: LyricsService,
     private val parser: LyricsParserService,
     private val preferences: UserPreferencesRepository,
@@ -119,7 +120,7 @@ class TrackLyricsResolver @Inject constructor(
         val lines = synced.ifEmpty { result.plainLyrics?.let(parser::parsePlainText).orEmpty() }
         val savedPath = result.syncedLyrics
             ?.takeIf { synced.isNotEmpty() && savesLrcBeside(track) }
-            ?.let { localLyrics.writeSidecarIfAbsent(track.filePath, it) }
+            ?.let { lyricsExport.writeIfAbsent(track, it) }
         return ResolvedLyrics(lines, LyricsOrigin.ONLINE, savedPath)
     }
 

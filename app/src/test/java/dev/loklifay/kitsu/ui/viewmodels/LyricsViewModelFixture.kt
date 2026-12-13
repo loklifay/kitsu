@@ -105,7 +105,7 @@ abstract class LyricsViewModelFixture {
             every { lyricsPreferences } returns flowOf(LyricsPreferences())
         }
         val resolver =
-            TrackLyricsResolver(userLyrics, localLyrics, lyricsService, parser, preferences, dispatcher)
+            TrackLyricsResolver(userLyrics, localLyrics, lyricsExport, lyricsService, parser, preferences, dispatcher)
         val viewModel = LyricsViewModel(
             playbackManager = playbackManager,
             lyricsParser = parser,

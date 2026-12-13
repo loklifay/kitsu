@@ -109,7 +109,8 @@ class WidgetLyricWindowTest {
         NowPlayingPublisher(
             service = mockk<Service> { every { applicationContext } returns appContext },
             lyricsResolver = {
-                TrackLyricsResolver(userLyrics, LocalLyrics(FileMutations()), lyricsService, parser, preferences, io)
+                val localLyrics = LocalLyrics(FileMutations())
+                TrackLyricsResolver(userLyrics, localLyrics, mockk(), lyricsService, parser, preferences, io)
             },
             lyricsParser = parser,
             lyricsOffsets = lyricsOffsets,

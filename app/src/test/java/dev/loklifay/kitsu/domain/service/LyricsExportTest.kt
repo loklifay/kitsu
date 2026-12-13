@@ -2,6 +2,7 @@ package dev.loklifay.kitsu.domain.service
 
 import dev.loklifay.kitsu.data.local.dao.TrackDao
 import dev.loklifay.kitsu.data.local.entity.TrackEntity
+import dev.loklifay.kitsu.data.local.entity.toDomain
 import dev.loklifay.kitsu.domain.service.replace.FileMutations
 import io.mockk.coEvery
 import io.mockk.mockk
@@ -69,6 +70,37 @@ class LyricsExportTest {
         assertNull(export.write(TRACK_ID, LRC))
 
         assertEquals(listOf("image.flac"), folder.list()?.toList())
+    }
+
+    @Test
+    fun `found lyrics go nowhere once the track is gone, its old name taken or its song another`() = runTest {
+        val audio = File(folder, "song.mp3").apply { writeText("another track's audio") }
+        val track = entity(audio).toDomain()
+        val rows = listOf(
+            null,
+            entity(File(folder, "gone.mp3")),
+            entity(audio).copy(title = "Other song"),
+            entity(audio).copy(artist = "Other artist"),
+            entity(audio).copy(duration = 240_000),
+        )
+
+        for (now in rows) {
+            row = now
+            assertNull(export.writeIfAbsent(track, LRC))
+        }
+
+        assertEquals(listOf("song.mp3"), folder.list()?.toList())
+    }
+
+    @Test
+    fun `found lyrics leave an lrc of any case alone`() = runTest {
+        val audio = File(folder, "song.mp3").apply { writeText("audio") }
+        File(folder, "Song.LRC").writeText("[00:01.00]Чужое")
+        row = entity(audio)
+
+        assertNull(export.writeIfAbsent(entity(audio).toDomain(), LRC))
+
+        assertEquals("[00:01.00]Чужое", File(folder, "Song.LRC").readText())
     }
 
     private fun entity(file: File) = TrackEntity(

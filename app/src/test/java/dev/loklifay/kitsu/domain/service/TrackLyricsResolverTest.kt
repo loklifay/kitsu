@@ -2,7 +2,9 @@ package dev.loklifay.kitsu.domain.service
 
 import dev.loklifay.kitsu.data.datastore.LyricsPreferences
 import dev.loklifay.kitsu.data.datastore.UserPreferencesRepository
+import dev.loklifay.kitsu.data.local.dao.TrackDao
 import dev.loklifay.kitsu.data.local.dao.UserLyricsDao
+import dev.loklifay.kitsu.data.local.entity.TrackEntity
 import dev.loklifay.kitsu.data.local.entity.UserLyricsEntity
 import dev.loklifay.kitsu.domain.model.Track
 import dev.loklifay.kitsu.domain.service.replace.FileMutations
@@ -34,6 +36,8 @@ class TrackLyricsResolverTest {
     private val lyricsService = mockk<LyricsService>(relaxed = true)
     private val preferences = mockk<UserPreferencesRepository>()
     private val userLyricsDao = mockk<UserLyricsDao> { coEvery { find(any()) } returns null }
+    private val rows = mutableMapOf<Long, TrackEntity>()
+    private val trackDao = mockk<TrackDao> { coEvery { getTrackById(any()) } answers { rows[firstArg()] } }
 
     @Test
     fun `the user's own version comes before the lrc beside the file`() = runTest {
@@ -133,6 +137,8 @@ class TrackLyricsResolverTest {
         coEvery { lyricsService.cachedLyrics(any(), any(), any()) } returns found
 
         val copies = listOf(track(first), track(second).copy(id = 8), track(third).copy(id = 9))
+        rows[8] = entity(8, second)
+        rows[9] = entity(9, third)
 
         assertTrue(resolver(saveLrc = true).prefetchCopies(copies))
         coVerify(exactly = 1) { lyricsService.fetchLyrics(any(), any(), any(), any()) }
@@ -191,6 +197,22 @@ class TrackLyricsResolverTest {
     }
 
     @Test
+    fun `lyrics found while the track was renamed are saved under its new name`() = runTest {
+        val audio = audioFile()
+        val renamed = File(folder, "renamed.mp3")
+        coEvery { lyricsService.fetchLyrics(any(), any(), any(), any()) } answers {
+            audio.renameTo(renamed)
+            rows[TRACK_ID] = entity(TRACK_ID, renamed)
+            LyricsResult(syncedLyrics = "[00:05.00]Найдено", provider = LyricsService.PROVIDER_LRCLIB)
+        }
+
+        val resolved = resolver(saveLrc = true).resolve(track(audio))
+
+        assertEquals(File(folder, "renamed.lrc").absolutePath, resolved?.lrcPath)
+        assertEquals(listOf("renamed.lrc", "renamed.mp3"), folder.list()?.sorted())
+    }
+
+    @Test
     fun `plain text is not saved as an lrc`() = runTest {
         val audio = audioFile()
         coEvery { lyricsService.fetchLyrics(any(), any(), any(), any()) } returns
@@ -233,6 +255,7 @@ class TrackLyricsResolverTest {
         return TrackLyricsResolver(
             UserLyrics(userLyricsDao, LyricsParserService(), { NOW_MS }, dispatcher),
             localLyrics,
+            LyricsExport(trackDao, FileMutations(), localLyrics),
             lyricsService,
             LyricsParserService(),
             preferences,
@@ -243,7 +266,20 @@ class TrackLyricsResolverTest {
     private fun own(savedAt: Long) = UserLyricsEntity(TRACK_ID, "[00:06.00] Своё", timed = true, savedAt = savedAt)
 
     /** Not audio at all: the tag reader gives up on it, which is what an untagged file amounts to here. */
-    private fun audioFile() = File(folder, "song.mp3").apply { writeText("not audio") }
+    private fun audioFile() = File(folder, "song.mp3").apply {
+        writeText("not audio")
+        rows[TRACK_ID] = entity(TRACK_ID, this)
+    }
+
+    private fun entity(id: Long, file: File) = TrackEntity(
+        id = id,
+        title = "Song",
+        artist = "Artist",
+        duration = 200_000,
+        filePath = file.absolutePath,
+        fileName = file.name,
+        fileSize = 9,
+    )
 
     private fun track(file: File) = Track(
         id = TRACK_ID,
