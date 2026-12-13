@@ -11,7 +11,6 @@ import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
-import dagger.Lazy
 import dagger.hilt.android.HiltAndroidApp
 import dev.loklifay.kitsu.data.LibraryGraphWriter
 import dev.loklifay.kitsu.data.datastore.PreferenceKeys
@@ -37,7 +36,6 @@ import dev.loklifay.kitsu.domain.service.PendingDeletions
 import dev.loklifay.kitsu.domain.service.PlaylistShortcutService
 import dev.loklifay.kitsu.domain.service.ReplayGainState
 import dev.loklifay.kitsu.domain.service.replace.InterruptedWrites
-import dev.loklifay.kitsu.service.PlaybackManager
 import dev.loklifay.kitsu.ui.components.common.ToastCategory
 import dev.loklifay.kitsu.ui.components.common.ToastManager
 import dev.loklifay.kitsu.ui.viewmodels.drawsWaveform
@@ -131,9 +129,6 @@ class KitsuApplication :
 
     @Inject
     lateinit var deleteJournal: DeleteJournal
-
-    @Inject
-    lateinit var playbackManager: Lazy<PlaybackManager>
 
     @Inject
     lateinit var replayGainState: ReplayGainState
@@ -349,7 +344,6 @@ class KitsuApplication :
         if (!hasMediaPermission()) return
         applicationScope.launch {
             runCatching { withContext(Dispatchers.IO) { deleteJournal.reconcile() } }
-                .onSuccess { if (it.isNotEmpty()) playbackManager.get().queue.removals.removeTracksById(it) }
                 .onFailure { KitsuLog.w("KitsuApplication", "Settling interrupted deletes failed", it) }
         }
     }

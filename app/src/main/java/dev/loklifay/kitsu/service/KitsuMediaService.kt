@@ -29,6 +29,7 @@ import dev.loklifay.kitsu.service.playback.AudioFocusController
 import dev.loklifay.kitsu.service.playback.AudioOutputController
 import dev.loklifay.kitsu.service.playback.BufferingStallWatch
 import dev.loklifay.kitsu.service.playback.CastNetworkLock
+import dev.loklifay.kitsu.service.playback.DeletedTracksRemoval
 import dev.loklifay.kitsu.service.playback.ExternalEqualizerSession
 import dev.loklifay.kitsu.service.playback.ListeningTimer
 import dev.loklifay.kitsu.service.playback.LyricsPrefetcher
@@ -158,6 +159,8 @@ class KitsuMediaService : MediaLibraryService() {
 
     @Inject lateinit var replacedFileReload: ReplacedFileReload
 
+    @Inject lateinit var deletedTracksRemoval: DeletedTracksRemoval
+
     @Inject lateinit var lyricsPrefetcher: LyricsPrefetcher
 
     @Inject lateinit var bufferingStallWatch: BufferingStallWatch
@@ -239,6 +242,7 @@ class KitsuMediaService : MediaLibraryService() {
             volumeGestures,
             castNetworkLock,
             replacedFileReload,
+            deletedTracksRemoval,
             lyricsPrefetcher,
             bufferingStallWatch,
             externalEqualizer,

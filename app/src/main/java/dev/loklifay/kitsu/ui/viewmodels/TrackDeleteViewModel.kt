@@ -10,7 +10,6 @@ import dev.loklifay.kitsu.domain.model.ownsFile
 import dev.loklifay.kitsu.domain.service.DeleteJournal
 import dev.loklifay.kitsu.domain.service.FileVersion
 import dev.loklifay.kitsu.domain.service.TrackDeletion
-import dev.loklifay.kitsu.service.PlaybackManager
 import dev.loklifay.kitsu.ui.ConsentKind
 import dev.loklifay.kitsu.ui.MediaStoreConsent
 import dev.loklifay.kitsu.util.SharedStorage
@@ -51,7 +50,6 @@ class TrackDeleteViewModel @Inject constructor(
     private val deleteJournal: DeleteJournal,
     private val consent: MediaStoreConsent,
     private val storage: SharedStorage,
-    private val playbackManager: PlaybackManager,
     @param:IoDispatcher private val ioDispatcher: CoroutineDispatcher,
 ) : ViewModel() {
 
@@ -118,10 +116,7 @@ class TrackDeleteViewModel @Inject constructor(
         }
         val approved = outcome.granted.flatten().map(storeUris::getValue)
         if (approved.isNotEmpty()) {
-            val forgotten = withContext(ioDispatcher) {
-                trackDeletion.forgetDeleted(approved.associate { it.id to it.filePath })
-            }
-            playbackManager.queue.removals.removeTracksById(forgotten)
+            withContext(ioDispatcher) { trackDeletion.forgetDeleted(approved.associate { it.id to it.filePath }) }
         }
         withContext(ioDispatcher) { deleteJournal.clear(journalled) }
         if (changed) _events.emit(TrackDeleteEvent.ChangedKept(storeUris.size - approved.size))
@@ -130,7 +125,6 @@ class TrackDeleteViewModel @Inject constructor(
             return
         }
         val deleted = if (direct.isEmpty()) emptySet() else deleteHeld(direct, unchanged)
-        playbackManager.queue.removals.removeTracksById(deleted)
         val allGone = deleted.size == direct.size
         _events.emit(if (allGone) TrackDeleteEvent.Deleted(approved.size + deleted.size) else TrackDeleteEvent.Failed)
     }
@@ -138,8 +132,6 @@ class TrackDeleteViewModel @Inject constructor(
     private suspend fun deleteDirectly(tracks: List<Track>, unchanged: Map<String, FileVersion>) {
         // Only a file that is gone takes its row along: a kept file keeps its favourite and playlists.
         val deleted = deleteHeld(tracks, unchanged)
-        // The files are gone: a queued one would play as a "Source error".
-        playbackManager.queue.removals.removeTracksById(deleted)
         _events.emit(
             if (deleted.size ==
                 tracks.size

@@ -502,18 +502,6 @@ class PlaybackQueueControllerTest {
     }
 
     @Test
-    fun `removing deleted tracks by id takes their runs out together`() {
-        stubQueue(count = 5, current = 0)
-
-        queue.removals.removeTracksById(setOf(2L, 3L, 5L))
-
-        verifyOrder {
-            browser.removeMediaItems(4, 5)
-            browser.removeMediaItems(1, 3)
-        }
-    }
-
-    @Test
     fun `a slow read for an earlier tap never plays after a later one`() {
         every { externalMedia.isAccessible(any()) } returns true
         rowsGate = CompletableDeferred()

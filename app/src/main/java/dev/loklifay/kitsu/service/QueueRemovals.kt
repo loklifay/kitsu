@@ -34,18 +34,6 @@ class QueueRemovals(
 ) {
 
     /**
-     * Drops every queue entry of [trackIds] after a file delete, so Media3 advances instead of erroring
-     * on a missing file. Neighbours go in one call because each removal rewrites the queue.
-     */
-    fun removeTracksById(trackIds: Set<Long>) {
-        val ctrl = controller() ?: return
-        val targets = (0 until ctrl.mediaItemCount).filter { index ->
-            ctrl.getMediaItemAt(index).mediaId.toLongOrNull()?.let { it in trackIds } == true
-        }
-        ctrl.removeRuns(targets)
-    }
-
-    /**
      * Takes the entries at [timelineIndices] out of the queue (never the playing one) and returns
      * what [restoreEntries] needs to put them back exactly where they were, or null when nothing went.
      */

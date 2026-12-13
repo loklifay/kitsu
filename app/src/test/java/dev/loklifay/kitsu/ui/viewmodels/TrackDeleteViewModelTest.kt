@@ -63,7 +63,6 @@ class TrackDeleteViewModelTest {
         deleteJournal = DeleteJournal(File(journalDir, "journal"), trackDeletion),
         consent = consent,
         storage = storage,
-        playbackManager = mockk(relaxed = true),
         ioDispatcher = dispatcher,
     )
 
