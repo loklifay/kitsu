@@ -106,7 +106,7 @@ fun BookmarksSheet(
     trackId: Long?,
     captureMark: () -> BookmarkMark?,
     onAddBookmark: (trackId: Long, positionMs: Long, endMs: Long?, label: String, color: Int) -> Unit,
-    onUpdateBookmark: (AudioBookmarkEntity) -> Unit,
+    onUpdateBookmark: (opened: AudioBookmarkEntity, edited: AudioBookmarkEntity) -> Unit,
     onDeleteBookmark: (AudioBookmarkEntity) -> Unit,
     onJumpToBookmark: (AudioBookmarkEntity) -> Unit,
     onLoopFrom: (AudioBookmarkEntity) -> Unit,
@@ -225,6 +225,7 @@ fun BookmarksSheet(
             durationMs = durationMs,
             onConfirm = { draft ->
                 onUpdateBookmark(
+                    bookmark,
                     bookmark.copy(
                         label = draft.label,
                         color = draft.color,

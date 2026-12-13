@@ -225,6 +225,7 @@
     <string name="bookmark_new">New bookmark</string>
     <string name="bookmark_edit">Edit bookmark</string>
     <string name="bookmark_title">Title</string>
+    <string name="bookmark_time_kept">The track was trimmed meanwhile: the bookmark\'s title and color were saved, but not its time</string>
 
     <!-- Queue -->
     <string name="queue_title">Queue</string>

@@ -72,9 +72,10 @@ class BookmarksViewModel @Inject constructor(
         }
     }
 
-    fun updateBookmark(bookmark: AudioBookmarkEntity) {
+    /** [onTimeKept] runs when a trim has moved the bookmark and the edited time was not stored. */
+    fun updateBookmark(opened: AudioBookmarkEntity, edited: AudioBookmarkEntity, onTimeKept: () -> Unit) {
         viewModelScope.launch {
-            bookmarkDao.update(bookmark)
+            if (!bookmarkDao.saveEdit(opened, edited)) onTimeKept()
         }
     }
 

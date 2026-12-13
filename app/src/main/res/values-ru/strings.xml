@@ -214,6 +214,7 @@
     <string name="bookmark_new">Новая закладка</string>
     <string name="bookmark_edit">Редактировать закладку</string>
     <string name="bookmark_title">Название</string>
+    <string name="bookmark_time_kept">Трек за это время обрезали: название и цвет закладки сохранены, время — нет</string>
 
     <!-- Queue -->
     <string name="queue_title">Очередь</string>

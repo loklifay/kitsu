@@ -27,6 +27,36 @@ interface BookmarkDao {
     @Update
     suspend fun update(bookmark: AudioBookmarkEntity)
 
+    /**
+     * Stores the user's edit of [opened].
+     * Returns false when a trim has moved the bookmark and the edited time was not written.
+     */
+    @Transaction
+    suspend fun saveEdit(opened: AudioBookmarkEntity, edited: AudioBookmarkEntity): Boolean {
+        val found = setAppearance(opened.id, edited.label, edited.color) > 0
+        val sameTime = edited.positionMs == opened.positionMs && edited.endPositionMs == opened.endPositionMs
+        if (!found || sameTime) return true
+        return moveFrom(
+            opened.id,
+            opened.positionMs,
+            opened.endPositionMs,
+            edited.positionMs,
+            edited.endPositionMs,
+        ) > 0
+    }
+
+    @Query("UPDATE audio_bookmarks SET label = :label, color = :color WHERE id = :bookmarkId AND is_deleted = 0")
+    suspend fun setAppearance(bookmarkId: Long, label: String, color: Int): Int
+
+    /** Returns the number of rows moved; 0 once the bookmark is no longer at [fromMs]..[fromEndMs]. */
+    @Query(
+        """
+        UPDATE audio_bookmarks SET position_ms = :toMs, end_position_ms = :toEndMs
+        WHERE id = :bookmarkId AND is_deleted = 0 AND position_ms = :fromMs AND end_position_ms IS :fromEndMs
+    """,
+    )
+    suspend fun moveFrom(bookmarkId: Long, fromMs: Long, fromEndMs: Long?, toMs: Long, toEndMs: Long?): Int
+
     /** Immediate, for a bookmark a trim cut away; the user's own deletes go through [setDeleted]. */
     @Delete
     suspend fun delete(bookmark: AudioBookmarkEntity)

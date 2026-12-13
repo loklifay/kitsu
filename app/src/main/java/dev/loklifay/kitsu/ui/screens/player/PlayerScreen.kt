@@ -1073,7 +1073,11 @@ fun PlayerScreen(
             trackId = track?.id,
             captureMark = bookmarksViewModel::captureMark,
             onAddBookmark = bookmarksViewModel::addBookmark,
-            onUpdateBookmark = bookmarksViewModel::updateBookmark,
+            onUpdateBookmark = { opened, edited ->
+                bookmarksViewModel.updateBookmark(opened, edited) {
+                    ToastManager.show(resources.getString(R.string.bookmark_time_kept), ToastType.WARNING)
+                }
+            },
             onDeleteBookmark = { bookmark ->
                 bookmarksViewModel.deleteBookmark(bookmark) { pending ->
                     ToastManager.undoable(

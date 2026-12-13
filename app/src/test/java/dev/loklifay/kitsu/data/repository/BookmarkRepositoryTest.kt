@@ -79,6 +79,45 @@ class BookmarkRepositoryTest {
     }
 
     @Test
+    fun `an edit saves everything while the bookmark is where the editor found it`() = runTest {
+        val opened = stored(AudioBookmarkEntity(trackId = 1, positionMs = 60_000, endPositionMs = 75_000))
+        val edited = opened.copy(label = "Drop", color = 7, positionMs = 65_000, endPositionMs = null)
+
+        assertTrue(dao.saveEdit(opened, edited))
+
+        assertEquals(edited, dao.getById(opened.id))
+    }
+
+    @Test
+    fun `an edit of a bookmark a trim has moved since keeps the new time`() = runTest {
+        val opened = stored(AudioBookmarkEntity(trackId = 1, positionMs = 60_000, endPositionMs = 75_000))
+        val moved = opened.copy(positionMs = 50_000, endPositionMs = 65_000)
+        dao.update(moved)
+
+        assertTrue(dao.saveEdit(opened, opened.copy(label = "Drop")))
+        assertEquals(moved.copy(label = "Drop"), dao.getById(opened.id))
+
+        assertFalse(dao.saveEdit(opened, opened.copy(label = "Intro", color = 7, positionMs = 61_000)))
+        assertEquals(moved.copy(label = "Intro", color = 7), dao.getById(opened.id))
+    }
+
+    @Test
+    fun `an edit does not bring back a deleted bookmark`() = runTest {
+        val hidden = stored(AudioBookmarkEntity(trackId = 1, positionMs = 1_000))
+        repository.softDelete(hidden.id)
+        val gone = stored(AudioBookmarkEntity(trackId = 1, positionMs = 2_000))
+        dao.delete(gone)
+
+        assertTrue(dao.saveEdit(hidden, hidden.copy(label = "Intro", positionMs = 5_000)))
+        assertTrue(dao.saveEdit(gone, gone.copy(label = "Drop", positionMs = 6_000)))
+
+        assertEquals(emptyList<AudioBookmarkEntity>(), dao.getAll())
+        assertEquals(listOf(hidden.copy(isDeleted = true)), dao.getForTrack(1))
+    }
+
+    private suspend fun stored(bookmark: AudioBookmarkEntity) = bookmark.copy(id = dao.insert(bookmark))
+
+    @Test
     fun `a bookmark for a track outside the library is not stored instead of breaking the foreign key`() = runTest {
         assertEquals(null, dao.insertForTrack(AudioBookmarkEntity(trackId = -1, positionMs = 1_000)))
 
