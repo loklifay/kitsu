@@ -26,6 +26,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -123,6 +124,34 @@ class ScanBatchWriteTest {
         val stored = requireNotNull(database.trackDao().getByFilePath(path(1)))
         assertEquals("Retagged", stored.title)
         assertEquals(1, database.trackStatsDao().getByTrackId(trackId)?.playCount)
+    }
+
+    @Test
+    fun `an artist dropped from the only credit that named them is gone after the rescan`() = runTest {
+        givenMediaStoreHolds(listOf(track(1).copy(artist = "Kavinsky feat. Lovefoxxx")))
+        scanner.scanLibrary(ScanRequest())
+        assertEquals(1, database.artistDao().getByName("Lovefoxxx")?.trackCount)
+
+        givenMediaStoreHolds(listOf(track(1).copy(artist = "Kavinsky", dateModified = MODIFIED_AT + 1_000L)))
+        scanner.scanLibrary(ScanRequest())
+
+        assertNull(database.artistDao().getByName("Lovefoxxx"))
+        assertEquals(1, database.artistDao().getByName("Kavinsky")?.trackCount)
+    }
+
+    @Test
+    fun `an artist dropped from one of two credits is recounted`() = runTest {
+        val featured = track(1).copy(artist = "Kavinsky feat. Lovefoxxx")
+        val other = track(2).copy(artist = "Lovefoxxx")
+        givenMediaStoreHolds(listOf(featured, other))
+        scanner.scanLibrary(ScanRequest())
+        assertEquals(2, database.artistDao().getByName("Lovefoxxx")?.trackCount)
+
+        // MediaStore omits the other track, so nothing else in this scan names the artist.
+        givenMediaStoreHolds(listOf(featured.copy(artist = "Kavinsky", dateModified = MODIFIED_AT + 1_000L)))
+        scanner.scanLibrary(ScanRequest())
+
+        assertEquals(1, database.artistDao().getByName("Lovefoxxx")?.trackCount)
     }
 
     @Test

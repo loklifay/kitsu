@@ -9,6 +9,7 @@ import dev.loklifay.kitsu.data.datastore.ScannerPreferences
 import dev.loklifay.kitsu.data.datastore.UserPreferencesRepository
 import dev.loklifay.kitsu.data.local.KitsuDatabase
 import dev.loklifay.kitsu.data.local.RoomTransactionRunner
+import dev.loklifay.kitsu.data.local.dao.TrackDao
 import dev.loklifay.kitsu.data.scanner.AlbumTagProbe
 import dev.loklifay.kitsu.data.scanner.FileSystemScanner
 import dev.loklifay.kitsu.data.scanner.MediaStoreScanner
@@ -77,11 +78,14 @@ class ScanRowRemovalTest {
         musicDir.deleteRecursively()
     }
 
-    private fun scannerOf(fileSystemScanner: FileSystemScanner = mockk(relaxed = true)) = MediaScannerService(
+    private fun scannerOf(
+        fileSystemScanner: FileSystemScanner = mockk(relaxed = true),
+        trackDao: TrackDao = database.trackDao(),
+    ) = MediaScannerService(
         mediaStoreScanner = mediaStoreScanner,
         fileSystemScanner = fileSystemScanner,
         artworkCacheService = artworkCacheService,
-        trackDao = database.trackDao(),
+        trackDao = trackDao,
         trackSilenceDao = database.trackSilenceDao(),
         albumDao = database.albumDao(),
         folderDao = database.folderDao(),
@@ -115,6 +119,29 @@ class ScanRowRemovalTest {
 
         assertNull(database.trackDao().getByFilePath(file.absolutePath))
         assertEquals(1, result.tracksRemoved)
+    }
+
+    @Test
+    fun `a track trimmed to fit while the prune was choosing keeps its row and plays`() = runTest {
+        val mix = audioFile("mix.mp3")
+        givenMediaStoreHolds(scanned(mix, durationMs = 12 * 60_000L))
+        scannerOf().scanLibrary(ScanRequest())
+        val trackId = requireNotNull(database.trackDao().getByFilePath(mix.absolutePath)).id
+        database.trackStatsDao().incrementPlayCount(trackId, timestamp = 42L)
+        val trimming = object : TrackDao by database.trackDao() {
+            override suspend fun getIdsOutsideDurationRange(minDurationMs: Long, maxDurationMs: Long): List<Long> =
+                database.trackDao().getIdsOutsideDurationRange(minDurationMs, maxDurationMs).also {
+                    val row = requireNotNull(database.trackDao().getTrackById(trackId))
+                    database.trackDao().update(row.copy(duration = 8 * 60_000L))
+                }
+        }
+
+        givenMediaStoreHolds()
+        val result = scannerOf(trackDao = trimming).quickRescan(ScanRequest(maxDurationMs = MAX_MS))
+
+        assertEquals(0, result.tracksRemoved)
+        assertNotNull(database.trackDao().getTrackById(trackId))
+        assertEquals(1, database.trackStatsDao().getByTrackId(trackId)?.playCount)
     }
 
     @Test

@@ -47,6 +47,13 @@ interface ArtistDao {
     @Query("DELETE FROM artists WHERE NOT EXISTS (SELECT 1 FROM track_artists ta WHERE ta.artist_id = artists.id)")
     suspend fun deleteOrphans(): Int
 
+    /** [deleteOrphans] among [artistIds] only. A running scan may hold an artist it has not linked yet. */
+    @Query(
+        "DELETE FROM artists WHERE id IN (:artistIds) " +
+            "AND NOT EXISTS (SELECT 1 FROM track_artists ta WHERE ta.artist_id = artists.id)",
+    )
+    suspend fun deleteOrphansAmong(artistIds: List<Long>): Int
+
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertLinks(links: List<TrackArtistEntity>)
 

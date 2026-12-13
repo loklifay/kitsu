@@ -2,6 +2,7 @@ package dev.loklifay.kitsu.domain.service
 
 import dev.loklifay.kitsu.data.AlbumIdentity
 import dev.loklifay.kitsu.data.LibraryGraphWriter
+import dev.loklifay.kitsu.data.RetagOrigin
 import dev.loklifay.kitsu.data.local.TransactionRunner
 import dev.loklifay.kitsu.data.local.dao.AlbumDao
 import dev.loklifay.kitsu.data.local.dao.CueRowState
@@ -118,6 +119,7 @@ class MediaScannerService @Inject constructor(
             if (token.cancelled) return@withContext ScanResult()
 
             val read = libraryTracksOf(mergeAndDeduplicate(mediaStoreTracks, folderScan.tracks), request)
+                .keepingCutImages(fingerprints)
 
             val result = persistToDatabase(read, fingerprints, token, forceUpdateMetadata, foldersAsAlbums)
             retryArtworkOfUnopened(folderScan.unchangedPaths.mapNotNull { fingerprints[TrackKey(it, 0)] }, token)
@@ -168,18 +170,19 @@ class MediaScannerService @Inject constructor(
     )
 
     /**
-     * Duration filters apply per cut track, so scan and prune agree row by row. A file read with a known length
-     * counts as read even when no track of it passes: its rows are reconciled to none.
+     * Duration filters apply per cut track.
+     * A file whose tracks are known counts as read even when none of them passes.
      */
     private fun libraryTracksOf(scanned: List<ScannedTrackData>, request: ScanRequest): LibraryRead {
         val tagged = scanned.map(ScannedTrackData::withHiddenTags)
-        val admitted = (if (request.readCueSheets) cueSplitter.split(tagged) else tagged).filter { track ->
+        val cut = if (request.readCueSheets) cueSplitter.split(tagged) else tagged
+        val admitted = cut.filter { track ->
             track.duration >= request.minDurationMs &&
                 (request.maxDurationMs <= 0 || track.duration <= request.maxDurationMs)
         }
-        // A zero length says nothing about the file, so its rows are not reconciled against it.
-        val measured = scanned.filter { it.duration > 0 }
-        return LibraryRead(admitted, (measured + admitted).mapTo(HashSet()) { it.filePath })
+        val broken = cut.filter { it.brokenSheet }.mapTo(HashSet()) { it.filePath }
+        val measured = scanned.filter { it.duration > 0 }.mapTo(HashSet()) { it.filePath }
+        return LibraryRead(admitted, measured - broken)
     }
 
     fun cancelScan() {
@@ -226,9 +229,10 @@ class MediaScannerService @Inject constructor(
             val read = libraryTracksOf(mergeAndDeduplicate(fromMediaStore, fromFolders), request)
 
             val result = if (read.tracks.isNotEmpty()) {
+                val fingerprints = loadFingerprints(read.tracks.map { it.filePath })
                 persistToDatabase(
-                    read,
-                    loadFingerprints(read.tracks.map { it.filePath }),
+                    read.keepingCutImages(fingerprints),
+                    fingerprints,
                     token,
                     foldersAsAlbums = request.foldersAsAlbums,
                 )
@@ -269,7 +273,7 @@ class MediaScannerService @Inject constructor(
     suspend fun scanSingleFile(filePath: String, request: ScanRequest): Boolean {
         val fingerprints = loadFingerprints(listOf(File(filePath).absolutePath))
         val data = fileSystemScanner.scanSingleFile(filePath, request) ?: return false
-        val read = libraryTracksOf(listOf(data), request)
+        val read = libraryTracksOf(listOf(data), request).keepingCutImages(fingerprints)
         if (read.tracks.isEmpty() && fingerprints.isEmpty()) return false
         persistToDatabase(
             read,
@@ -302,11 +306,12 @@ class MediaScannerService @Inject constructor(
         read
     }
 
-    /** An image a sheet does not fit stays whole without being read again on every check. */
+    /** An image whose sheet does not fit or is broken is not reread on every check. */
     private fun List<CueRowState>.disagreeWith(binding: CueBinding?): Boolean {
         val cutBy = firstOrNull { it.cueTrack > 0 }?.cueSheet
         return when {
             binding == null -> cutBy != null
+            binding.sheet.isBroken -> false
             cutBy == null -> binding.cuts(first().duration)
             else -> cutBy != binding.sheetPath || isNewerFileDate(binding.sheetModified, maxOf { it.dateModified })
         }
@@ -350,8 +355,8 @@ class MediaScannerService @Inject constructor(
 
         val folderIdCache = mutableMapOf<String, Long>()
         val albumIdCache = mutableMapOf<String, Long>()
-        // Albums rewritten tracks may have left, so their counts are refreshed along with the new ones.
-        val previousAlbumIds = mutableSetOf<Long>()
+        // Albums and artists the rewritten tracks may have left; their counts are refreshed too.
+        var previous = RetagOrigin()
         val artistIdCache = mutableMapOf<String, Long>()
         // The artists each pending new row credits, in the order of the rows, linked once their ids are known.
         val pendingInsertArtists = mutableListOf<List<Long>>()
@@ -378,7 +383,9 @@ class MediaScannerService @Inject constructor(
                 pendingInsertArtists.clear()
             }
             if (pendingUpdates.isNotEmpty()) {
-                tracksUpdated += writeUpdates(pendingUpdates, previousAlbumIds)
+                val (updated, origin) = writeUpdates(pendingUpdates)
+                tracksUpdated += updated
+                previous += origin
                 pendingUpdates.clear()
             }
             if (staleSilence.isNotEmpty()) {
@@ -455,7 +462,7 @@ class MediaScannerService @Inject constructor(
         // Only a finished run has seen every track each file now makes.
         val superseded = if (finished) dropSupersededRows(read, fingerprints) else 0
 
-        graphWriter.refreshCounts(albumIdCache.values + previousAlbumIds, artistIdCache.values, folderIdCache.values)
+        graphWriter.onTracksScanned(albumIdCache.values, artistIdCache.values, folderIdCache.values, previous)
         if (superseded > 0) graphWriter.onTracksRemoved()
 
         return ScanResult(
@@ -466,14 +473,23 @@ class MediaScannerService @Inject constructor(
     }
 
     /**
-     * Rows of the files just read that those files no longer make: the whole image once a sheet cuts
-     * it, the sheet's tracks once it is gone, a track the sheet dropped, a file the filters now refuse.
+     * Drops rows the files just read no longer make: a cut image, tracks of a removed sheet, filtered files.
+     * A row that moved or was rewritten since stays, as in [deleteMissing].
      */
     private suspend fun dropSupersededRows(read: LibraryRead, fingerprints: Map<TrackKey, ScanFingerprint>): Int {
         val made = read.tracks.mapTo(HashSet()) { TrackKey(it.filePath, it.cueTrack) }
-        val superseded = fingerprints.values.filter { it.filePath in read.paths && it.key !in made }.map { it.id }
-        superseded.chunked(DELETE_CHUNK_SIZE).forEach { trackDao.deleteByIds(it) }
-        return superseded.size
+        return fingerprints.values.filter { it.filePath in read.paths && it.key !in made }
+            .groupBy { it.filePath }.entries.chunked(HELD_CHUNK_SIZE)
+            .sumOf { files ->
+                val rows = files.flatMap { it.value }.associateBy { it.id }
+                fileMutations.ofAll(files.map { File(it.key) }) {
+                    transactions.inTransaction {
+                        trackDao.getTracksIn(rows.keys).filter { rows.getValue(it.id).isOf(it) }
+                            .chunked(DELETE_CHUNK_SIZE)
+                            .sumOf { chunk -> trackDao.deleteByIds(chunk.map { it.id }) }
+                    }
+                }
+            }
     }
 
     /** Per-file lookups for a handful of files, one table projection otherwise. */
@@ -561,27 +577,25 @@ class MediaScannerService @Inject constructor(
         )
 
     /**
-     * Puts the rescanned tags onto each row as it is now, so a flag set during the scan stays. A row that
-     * moved, was rewritten or went away since the scan began is left to the next scan.
+     * Writes the rescanned tags onto each row as it is now, so flags set during the scan stay.
+     * Returns the number of rows written and the albums and artists they had.
      */
-    private suspend fun writeUpdates(pending: List<PendingUpdate>, previousAlbumIds: MutableSet<Long>): Int =
+    private suspend fun writeUpdates(pending: List<PendingUpdate>): Pair<Int, RetagOrigin> =
         transactions.inTransaction {
             val current = trackDao.getTracksByIds(pending.map { it.id }).associateBy { it.id }
             val applied = pending.mapNotNull { update ->
-                current[update.id]
-                    ?.takeIf { it.filePath == update.data.filePath && it.cueTrack == update.data.cueTrack }
-                    ?.takeIf { it.dateModified == update.expectedDateModified }
-                    ?.let { row -> update to row }
+                current[update.id]?.takeIf(update.existing::isOf)?.let { row -> update to row }
             }
-            if (applied.isEmpty()) return@inTransaction 0
-            applied.forEach { (_, row) -> row.albumId?.let(previousAlbumIds::add) }
+            if (applied.isEmpty()) return@inTransaction 0 to RetagOrigin()
+            val origin = graphWriter.originOf(applied.map { (update, _) -> update.id })
             trackDao.updateAll(
                 applied.map { (update, row) ->
-                    updatedTrack(row, update.data, update.albumId, update.folderId, update.artworkUri)
+                    val kept = row.withoutRemovedTags(update.data)
+                    updatedTrack(kept, update.data, update.albumId, update.folderId, update.artworkUri)
                 },
             )
             graphWriter.linkArtists(applied.associate { (update, _) -> update.id to update.artistIds })
-            applied.size
+            applied.size to origin
         }
 
     /** The rescanned tags over the existing row, which keeps its play count and resume point. */
@@ -632,7 +646,9 @@ class MediaScannerService @Inject constructor(
         val dropped = outOfScope.chunked(DELETE_CHUNK_SIZE).sumOf { trackDao.deleteByFilePaths(it) } +
             deleteMissing(missing)
         val outsideFilters = trackDao.getIdsOutsideDurationRange(request.minDurationMs, request.maxDurationMs)
-        val filteredOut = outsideFilters.chunked(DELETE_CHUNK_SIZE).sumOf { trackDao.deleteByIds(it) }
+        val filteredOut = outsideFilters.chunked(DELETE_CHUNK_SIZE).sumOf {
+            trackDao.deleteOutsideDurationRange(it, request.minDurationMs, request.maxDurationMs)
+        }
         val removed = dropped + filteredOut
 
         graphWriter.addFolderAncestors()
@@ -672,9 +688,9 @@ class MediaScannerService @Inject constructor(
         }
     }
 
-    /** [expectedDateModified] is the row's date before the file was read; an edit since then moved it. */
+    /** [existing] is the row as it was before the file was read. */
     private class PendingUpdate(
-        existing: ScanFingerprint,
+        val existing: ScanFingerprint,
         val data: ScannedTrackData,
         val albumId: Long?,
         val folderId: Long?,
@@ -682,11 +698,20 @@ class MediaScannerService @Inject constructor(
         val artistIds: List<Long>,
     ) {
         val id = existing.id
-        val expectedDateModified = existing.dateModified
     }
 
-    /** What a run admits, and every file it read whole, admitted or not. */
-    private class LibraryRead(val tracks: List<ScannedTrackData>, val paths: Set<String>)
+    /** [paths] are the files whose tracks are known, admitted or not. */
+    private class LibraryRead(val tracks: List<ScannedTrackData>, val paths: Set<String>) {
+        /**
+         * A file of unknown length or with a broken sheet arrives whole.
+         * If the library already holds it cut, it gains no row for the whole.
+         */
+        fun keepingCutImages(fingerprints: Map<TrackKey, ScanFingerprint>): LibraryRead {
+            if (tracks.all { it.filePath in paths }) return this
+            val cut = fingerprints.values.filter { it.cueTrack > 0 }.mapTo(HashSet()) { it.filePath }
+            return LibraryRead(tracks.filter { it.filePath in paths || it.filePath !in cut }, paths)
+        }
+    }
 
     /** What [pruneLibrary] took away, plus every path the library held before it ran. */
     private data class PruneResult(val removed: Int, val knownPaths: Set<String>)
@@ -733,4 +758,19 @@ class MediaScannerService @Inject constructor(
             )
         }
     }
+}
+
+/**
+ * MediaStore misses tags a file has, so a scan's null keeps the row's value.
+ * For a cue track a null is a removed tag, unless the source could not report it.
+ */
+private fun TrackEntity.withoutRemovedTags(data: ScannedTrackData): TrackEntity = if (data.cue == null) {
+    this
+} else {
+    copy(
+        genre = genre.takeIf { data.genreUnread },
+        year = null,
+        discNumber = discNumber.takeIf { data.discUnread },
+        composer = null,
+    )
 }

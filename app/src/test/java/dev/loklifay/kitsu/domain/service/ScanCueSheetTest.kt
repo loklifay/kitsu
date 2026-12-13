@@ -23,10 +23,17 @@ import io.mockk.coJustRun
 import io.mockk.every
 import io.mockk.mockk
 import java.io.File
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
@@ -48,6 +55,11 @@ class ScanCueSheetTest {
     private lateinit var sheet: File
     private lateinit var mediaStoreScanner: MediaStoreScanner
     private lateinit var scanner: MediaScannerService
+    private val fileMutations = FileMutations()
+    private val artworkCacheService = mockk<ArtworkCacheService> {
+        every { extractAndCache(any()) } returns null
+        coJustRun { deleteUnreferenced() }
+    }
 
     @Before
     fun setUp() {
@@ -71,10 +83,7 @@ class ScanCueSheetTest {
     private fun scannerOf(fileSystemScanner: FileSystemScanner) = MediaScannerService(
         mediaStoreScanner = mediaStoreScanner,
         fileSystemScanner = fileSystemScanner,
-        artworkCacheService = mockk<ArtworkCacheService> {
-            every { extractAndCache(any()) } returns null
-            coJustRun { deleteUnreferenced() }
-        },
+        artworkCacheService = artworkCacheService,
         trackDao = database.trackDao(),
         trackSilenceDao = database.trackSilenceDao(),
         albumDao = database.albumDao(),
@@ -94,7 +103,7 @@ class ScanCueSheetTest {
         albumTagProbe = mockk<AlbumTagProbe>(relaxed = true),
         cueSplitter = CueSplitter(),
         transactions = RoomTransactionRunner(database),
-        fileMutations = FileMutations(),
+        fileMutations = fileMutations,
     )
 
     @After
@@ -287,6 +296,162 @@ class ScanCueSheetTest {
         assertEquals(listOf(1, 2), database.trackDao().getAllByFilePath(image.absolutePath).map { it.cueTrack })
     }
 
+    @Test
+    fun `an image moved away while its new sheet was being read keeps its row and plays`() = runTest {
+        val trackId = givenWholeImagePlayedOnce()
+        val moved = File(musicDir, "Moved/image.flac")
+        sheet.writeText(sheetText("Song A", "Song B", "Song C"))
+        every { artworkCacheService.extractAndCache(any()) } answers {
+            runBlocking { database.trackDao().moveFile(trackId, moved, folderId = null) }
+            null
+        }
+
+        val result = scanner.scanLibrary(ScanRequest())
+
+        assertEquals(0, result.tracksRemoved)
+        assertKept(trackId, moved)
+    }
+
+    @Test
+    fun `an image whose move is not finished when the scan gets to it keeps its row and plays`() = runTest {
+        val trackId = givenWholeImagePlayedOnce()
+        val moved = File(musicDir, "Moved/image.flac").also { it.parentFile?.mkdirs() }
+        sheet.writeText(sheetText("Song A", "Song B", "Song C"))
+        val renamed = CompletableDeferred<Unit>()
+        val rowMayFollow = CompletableDeferred<Unit>()
+        val sheetRead = CompletableDeferred<Unit>()
+        every { artworkCacheService.extractAndCache(any()) } answers {
+            sheetRead.complete(Unit)
+            runBlocking { renamed.await() }
+            null
+        }
+        val move = async(Dispatchers.IO) {
+            sheetRead.await()
+            fileMutations.ofAll(listOf(image, moved)) {
+                image.renameTo(moved)
+                renamed.complete(Unit)
+                rowMayFollow.await()
+                database.trackDao().moveFile(trackId, moved, folderId = null)
+            }
+        }
+
+        val scan = async(Dispatchers.IO) { scanner.scanLibrary(ScanRequest()) }
+        val finishedEarly = withContext(Dispatchers.Default) { withTimeoutOrNull(WAIT_MS) { scan.await() } }
+        rowMayFollow.complete(Unit)
+        move.await()
+        scan.await()
+
+        assertNull(finishedEarly)
+        assertKept(trackId, moved)
+    }
+
+    @Test
+    fun `an image whose length is not known keeps the tracks it was cut into`() = runTest {
+        sheet.writeText(sheetText("Song A", "Song B", "Song C"))
+        scanner.scanLibrary(ANY_LENGTH)
+        val ids = imageRows().map { it.id }
+
+        every { mediaStoreScanner.scan(any(), any()) } returns listOf(scannedImage().copy(duration = 0L))
+        val result = scanner.scanLibrary(ANY_LENGTH.copy(forceUpdateMetadata = true))
+
+        assertEquals(0, result.tracksRemoved)
+        assertEquals(0, result.tracksAdded)
+        assertEquals(ids, imageRows().map { it.id })
+    }
+
+    @Test
+    fun `a new file of unknown length is added whole`() = runTest {
+        every { mediaStoreScanner.scan(any(), any()) } returns listOf(scannedImage().copy(duration = 0L))
+
+        scanner.scanLibrary(ANY_LENGTH)
+
+        assertEquals(listOf(0), imageRows().map { it.cueTrack })
+    }
+
+    @Test
+    fun `a track number below one costs neither the image its tracks nor the other files their scan`() = runTest {
+        sheet.writeText(sheetText("Song A", "Song B", "Song C"))
+        scanner.scanLibrary(ScanRequest())
+        val ids = imageRows().map { it.id }
+        val song = File(musicDir, "song.mp3").also { it.writeText("x") }
+        givenBrokenSheet()
+
+        every { mediaStoreScanner.scan(any(), any()) } returns
+            listOf(scannedImage(), scannedImage().copy(filePath = song.absolutePath, fileName = song.name))
+        val result = scanner.scanLibrary(ScanRequest())
+
+        assertEquals(1, result.tracksAdded)
+        assertEquals(ids, imageRows().map { it.id })
+        assertNotNull(database.trackDao().getByFilePath(song.absolutePath))
+    }
+
+    @Test
+    fun `a new image beside a sheet with a track number below one comes in whole`() = runTest {
+        givenBrokenSheet()
+
+        scanner.quickRescan(ScanRequest())
+
+        assertEquals(listOf(0), imageRows().map { it.cueTrack })
+    }
+
+    @Test
+    fun `a sheet that broke is not read again on every check`() = runTest {
+        givenImageDuration()
+        sheet.writeText(sheetText("Song A", "Song B", "Song C"))
+        scanner.scanLibrary(ScanRequest())
+        givenBrokenSheet()
+
+        assertEquals(0, scannerOf(FileSystemScanner()).refreshCueSheets(ScanRequest()))
+    }
+
+    @Test
+    fun `what was removed from a sheet and is not in its image leaves the tracks`() = runTest {
+        sheet.writeText(ALBUM_REMARKS + sheetText("Song A", "Song B", "Song C"))
+        scanner.scanLibrary(ScanRequest())
+        assertEquals(listOf("Rock", 2000, 2, "Цой"), imageRows().first().let { it.sheetTags() })
+
+        sheet.writeText(sheetText("Song A", "Song B", "Song C"))
+        sheet.setLastModified(sheet.lastModified() + 10_000L)
+        scanner.scanLibrary(ScanRequest())
+
+        assertEquals(listOf(null, null, null, null), imageRows().first().sheetTags())
+    }
+
+    @Test
+    fun `what the source of the image's tags cannot report stays on the tracks`() = runTest {
+        sheet.writeText(ALBUM_REMARKS + sheetText("Song A", "Song B", "Song C"))
+        scanner.scanLibrary(ScanRequest())
+
+        sheet.writeText(sheetText("Song A", "Song B", "Song C"))
+        sheet.setLastModified(sheet.lastModified() + 10_000L)
+        every { mediaStoreScanner.scan(any(), any()) } returns
+            listOf(scannedImage().copy(genreUnread = true, discUnread = true))
+        scanner.scanLibrary(ScanRequest())
+
+        assertEquals(listOf("Rock", null, 2, null), imageRows().first().sheetTags())
+    }
+
+    private fun TrackEntity.sheetTags() = listOf(genre, year, discNumber, composer)
+
+    private suspend fun imageRows() = database.trackDao().getAllByFilePath(image.absolutePath)
+
+    private suspend fun givenWholeImagePlayedOnce(): Long {
+        scanner.scanLibrary(ScanRequest())
+        val trackId = requireNotNull(database.trackDao().getByFilePath(image.absolutePath)).id
+        database.trackStatsDao().incrementPlayCount(trackId, timestamp = 42L)
+        return trackId
+    }
+
+    private suspend fun assertKept(trackId: Long, moved: File) {
+        assertEquals(moved.absolutePath, database.trackDao().getTrackById(trackId)?.filePath)
+        assertEquals(1, database.trackStatsDao().getByTrackId(trackId)?.playCount)
+    }
+
+    private fun givenBrokenSheet() {
+        sheet.writeText(sheetText("Song A", "Song B", "Song C").replace("TRACK 01", "TRACK 00"))
+        sheet.setLastModified(sheet.lastModified() + 10_000L)
+    }
+
     private fun givenImageDuration() = ShadowMediaMetadataRetriever.addMetadata(
         image.absolutePath,
         MediaMetadataRetriever.METADATA_KEY_DURATION,
@@ -319,5 +484,11 @@ class ScanCueSheetTest {
     private companion object {
         /** Long enough for the last track to pass a ten-minute maximum only if it is not the whole image. */
         const val IMAGE_LENGTH_MS = 20 * 60_000L
+
+        /** Long enough for an unguarded delete to finish. */
+        const val WAIT_MS = 1_000L
+
+        val ANY_LENGTH = ScanRequest(minDurationMs = 0L)
+        const val ALBUM_REMARKS = "REM GENRE Rock\nREM DATE 2000\nREM DISCNUMBER 2\nSONGWRITER \"Цой\"\n"
     }
 }

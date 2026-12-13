@@ -172,6 +172,9 @@ class MediaStoreScanner @Inject constructor(@param:ApplicationContext private va
             folderPath = folderPath,
             dateModified = cursor.getLong(columns.dateModified) * MILLIS_PER_SECOND,
             albumMayBeFolderName = album != null && album == file.parentFile?.name,
+            genreUnread = columns.genre < 0,
+            // The track column also holds the disc and is empty for a file with a disc and no track.
+            discUnread = trackRaw <= 0,
         )
     }
 

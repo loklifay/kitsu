@@ -172,6 +172,17 @@ class LibraryGraphWriter @Inject constructor(
             }
         }
 
+    /** [previous] holds the albums and artists the rewritten rows pointed at before. */
+    suspend fun onTracksScanned(
+        albumIds: Collection<Long>,
+        artistIds: Collection<Long>,
+        folderIds: Collection<Long>,
+        previous: RetagOrigin,
+    ) = transactions.inTransaction {
+        (previous.artistIds - artistIds.toSet()).chunked(SQL_BIND_CHUNK).forEach { artistDao.deleteOrphansAmong(it) }
+        refreshCounts(previous.albumIds + albumIds, previous.artistIds + artistIds, folderIds)
+    }
+
     suspend fun fillMissingAlbumYears(albumIds: Collection<Long>) =
         albumIds.distinct().chunked(SQL_BIND_CHUNK).forEach { albumDao.fillMissingYears(it) }
 
@@ -379,4 +390,6 @@ data class AlbumIdentity(
 )
 
 /** Where a set of retagged tracks pointed before the edit, so those rows get recounted too. */
-data class RetagOrigin(val artistIds: Set<Long> = emptySet(), val albumIds: Set<Long> = emptySet())
+data class RetagOrigin(val artistIds: Set<Long> = emptySet(), val albumIds: Set<Long> = emptySet()) {
+    operator fun plus(other: RetagOrigin) = RetagOrigin(artistIds + other.artistIds, albumIds + other.albumIds)
+}

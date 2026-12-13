@@ -13,15 +13,23 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * Replaces each scanned file a cue sheet describes with the tracks it cuts it into; the image's own row is
- * not kept. A file whose sheet does not fit (under two tracks, or one starting past its end) stays one track.
+ * Replaces each scanned file a cue sheet describes with the tracks it is cut into.
+ * A file whose sheet does not fit or is broken ([ScannedTrackData.brokenSheet]) stays one track.
  */
 @Singleton
 class CueSplitter @Inject constructor() {
 
     fun split(tracks: List<ScannedTrackData>): List<ScannedTrackData> {
         val sheets = CueSheetIndex()
-        return tracks.flatMap { track -> sheets.bindingFor(track.filePath)?.let(track::splitBy) ?: listOf(track) }
+        return tracks.flatMap { track ->
+            val binding = sheets.bindingFor(track.filePath)
+            if (binding?.sheet?.isBroken == true) {
+                KitsuLog.w(TAG, "Broken track number in ${binding.sheetPath}", category = ErrorCategory.SCANNER)
+                listOf(track.copy(brokenSheet = true))
+            } else {
+                binding?.let(track::splitBy) ?: listOf(track)
+            }
+        }
     }
 }
 
@@ -64,6 +72,7 @@ private fun CueTrack.composerIn(sheet: CueSheet): String? = songwriter ?: sheet.
 fun CueBinding.cuts(durationMs: Long): Boolean = tracksWithin(durationMs).size >= MIN_SPLIT_TRACKS
 
 private fun CueBinding.tracksWithin(durationMs: Long): List<CueTrack> = tracks
+    .takeUnless { sheet.isBroken }.orEmpty()
     .filter { it.startUs < durationMs * MICROS_PER_MILLI }
     .distinctBy { it.number }
     .sortedBy { it.startUs }
@@ -101,15 +110,20 @@ class CueSheetIndex {
                 val target = matchAudio(entry.name, sheetFile, sheet.files.size, audio) ?: continue
                 val binding = CueBinding(sheetFile.path, sheetFile.lastModified(), sheet, entry.tracks)
                 val claimed = bindings[target]
-                val takesOver = claimed != null &&
-                    namedAfter(sheetFile, target) && !namedAfter(File(claimed.sheetPath), target)
-                if (claimed == null || takesOver) {
+                if (claimed == null || binding.isBetterThan(claimed, target)) {
                     bindings[target] = binding
                 }
             }
         }
         return bindings
     }
+
+    private fun CueBinding.isBetterThan(other: CueBinding, target: String): Boolean =
+        if (sheet.isBroken == other.sheet.isBroken) {
+            namedAfter(File(sheetPath), target) && !namedAfter(File(other.sheetPath), target)
+        } else {
+            other.sheet.isBroken
+        }
 
     private fun matchAudio(referenced: String, sheetFile: File, entries: Int, audio: List<String>): String? {
         val name = referenced.substringAfterLast('/').substringAfterLast('\\')
@@ -131,8 +145,8 @@ class CueSheetIndex {
     }
 }
 
-/** A `.cue` file parsed, whatever charset it was written in; null when unreadable or not a sheet. */
-fun readCueSheetFile(file: File): CueSheet? = readCueText(file)?.let { parseCueSheet(it.text) }
+/** A parsed `.cue` file in any charset, broken sheets included; null when unreadable or not a sheet. */
+fun readCueSheetFile(file: File): CueSheet? = readCueText(file)?.let { parseCueSheetAsWritten(it.text) }
 
 /** How a `.cue` file is stored, as the reader decided it; null when unreadable. */
 fun readCueSheetEncoding(file: File): CueEncoding? = readCueText(file)?.encoding

@@ -83,7 +83,7 @@ class ExtendedTagsSyncTest {
 
         val found = FileExtendedTags(BACH, MusicBrainzIds(recordingId = RECORDING))
 
-        sync.store(listOf(ExtendedRead(id, MODIFIED, found)))
+        sync.store(listOf(ExtendedRead(id, PATH, MODIFIED, found)))
 
         val row = requireNotNull(database.trackDao().getTrackById(id))
         assertEquals("Johann Sebastian Bach", row.composer)
@@ -97,7 +97,7 @@ class ExtendedTagsSyncTest {
 
         val found = FileExtendedTags(BACH, MusicBrainzIds(recordingId = RECORDING))
 
-        sync.store(listOf(ExtendedRead(id, MODIFIED - 1, found)))
+        sync.store(listOf(ExtendedRead(id, PATH, MODIFIED - 1, found)))
 
         val row = requireNotNull(database.trackDao().getTrackById(id))
         assertNull(row.composer)
@@ -106,13 +106,29 @@ class ExtendedTagsSyncTest {
     }
 
     @Test
+    fun `tags of a file that took the path of a moved track are not the track's`() = runTest {
+        val id = givenTrack()
+        database.trackDao().moveFile(id, File(pathOf("moved.flac")), folderId = null)
+
+        val found = FileExtendedTags(BACH, MusicBrainzIds(recordingId = RECORDING))
+
+        sync.store(listOf(ExtendedRead(id, PATH, MODIFIED, found)))
+
+        val row = requireNotNull(database.trackDao().getTrackById(id))
+        assertNull(row.composer)
+        assertNull(row.extendedTagsModified)
+        assertNull(database.trackMusicBrainzDao().get(id))
+        assertEquals(listOf(id), database.trackDao().getExtendedTagsPending("", 10).map { it.id })
+    }
+
+    @Test
     fun `an unreadable file is stamped so the pass does not retry it, and keeps what it had`() = runTest {
         val id = givenTrack()
-        sync.store(listOf(ExtendedRead(id, MODIFIED, FileExtendedTags(BACH, MusicBrainzIds()))))
+        sync.store(listOf(ExtendedRead(id, PATH, MODIFIED, FileExtendedTags(BACH, MusicBrainzIds()))))
         val stored = requireNotNull(database.trackDao().getTrackById(id))
         database.trackDao().update(stored.copy(dateModified = MODIFIED + 1))
 
-        sync.store(listOf(ExtendedRead(id, MODIFIED + 1, found = null)))
+        sync.store(listOf(ExtendedRead(id, PATH, MODIFIED + 1, found = null)))
 
         val row = requireNotNull(database.trackDao().getTrackById(id))
         assertEquals(MODIFIED + 1, row.extendedTagsModified)
@@ -124,7 +140,7 @@ class ExtendedTagsSyncTest {
         val id = givenTrack(album = "Neon Orchard")
         graphWriter.onTracksRetagged(listOf(id), RetagOrigin())
 
-        sync.store(listOf(ExtendedRead(id, MODIFIED, FileExtendedTags(BACH, MusicBrainzIds(), year = 2023))))
+        sync.store(listOf(ExtendedRead(id, PATH, MODIFIED, FileExtendedTags(BACH, MusicBrainzIds(), year = 2023))))
 
         val row = requireNotNull(database.trackDao().getTrackById(id))
         assertEquals(2023, row.year)
@@ -140,7 +156,12 @@ class ExtendedTagsSyncTest {
         dao.update(requireNotNull(dao.getTrackById(cue)).copy(year = 1999, cueTrack = 2))
 
         val found = FileExtendedTags(BACH, MusicBrainzIds(), year = 2023)
-        sync.store(listOf(ExtendedRead(plain, MODIFIED, found), ExtendedRead(cue, MODIFIED, found)))
+        sync.store(
+            listOf(
+                ExtendedRead(plain, PATH, MODIFIED, found),
+                ExtendedRead(cue, pathOf("image.flac"), MODIFIED, found),
+            ),
+        )
 
         assertEquals(2023, dao.getTrackById(plain)?.year)
         assertEquals(1999, dao.getTrackById(cue)?.year)
@@ -150,7 +171,7 @@ class ExtendedTagsSyncTest {
     fun `a composer read from the file is found by search`() = runTest {
         val id = givenTrack()
 
-        sync.store(listOf(ExtendedRead(id, MODIFIED, FileExtendedTags(BACH, MusicBrainzIds()))))
+        sync.store(listOf(ExtendedRead(id, PATH, MODIFIED, FileExtendedTags(BACH, MusicBrainzIds()))))
 
         assertEquals(listOf(id), database.trackDao().searchFtsIds("bach*"))
         assertEquals(listOf(id), database.trackDao().searchFtsIds("composer:sebastian*"))
@@ -162,7 +183,7 @@ class ExtendedTagsSyncTest {
         graphWriter.onTracksRetagged(listOf(id), RetagOrigin())
         val sorted = ExtendedTags(artistSort = "Beatles, The", albumSort = "White Album, The")
 
-        sync.store(listOf(ExtendedRead(id, MODIFIED, FileExtendedTags(sorted, MusicBrainzIds()))))
+        sync.store(listOf(ExtendedRead(id, PATH, MODIFIED, FileExtendedTags(sorted, MusicBrainzIds()))))
 
         assertEquals("beatles, the", database.trackDao().getTrackById(id)?.artistKey)
         val artist = requireNotNull(database.artistDao().getByName("The Beatles"))
@@ -180,7 +201,7 @@ class ExtendedTagsSyncTest {
 
         val found = FileExtendedTags(ExtendedTags(artistSort = "Weeknd, The"), MusicBrainzIds())
 
-        sync.store(listOf(ExtendedRead(id, MODIFIED, found)))
+        sync.store(listOf(ExtendedRead(id, PATH, MODIFIED, found)))
 
         assertNull(database.artistDao().getByName("Daft Punk")?.nameSort)
         assertNull(database.artistDao().getByName("The Weeknd")?.nameSort)
@@ -206,6 +227,8 @@ class ExtendedTagsSyncTest {
         assertEquals(128, reads.single().found?.tags?.bpm)
     }
 
+    private fun pathOf(name: String) = "/storage/emulated/0/Music/$name"
+
     private suspend fun givenTrack(
         artist: String = "Various",
         album: String? = null,
@@ -216,7 +239,7 @@ class ExtendedTagsSyncTest {
             artist = artist,
             album = album,
             duration = 200_000L,
-            filePath = "/storage/emulated/0/Music/$name",
+            filePath = pathOf(name),
             fileName = name,
             fileSize = 1024L,
             dateModified = MODIFIED,
@@ -224,6 +247,7 @@ class ExtendedTagsSyncTest {
     )
 
     private companion object {
+        const val PATH = "/storage/emulated/0/Music/track.flac"
         const val MODIFIED = 1_700_000_000_000L
         const val RECORDING = "b1c2f6d9-1f6d-4b6a-9b0c-6a1e8c1d4e7f"
         val BACH = ExtendedTags(composer = "Johann Sebastian Bach")

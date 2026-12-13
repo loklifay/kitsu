@@ -86,21 +86,21 @@ class ExtendedTagsSync @Inject constructor(
                 } else {
                     found
                 }
-                ExtendedRead(row.id, row.dateModified, tags)
+                ExtendedRead(row.id, path, row.dateModified, tags)
             }
         }
     }
 
     /**
-     * Stores [reads], each only while its row still holds the file version it was read from, and
-     * the sort names that follow from them.
+     * Stores each of [reads], with its sort names, only while its row still holds the file and version it was read
+     * from.
      */
     suspend fun store(reads: List<ExtendedRead>) {
         if (reads.isEmpty()) return
         val byId = reads.associateBy { it.trackId }
         transactions.inTransaction {
             val rows = trackDao.getTracksIn(byId.keys)
-                .filter { it.dateModified == byId.getValue(it.id).readFor }
+                .filter { byId.getValue(it.id).isOf(it) }
             if (rows.isEmpty()) return@inTransaction
             writeRows(rows, byId)
             graphWriter.refreshSortNamesOf(rows)
@@ -113,7 +113,7 @@ class ExtendedTagsSync @Inject constructor(
      * transaction that changes the rows too. The caller refreshes the sort names afterwards.
      */
     suspend fun writeRows(rows: List<TrackEntity>, reads: Map<Long, ExtendedRead>) {
-        val current = rows.associateWith { row -> reads[row.id]?.takeIf { it.readFor == row.dateModified } }
+        val current = rows.associateWith { row -> reads[row.id]?.takeIf { it.isOf(row) } }
         trackDao.updateAll(
             current.map { (row, read) ->
                 when {
@@ -185,8 +185,11 @@ class ExtendedTagsSync @Inject constructor(
     }
 }
 
-/** What [ExtendedTagsSync.read] found for one row, read from the file version [readFor]; null [found] = unreadable. */
-data class ExtendedRead(val trackId: Long, val readFor: Long, val found: FileExtendedTags?)
+/** The tags [ExtendedTagsSync.read] found at [path] for the file version [readFor]; null [found] means unreadable. */
+data class ExtendedRead(val trackId: Long, val path: String, val readFor: Long, val found: FileExtendedTags?) {
+    /** A path freed by a move may hold another file with the same date. */
+    fun isOf(row: TrackEntity): Boolean = path == row.filePath && readFor == row.dateModified
+}
 
 /**
  * The extended tags of track [number] cut out of an image: the composer from `SONGWRITER` (track, sheet, then

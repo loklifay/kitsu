@@ -120,6 +120,15 @@ class CueSplitterTest {
     }
 
     @Test
+    fun `of two sheets claiming one image a broken one gives way`() {
+        val flac = File(folder, "album.flac").also { it.writeText("x") }
+        File(folder, "album.cue").writeText(sheetText("album.flac").replace("TRACK 01", "TRACK 00"))
+        File(folder, "album (utf8).cue").writeText(sheetText("album.flac"))
+
+        assertEquals(File(folder, "album (utf8).cue").path, CueSheetIndex().bindingFor(flac.path)?.sheetPath)
+    }
+
+    @Test
     fun `a file no sheet names is not bound`() {
         File(folder, "album.flac").writeText("x")
         val bonus = File(folder, "bonus.mp3").also { it.writeText("x") }

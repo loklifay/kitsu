@@ -122,13 +122,13 @@ class ScanPruneRulesTest {
     fun `a track the duration filter no longer admits is dropped by its row, not its path`() = runTest {
         coEvery { trackDao.getAllFilePaths() } returns listOf(onDisk.absolutePath, onDisk.absolutePath)
         coEvery { trackDao.getIdsOutsideDurationRange(any(), any()) } returns listOf(SHORT_CUE_TRACK_ID)
-        coEvery { trackDao.deleteByIds(listOf(SHORT_CUE_TRACK_ID)) } returns 1
+        coEvery { trackDao.deleteOutsideDurationRange(listOf(SHORT_CUE_TRACK_ID), any(), any()) } returns 1
         coEvery { mediaStoreScanner.scan(any(), any()) } returns emptyList()
 
         val result = scanner.quickRescan(ScanRequest())
 
         coVerify(exactly = 0) { trackDao.deleteByFilePaths(any()) }
-        coVerify(exactly = 1) { trackDao.deleteByIds(listOf(SHORT_CUE_TRACK_ID)) }
+        coVerify(exactly = 1) { trackDao.deleteOutsideDurationRange(listOf(SHORT_CUE_TRACK_ID), any(), any()) }
         assertEquals(1, result.tracksRemoved)
     }
 

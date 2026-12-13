@@ -12,7 +12,10 @@ data class CueSheet(
     val remarks: Map<String, String>,
     val files: List<CueFile>,
     val songwriter: String? = null,
-)
+) {
+    /** True when a track has a number below 1, so tracks cannot be matched to rows. */
+    val isBroken: Boolean get() = files.any { file -> file.tracks.any { it.number < 1 } }
+}
 
 /** One `FILE` line and the audio tracks that play out of it, in sheet order. */
 data class CueFile(val name: String, val tracks: List<CueTrack>)
@@ -28,10 +31,13 @@ data class CueTrack(
 )
 
 /**
- * Reads the subset of the cue format a player needs; anything else (CATALOG, FLAGS, ISRC, PREGAP …)
- * is skipped. Data tracks and tracks without an index are dropped. Null when no audio track is left.
+ * Reads the subset of the cue format a player needs and skips data tracks and tracks without an index.
+ * Null when no audio track is left or the sheet [CueSheet.isBroken].
  */
-fun parseCueSheet(text: String): CueSheet? {
+fun parseCueSheet(text: String): CueSheet? = parseCueSheetAsWritten(text)?.takeUnless { it.isBroken }
+
+/** [parseCueSheet] that also returns a broken sheet. */
+internal fun parseCueSheetAsWritten(text: String): CueSheet? {
     val builder = SheetBuilder()
     text.lineSequence().forEach { builder.accept(it.trim()) }
     return builder.build()

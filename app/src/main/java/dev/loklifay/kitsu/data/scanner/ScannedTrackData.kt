@@ -28,4 +28,10 @@ data class ScannedTrackData(
     val albumMayBeFolderName: Boolean = false,
     /** Set on the tracks a cue sheet cut this file into; see `CueSplitter`. */
     val cue: TrackCue? = null,
+    /** The file's cue sheet cannot be trusted, so its set of tracks is unknown. */
+    val brokenSheet: Boolean = false,
+    /** The source cannot report a genre, so a null [genre] means unknown, not absent. */
+    val genreUnread: Boolean = false,
+    /** Like [genreUnread], for [discNumber]. */
+    val discUnread: Boolean = false,
 )

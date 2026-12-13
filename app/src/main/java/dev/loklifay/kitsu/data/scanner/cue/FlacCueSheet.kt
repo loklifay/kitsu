@@ -73,7 +73,7 @@ private class FlacMetadata(private val input: RandomAccessFile) {
 
                 VORBIS_COMMENT -> {
                     commentText = cueSheetComment(readBytes(length))
-                    commentSheet = commentText?.let(::parseCueSheet)
+                    commentSheet = commentText?.let(::parseCueSheetAsWritten)
                 }
 
                 CUESHEET -> blockSheet = cueSheetBlock(ByteBuffer.wrap(readBytes(length)))

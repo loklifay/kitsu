@@ -1,6 +1,7 @@
 package dev.loklifay.kitsu.domain.service
 
 import dev.loklifay.kitsu.data.LibraryGraphWriter
+import dev.loklifay.kitsu.data.RetagOrigin
 import dev.loklifay.kitsu.data.local.ImmediateTransactions
 import dev.loklifay.kitsu.data.local.dao.AlbumDao
 import dev.loklifay.kitsu.data.local.dao.FolderDao
@@ -42,7 +43,9 @@ class ScanChangeDetectionTest {
         trackSilenceDao = trackSilenceDao,
         albumDao = mockk<AlbumDao>(relaxed = true),
         folderDao = mockk<FolderDao>(relaxed = true),
-        graphWriter = mockk<LibraryGraphWriter>(relaxed = true),
+        graphWriter = mockk<LibraryGraphWriter>(relaxed = true) {
+            coEvery { originOf(any()) } returns RetagOrigin()
+        },
         playlistRepository = mockk<PlaylistRepository>(relaxed = true),
         albumTagProbe = mockk<AlbumTagProbe>(relaxed = true),
         cueSplitter = CueSplitter(),

@@ -25,6 +25,16 @@ class CueSheetTest {
     }
 
     @Test
+    fun `a sheet that numbers a track below one is broken`() {
+        for (number in listOf("00", "-1")) {
+            val text = EAC_SHEET.replace("TRACK 01", "TRACK $number")
+
+            assertNull(parseCueSheet(text))
+            assertEquals(true, parseCueSheetAsWritten(text)?.isBroken)
+        }
+    }
+
+    @Test
     fun `a track takes INDEX 01, so its pregap plays at the end of the track before it`() {
         val track = requireNotNull(parseCueSheet(EAC_SHEET)).files.single().tracks[1]
 
