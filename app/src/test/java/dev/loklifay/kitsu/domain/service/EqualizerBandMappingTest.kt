@@ -1,5 +1,6 @@
 package dev.loklifay.kitsu.domain.service
 
+import dev.loklifay.kitsu.data.local.entity.DeviceProfileEntity
 import dev.loklifay.kitsu.domain.model.EqualizerPreset
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -9,6 +10,32 @@ import org.junit.jupiter.api.Test
 class EqualizerBandMappingTest {
 
     private val bassBoost = EqualizerManager.getPreset("Bass Boost")
+
+    private fun profile(preset: String, levels: String) = DeviceProfileEntity(
+        name = "",
+        deviceAddress = AudioEffectsService.WIRED_ADDRESS,
+        eqPreset = preset,
+        customBandLevels = levels,
+    )
+
+    @Test
+    fun `a built-in preset's name decides the curve over the stored levels`() {
+        val levels = EqualizerManager.effectiveBandLevels(profile("Bass Boost", "[100,100,100]"))
+
+        assertEquals(bassBoost.bandLevels, levels)
+    }
+
+    @Test
+    fun `a curve of the user's own is read from the profile and held to ten bands`() {
+        val levels = EqualizerManager.effectiveBandLevels(profile(AudioEffectsService.CUSTOM_PRESET, "[300,-200]"))
+
+        assertEquals(listOf(300, -200, 0, 0, 0, 0, 0, 0, 0, 0), levels)
+    }
+
+    @Test
+    fun `an unreadable curve plays flat`() {
+        assertEquals(List(10) { 0 }, EqualizerManager.effectiveBandLevels(profile("Mine", "{not json")))
+    }
 
     @Test
     fun `a ten-band device gets the preset untouched`() {

@@ -11,6 +11,7 @@ import dev.loklifay.kitsu.data.local.dao.DeviceProfileDao
 import dev.loklifay.kitsu.data.local.dao.EqPresetDao
 import dev.loklifay.kitsu.data.local.entity.DeviceProfileEntity
 import dev.loklifay.kitsu.data.local.entity.EqPresetEntity
+import dev.loklifay.kitsu.di.ApplicationScope
 import dev.loklifay.kitsu.domain.model.EqCurve
 import dev.loklifay.kitsu.domain.model.OutputMode
 import dev.loklifay.kitsu.domain.model.ParametricBand
@@ -32,6 +33,7 @@ import dev.loklifay.kitsu.domain.service.normalized
 import dev.loklifay.kitsu.domain.service.withTemplate
 import dev.loklifay.kitsu.ui.navigation.EqualizerRoute
 import javax.inject.Inject
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -60,6 +62,7 @@ class EqualizerViewModel @Inject constructor(
     private val eqCurveFileService: EqCurveFileService,
     private val userPreferencesRepository: UserPreferencesRepository,
     private val profileSeed: DeviceProfileSeed,
+    @param:ApplicationScope private val applicationScope: CoroutineScope,
     dynamicsProcessingManager: DynamicsProcessingManager,
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
@@ -87,14 +90,6 @@ class EqualizerViewModel @Inject constructor(
 
     /** What the last engine probe found, or null when there was no session to ask on. */
     val probeResults: SharedFlow<AudioEffectAvailability?> = _probeResults
-
-    private val _templateResults = MutableSharedFlow<AppliedTemplate>(
-        extraBufferCapacity = 1,
-        onBufferOverflow = BufferOverflow.DROP_OLDEST,
-    )
-
-    /** A template just written over the profile, with the profile as it was, for the undo toast. */
-    val templateResults: SharedFlow<AppliedTemplate> = _templateResults
 
     fun probeEngines() {
         viewModelScope.launch { _probeResults.emit(audioEffectsService.probeEngines()) }
@@ -224,18 +219,18 @@ class EqualizerViewModel @Inject constructor(
 
     fun setProcessingOutputOverride(key: String) = edit { it.copy(processingOutput = key) }
 
-    fun applyTemplate(template: OutputTemplate) {
-        viewModelScope.launch {
-            var before: DeviceProfileEntity? = null
-            applyEdit { current ->
-                before = current
-                current.withTemplate(template)
+    /** [onDone] gets the undo once the template is stored; it puts back the whole profile as it was. */
+    fun applyTemplate(template: OutputTemplate, onDone: (undo: () -> Unit) -> Unit) = viewModelScope.launchUndoable(
+        applicationScope,
+        change = {
+            editLock.withLock {
+                deviceProfileDao.getProfileByAddress(address)
+                    ?.also { deviceProfileDao.update(it.withTemplate(template).normalized()) }
             }
-            before?.let { _templateResults.emit(AppliedTemplate(template, it)) }
-        }
-    }
-
-    fun restore(profile: DeviceProfileEntity) = edit { profile }
+        },
+        restore = { previous -> editLock.withLock { deviceProfileDao.update(previous) } },
+        onDone = onDone,
+    )
 
     /** Saving over a name the user already used replaces that curve; a built-in name is refused. */
     fun savePreset(name: String) {
@@ -325,20 +320,13 @@ class EqualizerViewModel @Inject constructor(
         }
     }
 
-    /** Always ten bands; a stored curve of another length would index out of range. */
-    private fun levelsOf(profile: DeviceProfileEntity): List<Int> = (
-        EqualizerManager.findPreset(profile.eqPreset)?.bandLevels
-            ?: decodeBandLevels(profile.customBandLevels)
-            ?: EqualizerManager.PRESETS.first().bandLevels
-        ).let(EqualizerManager::tenBandLevels)
+    private fun levelsOf(profile: DeviceProfileEntity): List<Int> = EqualizerManager.effectiveBandLevels(profile)
 
     private companion object {
         const val SUBSCRIPTION_MS = 5_000L
         const val EMPTY_BANDS = "[]"
     }
 }
-
-data class AppliedTemplate(val template: OutputTemplate, val previous: DeviceProfileEntity)
 
 /** What happened to a curve file, so the screen can say which of the three things it was. */
 sealed interface CurveFileResult {

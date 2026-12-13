@@ -14,7 +14,6 @@ import dev.loklifay.kitsu.data.local.entity.DeviceProfileEntity
 import dev.loklifay.kitsu.domain.model.CrossfeedPreset
 import dev.loklifay.kitsu.domain.model.EqualizerPreset
 import dev.loklifay.kitsu.domain.model.ErrorCategory
-import dev.loklifay.kitsu.domain.model.decodeBandLevels
 import dev.loklifay.kitsu.domain.model.decodeParametricBands
 import dev.loklifay.kitsu.util.KitsuLog
 import java.util.UUID
@@ -226,7 +225,7 @@ class AudioEffectsService @Inject constructor(
             profile?.dynamicsPreset?.takeIf { platform && profile.dynamicsEnabled },
         )
 
-        if (profile != null && graphic) writeBandLevels(bandLevelsOf(profile))
+        if (profile != null && graphic) writeBandLevels(EqualizerManager.effectiveBandLevels(profile))
         // Levels first, switch second: some vendor engines drop pending band writes when the effect
         // is toggled, so enabling last is the order that survives them all.
         guarded("enable the equalizer") { equalizer?.enabled = true }
@@ -331,15 +330,6 @@ class AudioEffectsService @Inject constructor(
     )
 
     private fun has(type: UUID) = type in platformEffectTypes && type !in refusedEngines
-
-    /**
-     * A name the built-in list does not know is one of the user's presets, and its curve was
-     * written onto the profile when it was picked.
-     */
-    private fun bandLevelsOf(profile: DeviceProfileEntity): List<Int> =
-        EqualizerManager.findPreset(profile.eqPreset)?.bandLevels
-            ?: decodeBandLevels(profile.customBandLevels)
-            ?: EqualizerManager.PRESETS.first().bandLevels
 
     /** Spreads the canonical ten bands over however many the device's engine actually exposes. */
     private fun writeBandLevels(bands: List<Int>) {

@@ -53,6 +53,27 @@ class AutoEqPresetTest {
     }
 
     @Test
+    fun `a suffixed name a hand-saved preset owns is numbered past`() {
+        val presets = listOf(
+            saved("HD 600", EqPresetEntity.SOURCE_USER),
+            saved("HD 600 (AutoEQ)", EqPresetEntity.SOURCE_USER),
+        )
+
+        assertEquals("HD 600 (AutoEQ) 2", EqualizerManager.autoEqPresetName("HD 600", presets))
+    }
+
+    @Test
+    fun `a re-import lands on the numbered correction it made before`() {
+        val presets = listOf(
+            saved("HD 600", EqPresetEntity.SOURCE_USER),
+            saved("HD 600 (AutoEQ)", EqPresetEntity.SOURCE_USER),
+            saved("HD 600 (AutoEQ) 2", EqPresetEntity.SOURCE_AUTOEQ),
+        )
+
+        assertEquals("HD 600 (AutoEQ) 2", EqualizerManager.autoEqPresetName("HD 600", presets))
+    }
+
+    @Test
     fun `a file with no name of its own is still kept`() {
         assertEquals("AutoEQ", EqualizerManager.autoEqPresetName(" ", emptyList()))
     }

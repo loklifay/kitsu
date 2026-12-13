@@ -1,10 +1,13 @@
 package dev.loklifay.kitsu.domain.service
 
+import dev.loklifay.kitsu.data.local.entity.DeviceProfileEntity
 import dev.loklifay.kitsu.data.local.entity.EqPresetEntity
 import dev.loklifay.kitsu.domain.model.BandShape
 import dev.loklifay.kitsu.domain.model.EqualizerPreset
 import dev.loklifay.kitsu.domain.model.ParametricBand
+import dev.loklifay.kitsu.domain.model.decodeBandLevels
 import dev.loklifay.kitsu.domain.model.responseCurveDb
+import dev.loklifay.kitsu.util.uniqueFileName
 import kotlin.math.roundToInt
 
 /** Built-in ten-band presets in millibels at [TARGET_FREQUENCIES]. */
@@ -89,6 +92,13 @@ object EqualizerManager {
     /** Null for an unknown name, which is one of the user's own presets. */
     fun findPreset(name: String): EqualizerPreset? = PRESETS.find { it.name == name }
 
+    /** The ten levels a profile's graphic curve stands at: its named preset's, else its own, else flat. */
+    fun effectiveBandLevels(profile: DeviceProfileEntity): List<Int> = tenBandLevels(
+        findPreset(profile.eqPreset)?.bandLevels
+            ?: decodeBandLevels(profile.customBandLevels)
+            ?: PRESETS.first().bandLevels,
+    )
+
     /**
      * Peaking bands at Q = √2 (one octave, the band spacing), so a preset sounds the same in both modes.
      * Shelves would reach only half their gain at the corner and weaken "Bass Boost".
@@ -122,14 +132,16 @@ object EqualizerManager {
 
     /**
      * The preset name for an AutoEQ correction for [model]: the model's name, so a re-import replaces it.
-     * Suffixed where a built-in or a hand-saved preset owns the name.
+     * Suffixed, and numbered after that, where a built-in or a hand-saved preset owns the name.
      */
     fun autoEqPresetName(model: String, saved: List<EqPresetEntity>): String {
         val name = model.trim().ifEmpty { AUTOEQ }
-        val taken = findPreset(name) != null ||
-            name == AudioEffectsService.CUSTOM_PRESET ||
-            saved.any { it.name == name && it.source != EqPresetEntity.SOURCE_AUTOEQ }
-        return if (taken) "$name ($AUTOEQ)" else name
+        val taken = { candidate: String ->
+            findPreset(candidate) != null ||
+                candidate == AudioEffectsService.CUSTOM_PRESET ||
+                saved.any { it.name == candidate && it.source != EqPresetEntity.SOURCE_AUTOEQ }
+        }
+        return if (taken(name)) uniqueFileName("$name ($AUTOEQ)", extension = "", isTaken = taken) else name
     }
 
     /** A product name, the same in every language. */

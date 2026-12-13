@@ -16,6 +16,7 @@ import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -81,6 +82,7 @@ class EqualizerPresetRangeTest {
         eqCurveFileService = mockk(relaxed = true),
         userPreferencesRepository = mockk(relaxed = true),
         profileSeed = mockk(relaxed = true),
+        applicationScope = CoroutineScope(dispatcher),
         dynamicsProcessingManager = mockk(relaxed = true),
         savedStateHandle = SavedStateHandle(),
     )

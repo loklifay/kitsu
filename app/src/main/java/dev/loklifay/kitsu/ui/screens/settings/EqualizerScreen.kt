@@ -108,18 +108,6 @@ fun EqualizerScreen(onNavigateBack: () -> Unit = {}, viewModel: EqualizerViewMod
         }
     }
     LaunchedEffect(Unit) {
-        viewModel.templateResults.collect { applied ->
-            ToastManager.undoable(
-                message = resources.getString(
-                    R.string.output_template_applied,
-                    templateLabel(context, applied.template),
-                ),
-                undoDescription = resources.getString(R.string.action_undo),
-                onUndo = { viewModel.restore(applied.previous) },
-            )
-        }
-    }
-    LaunchedEffect(Unit) {
         viewModel.curveFileResults.collect { result ->
             when (result) {
                 is CurveFileResult.Exported ->
@@ -462,7 +450,15 @@ fun EqualizerScreen(onNavigateBack: () -> Unit = {}, viewModel: EqualizerViewMod
 
     if (showingSignalPath) SignalPathSheet(onDismiss = { showingSignalPath = false })
     if (choosingTemplate) {
-        TemplateSheet(onDismiss = { choosingTemplate = false }, onPick = viewModel::applyTemplate)
+        TemplateSheet(onDismiss = { choosingTemplate = false }) { template ->
+            viewModel.applyTemplate(template) { undo ->
+                ToastManager.undoable(
+                    message = resources.getString(R.string.output_template_applied, templateLabel(context, template)),
+                    undoDescription = resources.getString(R.string.action_undo),
+                    onUndo = undo,
+                )
+            }
+        }
     }
 
     if (savingPreset) {
