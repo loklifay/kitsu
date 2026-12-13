@@ -8,14 +8,17 @@ import dev.loklifay.kitsu.data.local.TransactionRunner
 import dev.loklifay.kitsu.data.local.dao.AlbumDao
 import dev.loklifay.kitsu.data.local.dao.FolderDao
 import dev.loklifay.kitsu.data.local.dao.TrackDao
+import dev.loklifay.kitsu.data.scanner.toScanRequest
 import dev.loklifay.kitsu.data.search.toSortKey
 import dev.loklifay.kitsu.domain.model.ErrorCategory
 import dev.loklifay.kitsu.util.KitsuLog
+import dev.loklifay.kitsu.util.movedUnder
 import dev.loklifay.kitsu.util.writeAtomically
 import java.io.File
 import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.flow.first
 
 /**
  * A folder rename spans three stores (disk, rows, DataStore) that cannot roll each other back, so it is
@@ -33,9 +36,24 @@ class FolderMoves @Inject constructor(
 ) {
     internal val journal: File = File(context.filesDir, JOURNAL_NAME)
 
-    /** Moves [source] to [target] in all three stores; false when the disk refused it and nothing changed. */
+    /** Whether the scan rules, moved along with the folder, would refuse at [target] a track admitted at [source]. */
+    suspend fun takesTracksOut(source: File, target: File): Boolean {
+        val scanner = preferences.scannerPreferences.first()
+        val scope = scanner.toScanRequest().scope
+        val scopeAfter = scanner.copy(
+            scanFolders = movedUnder(scanner.scanFolders, source.path, target.path),
+            excludedFolders = movedUnder(scanner.excludedFolders, source.path, target.path),
+        ).toScanRequest().scope
+        val admitted = trackDao.getPathsUnder(source.path).filter(scope::admitsFile)
+        return !movedUnder(admitted, source.path, target.path).all(scopeAfter::admitsFile)
+    }
+
+    /**
+     * Moves [source] to [target] in all three stores; false when the disk refused it and nothing changed.
+     * The journal holds one move, so [completePending] must settle the last one first.
+     */
     suspend fun move(source: File, target: File): Boolean {
-        if (!record(source, target)) return false
+        if (journal.exists() || !record(source, target)) return false
         if (!source.renameTo(target)) {
             journal.delete()
             return false

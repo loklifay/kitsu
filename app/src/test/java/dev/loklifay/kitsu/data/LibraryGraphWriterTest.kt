@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Before
@@ -40,16 +41,18 @@ class LibraryGraphWriterTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         databaseFile = File.createTempFile("kitsu-graph", ".db").also { it.delete() }
         database = Room.databaseBuilder(context, KitsuDatabase::class.java, databaseFile.absolutePath).build()
-        writer = LibraryGraphWriter(
-            trackDao = database.trackDao(),
-            albumDao = database.albumDao(),
-            artistDao = database.artistDao(),
-            folderDao = database.folderDao(),
-            playlistDao = database.playlistDao(),
-            preferences = scannerPreferences(),
-            transactions = RoomTransactionRunner(database),
-        )
+        writer = writer()
     }
+
+    private fun writer(foldersAsAlbums: Boolean = false) = LibraryGraphWriter(
+        trackDao = database.trackDao(),
+        albumDao = database.albumDao(),
+        artistDao = database.artistDao(),
+        folderDao = database.folderDao(),
+        playlistDao = database.playlistDao(),
+        preferences = scannerPreferences(foldersAsAlbums),
+        transactions = RoomTransactionRunner(database),
+    )
 
     @After
     fun tearDown() {
@@ -198,6 +201,45 @@ class LibraryGraphWriterTest {
         assertEquals(1, database.folderDao().getById(folderId).first()?.trackCount)
         assertEquals(1, database.albumDao().getById(albumId).first()?.trackCount)
         assertEquals(1, database.playlistDao().getByIdOnce(playlistId)?.trackCount)
+    }
+
+    @Test
+    fun `with folders as albums a moved track joins the album of its new folder`() = runTest {
+        val folderWriter = writer(foldersAsAlbums = true)
+        val moved = givenTrack(artist = "Artist", album = "Album", index = 1)
+        val staying = givenTrack(artist = "Artist", album = "Album", index = 2)
+        folderWriter.onTracksRetagged(listOf(moved, staying), RetagOrigin())
+        val oldAlbumId = requireNotNull(database.trackDao().getTrackById(moved)?.albumId)
+
+        val origin = folderWriter.originOf(listOf(moved))
+        database.trackDao().moveFile(moved, File("$FOLDER/Other/track-1.mp3"), folderId = null)
+        folderWriter.onTracksMoved(listOf(moved), origin)
+
+        val newAlbumId = requireNotNull(database.trackDao().getTrackById(moved)?.albumId)
+        assertNotEquals(oldAlbumId, newAlbumId)
+        assertEquals(1, database.albumDao().getById(newAlbumId).first()?.trackCount)
+        assertEquals(1, database.albumDao().getById(oldAlbumId).first()?.trackCount)
+
+        val stayingOrigin = folderWriter.originOf(listOf(staying))
+        database.trackDao().moveFile(staying, File("$FOLDER/Other/track-2.mp3"), folderId = null)
+        folderWriter.onTracksMoved(listOf(staying), stayingOrigin)
+
+        assertEquals(newAlbumId, database.trackDao().getTrackById(staying)?.albumId)
+        assertNull("the folder's album outlived its last track", database.albumDao().getById(oldAlbumId).first())
+    }
+
+    @Test
+    fun `without folders as albums a moved track stays in its album`() = runTest {
+        // Left over from grouping by folders.
+        val folderWriter = writer(foldersAsAlbums = true)
+        val trackIds = listOf(1, 2).map { givenTrack(artist = "Artist", album = "Album", index = it) }
+        database.trackDao().moveFile(trackIds[1], File("$FOLDER/Other/track-2.mp3"), folderId = null)
+        folderWriter.onTracksRetagged(trackIds, RetagOrigin())
+        val albumIds = trackIds.map { database.trackDao().getTrackById(it)?.albumId }
+
+        writer.onTracksMoved(trackIds, writer.originOf(trackIds))
+
+        assertEquals(albumIds, trackIds.map { database.trackDao().getTrackById(it)?.albumId })
     }
 
     private suspend fun givenTrack(artist: String, album: String, index: Int = 1, folderId: Long? = null): Long =

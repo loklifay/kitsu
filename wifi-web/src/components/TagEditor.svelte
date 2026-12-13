@@ -62,8 +62,7 @@
     /** A cue track's tags live in its sheet, and the cover and the file name are the whole image's. */
     const sheetEdit = $derived(tracks.some((t) => t.cue));
 
-    // Text for every field: a number field that is cleared is simply left as it was, as in the app.
-    let form = $state({
+    const BLANK = {
         title: "",
         artist: "",
         album: "",
@@ -72,7 +71,10 @@
         genre: "",
         trackNumber: "",
         discNumber: "",
-    });
+    };
+    // The title, the artist and the track and disc numbers cannot be emptied.
+    let form = $state({ ...BLANK });
+    let initial = { ...BLANK };
     let extended = $state<Record<string, string>>({});
     let initialExtended: Record<string, string> = {};
     let moreOpen = $state(false);
@@ -124,6 +126,7 @@
                     `/api/tags/${single.id}`,
                 );
                 fill(res.fields);
+                initial = { ...form };
                 initialExtended = { ...(res.fields.extended ?? {}) };
                 extended = { ...initialExtended };
                 moreOpen = Object.keys(initialExtended).length > 0;
@@ -179,14 +182,24 @@
         reader.readAsDataURL(file);
     }
 
+    /** Blank clears the tag, so it is sent only for a field emptied here. */
+    function clearable(key: "album" | "albumArtist" | "genre"): string | undefined {
+        return form[key].trim() || (!batch && initial[key].trim() ? "" : undefined);
+    }
+
+    /** Null clears the tag; an invalid number changes nothing. */
+    function year(): number | null | undefined {
+        return num(form.year) ?? (!batch && !form.year.trim() && initial.year ? null : undefined);
+    }
+
     function payload(): TagFields {
         return {
             title: form.title,
             artist: form.artist,
-            album: form.album,
-            albumArtist: form.albumArtist,
-            year: num(form.year),
-            genre: form.genre,
+            album: clearable("album"),
+            albumArtist: clearable("albumArtist"),
+            year: year(),
+            genre: clearable("genre"),
             trackNumber: num(form.trackNumber),
             discNumber: num(form.discNumber),
             extended: changedExtended(),

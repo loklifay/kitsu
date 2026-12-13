@@ -7,6 +7,10 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
 import java.io.File
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -19,10 +23,12 @@ import org.junit.jupiter.api.Test
  * A delete starts from the path it read, and a move can get to the file first. What must never happen
  * is the row going while its file lives on under the new path: playlists, plays and bookmarks go with it.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 class TrackDeletionTest {
 
     private val trackDao = mockk<TrackDao>(relaxed = true)
-    private val deletion = TrackDeletion(trackDao, FileMutations(), mockk(relaxed = true))
+    private val deletedTracks = DeletedTracks()
+    private val deletion = TrackDeletion(trackDao, FileMutations(), mockk(relaxed = true), deletedTracks)
 
     private lateinit var musicDir: File
 
@@ -92,6 +98,21 @@ class TrackDeletionTest {
     }
 
     @Test
+    fun `the queue hears once of the tracks that are really gone`() = runTest {
+        val gone = File(musicDir, "gone.mp3").also { it.writeText("audio") }
+        val kept = File(musicDir, "kept").also { it.mkdirs() }
+        File(kept, "inside").writeText("x")
+        coEvery { trackDao.getTrackById(TRACK_ID) } returns row(gone)
+        coEvery { trackDao.getTrackById(KEPT_ID) } returns row(kept).copy(id = KEPT_ID)
+        val events = mutableListOf<Set<Long>>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { deletedTracks.events.toList(events) }
+
+        deletion.delete(listOf(TRACK_ID, KEPT_ID))
+
+        assertEquals(listOf(setOf(TRACK_ID)), events)
+    }
+
+    @Test
     fun `a consent given for a path the row has left forgets nothing`() = runTest {
         val approved = File(musicDir, "approved.mp3")
         val moved = File(musicDir, "moved.mp3").also { it.writeText("audio") }
@@ -124,5 +145,6 @@ class TrackDeletionTest {
 
     private companion object {
         const val TRACK_ID = 42L
+        const val KEPT_ID = 43L
     }
 }

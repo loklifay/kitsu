@@ -24,6 +24,7 @@ class TrackDeletion @Inject constructor(
     private val trackDao: TrackDao,
     private val fileMutations: FileMutations,
     private val graphWriter: LibraryGraphWriter,
+    private val deletedTracks: DeletedTracks,
 ) {
 
     /**
@@ -31,7 +32,7 @@ class TrackDeletion @Inject constructor(
      */
     suspend fun delete(trackIds: Collection<Long>, unchanged: Map<String, FileVersion> = emptyMap()): Set<Long> {
         val deleted = trackIds.filterTo(LinkedHashSet()) { deleteOne(it, unchanged) }
-        repairGraph(deleted)
+        settle(deleted)
         return deleted
     }
 
@@ -48,7 +49,7 @@ class TrackDeletion @Inject constructor(
                 gone
             }
         }.keys
-        repairGraph(forgotten)
+        settle(forgotten)
         return forgotten
     }
 
@@ -87,8 +88,10 @@ class TrackDeletion @Inject constructor(
         false
     }
 
-    private suspend fun repairGraph(deleted: Collection<Long>) {
-        if (deleted.isNotEmpty()) graphWriter.onTracksRemoved()
+    private suspend fun settle(deleted: Set<Long>) {
+        if (deleted.isEmpty()) return
+        deletedTracks.announce(deleted)
+        graphWriter.onTracksRemoved()
     }
 
     private companion object {

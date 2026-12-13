@@ -20,7 +20,7 @@ class DeleteJournalTest {
     private val workDir = Files.createTempDirectory("kitsu-delete-journal").toFile()
     private val journalDir = File(workDir, "journal")
     private val trackDao = mockk<TrackDao>(relaxed = true)
-    private val trackDeletion = TrackDeletion(trackDao, FileMutations(), mockk(relaxed = true))
+    private val trackDeletion = TrackDeletion(trackDao, FileMutations(), mockk(relaxed = true), DeletedTracks())
 
     @AfterEach
     fun tearDown() {

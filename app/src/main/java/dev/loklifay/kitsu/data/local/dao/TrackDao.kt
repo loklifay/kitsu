@@ -304,6 +304,9 @@ interface TrackDao {
     @Query("SELECT * FROM tracks WHERE substr(file_path, 1, length(:path) + 1) = :path || '/'")
     suspend fun getUnder(path: String): List<TrackEntity>
 
+    @Query("SELECT DISTINCT file_path FROM tracks WHERE substr(file_path, 1, length(:path) + 1) = :path || '/'")
+    suspend fun getPathsUnder(path: String): List<String>
+
     @Query("SELECT COUNT(*) FROM tracks WHERE folder_id = :folderId AND is_hidden = 0")
     suspend fun countInFolder(folderId: Long): Int
 

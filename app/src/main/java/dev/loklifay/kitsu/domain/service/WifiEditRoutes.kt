@@ -18,6 +18,10 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.decodeFromJsonElement
 
 // The Wi-Fi routes that edit files (tags, trims, whole folders), registered by WifiTransferService.
 
@@ -66,11 +70,12 @@ internal fun Route.registerTagRoutes(guard: WifiCallGuard, editing: WifiEditing)
         val trackId = call.parameters["id"]?.toLongOrNull()
         val req = runCatching { call.receive<SaveTagsRequest>() }.getOrNull()
         val cover = req?.coverBytes()
-        if (trackId == null || req == null || cover == null) {
+        val updates = req?.toUpdate()
+        if (trackId == null || updates == null || cover == null) {
             call.respond(HttpStatusCode.BadRequest, ErrorDto(ApiErrorCode.BAD_REQUEST))
             return@post
         }
-        call.respondEdit(editing.saveTags(trackId, req.fields.toUpdate(), cover.getOrNull()))
+        call.respondEdit(editing.saveTags(trackId, updates, cover.getOrNull()))
     }
 }
 
@@ -153,8 +158,14 @@ internal fun Route.registerFolderEditRoutes(guard: WifiCallGuard, fileOperations
         }
         when (withContext(Dispatchers.IO) { fileOperations.renameFolder(req.folderId, req.name) }) {
             FolderRename.DONE -> call.respond(OkDto())
+
             FolderRename.SCANNING -> call.respond(HttpStatusCode.Conflict, ErrorDto(ApiErrorCode.SCAN_RUNNING))
+
             FolderRename.APP_FOLDER -> call.respond(HttpStatusCode.BadRequest, ErrorDto(ApiErrorCode.APP_FOLDER))
+
+            FolderRename.LEAVES_LIBRARY ->
+                call.respond(HttpStatusCode.Conflict, ErrorDto(ApiErrorCode.FOLDER_LEAVES_LIBRARY))
+
             FolderRename.FAILED -> call.respond(HttpStatusCode.BadRequest, ErrorDto(ApiErrorCode.FOLDER_EDIT_FAILED))
         }
     }
@@ -182,8 +193,8 @@ private suspend fun ApplicationCall.ensureAllFilesAccess(fileOperations: WifiFil
 }
 
 /**
- * Blank text and a missing number both mean "leave as it is", as in the app's editors. [extended] is
- * different: keyed by `ExtendedTag` name, it carries only the tags to change, and a blank one clears.
+ * Blank text and a missing number mean "leave as it is".
+ * [extended] is keyed by `ExtendedTag` name and carries only the tags to change; a blank value clears.
  */
 @Serializable
 private data class TagFieldsDto(
@@ -269,9 +280,30 @@ private data class LookupDto(val fields: TagFieldsDto? = null, val choices: List
 @Serializable
 private data class TagsDto(val fields: TagFieldsDto, val fileName: String, val fromFileName: TagFieldsDto)
 
-/** [cover] is the new picture as base64, or absent to keep the one the file has. */
+/**
+ * One track's save. [fields] stays raw JSON: a missing key keeps the tag, a blank or null one clears it.
+ * [cover] is the new picture as base64; absent keeps the current one.
+ */
 @Serializable
-private data class SaveTagsRequest(val fields: TagFieldsDto = TagFieldsDto(), val cover: String? = null) {
+private data class SaveTagsRequest(val fields: JsonObject = JsonObject(emptyMap()), val cover: String? = null) {
+    /** The title, the artist and the track and disc numbers cannot be cleared. */
+    fun toUpdate(): TrackMetadataUpdate? {
+        val typed = try {
+            Json.decodeFromJsonElement<TagFieldsDto>(fields)
+        } catch (_: SerializationException) {
+            return null
+        }
+        val update = typed.toUpdate()
+        return update.copy(
+            album = update.album ?: clearedText("album"),
+            albumArtist = update.albumArtist ?: clearedText("albumArtist"),
+            genre = update.genre ?: clearedText("genre"),
+            clearYear = "year" in fields && typed.year == null,
+        )
+    }
+
+    private fun clearedText(name: String): String? = "".takeIf { name in fields }
+
     /** Success(null) keeps the old cover; null means [cover] was sent but is not base64 (a broken request). */
     fun coverBytes(): Result<ByteArray?>? {
         val encoded = cover ?: return Result.success(null)

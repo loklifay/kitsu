@@ -1,6 +1,9 @@
 package dev.loklifay.kitsu.domain.service
 
 import android.database.sqlite.SQLiteException
+import dev.loklifay.kitsu.data.LibraryGraphWriter
+import dev.loklifay.kitsu.data.RetagOrigin
+import dev.loklifay.kitsu.data.local.ImmediateTransactions
 import dev.loklifay.kitsu.data.local.dao.FolderDao
 import dev.loklifay.kitsu.data.local.dao.TrackDao
 import dev.loklifay.kitsu.data.local.entity.FolderEntity
@@ -11,13 +14,18 @@ import dev.loklifay.kitsu.util.CappedInputStream
 import dev.loklifay.kitsu.util.InputTooLargeException
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.every
 import io.mockk.mockk
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
@@ -48,15 +56,29 @@ class WifiFileOperationsTest {
     private val folderDao = mockk<FolderDao>(relaxed = true)
     private val fileMutations = FileMutations()
     private val relocatedFiles = RelocatedFiles()
+    private val deletedTracks = DeletedTracks()
+    private val graphWriter = mockk<LibraryGraphWriter>(relaxed = true)
+
+    /** Runs between the check of a name and its rename, which replaces an existing file as on Android. */
+    private var beforeRename: (File) -> Unit = {}
+    private var sameVolume = true
+    private val nameClaims = NameClaims { file, target ->
+        beforeRename(file)
+        val renamed = sameVolume || file.parentFile == target.parentFile
+        if (renamed) Files.move(file.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+        renamed
+    }
     private val fileOperations = WifiFileOperations(
-        context = mockk(relaxed = true),
+        context = mockk(relaxed = true) { every { getExternalFilesDirs(null) } returns emptyArray() },
         trackDao = trackDao,
         folderDao = folderDao,
-        graphWriter = mockk(relaxed = true),
-        transactions = mockk(relaxed = true),
+        graphWriter = graphWriter,
+        transactions = ImmediateTransactions,
         scopeLock = LibraryScopeLock(),
         fileMutations = fileMutations,
+        nameClaims = nameClaims,
         trackDeletion = mockk(relaxed = true),
+        deletedTracks = deletedTracks,
         folderMoves = mockk(relaxed = true),
         relocatedFiles = relocatedFiles,
         localLyrics = LocalLyrics(fileMutations),
@@ -107,6 +129,53 @@ class WifiFileOperationsTest {
         assertEquals(NEW_FOLDER_ID, created?.id)
         assertEquals("Live sets", created?.name)
         assertTrue(File(musicDir, "Live sets").isDirectory)
+    }
+
+    @Test
+    fun `a folder named as a file that lies there is refused`() = runTest {
+        val notes = File(musicDir, "Notes").also { it.writeText("mine") }
+
+        assertNull(fileOperations.createFolder(PARENT_ID, "Notes"))
+
+        assertEquals("mine", notes.readText())
+        coVerify(exactly = 0) { folderDao.insert(any()) }
+    }
+
+    @Test
+    fun `an existing folder is reused`() = runTest {
+        val existing = File(musicDir, "Live sets").also { it.mkdirs() }
+        coEvery { folderDao.getByPath(existing.absolutePath) } returns folderRow(existing, TARGET_FOLDER_ID)
+
+        assertEquals(TARGET_FOLDER_ID, fileOperations.createFolder(PARENT_ID, "Live sets")?.id)
+    }
+
+    @Test
+    fun `deleting a folder a file took the place of keeps the file and drops the row`() = runTest {
+        val notes = File(musicDir, "Notes").also { it.writeText("mine") }
+        coEvery { folderDao.getByIdOnce(TARGET_FOLDER_ID) } returns folderRow(notes, TARGET_FOLDER_ID)
+        coEvery { folderDao.getUnder(notes.absolutePath) } returns listOf(folderRow(notes, TARGET_FOLDER_ID))
+
+        assertTrue(fileOperations.deleteFolder(TARGET_FOLDER_ID))
+
+        assertEquals("mine", notes.readText())
+        coVerify { folderDao.deleteByIds(listOf(TARGET_FOLDER_ID)) }
+    }
+
+    @Test
+    fun `the queue hears once of the tracks a folder delete really removed`() = runTest {
+        val folder = File(musicDir, "Album").also { it.mkdirs() }
+        val gone = File(folder, "gone.mp3").also { it.writeText("audio") }
+        // Outside the folder, so it survives the delete.
+        val kept = File(musicDir, "kept.mp3").also { it.writeText("audio") }
+        coEvery { folderDao.getByIdOnce(TARGET_FOLDER_ID) } returns folderRow(folder, TARGET_FOLDER_ID)
+        coEvery { trackDao.getUnder(folder.absolutePath) } returns
+            listOf(trackRow(gone), trackRow(kept).copy(id = OTHER_TRACK_ID))
+        val events = mutableListOf<Set<Long>>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { deletedTracks.events.toList(events) }
+
+        fileOperations.deleteFolder(TARGET_FOLDER_ID)
+
+        assertEquals(listOf(setOf(TRACK_ID)), events)
     }
 
     @Test
@@ -184,6 +253,20 @@ class WifiFileOperationsTest {
         fileOperations.moveTracks(listOf(TRACK_ID, OTHER_TRACK_ID), folderRow(targetDir, TARGET_FOLDER_ID))
 
         assertEquals(listOf(Relocation.Tracks(setOf(TRACK_ID, OTHER_TRACK_ID))), events)
+    }
+
+    @Test
+    fun `albums follow a batch of moves once, for the tracks that moved`() = runTest {
+        val targetDir = File(storageRoot, "Albums").also { it.mkdirs() }
+        val source = File(musicDir, "nightcall.mp3").also { it.writeText("incoming") }
+        coEvery { trackDao.getTrackById(TRACK_ID) } returns trackRow(source)
+        coEvery { trackDao.getTrackById(OTHER_TRACK_ID) } returns null
+        val origin = RetagOrigin(albumIds = setOf(1L))
+        coEvery { graphWriter.originOf(listOf(TRACK_ID, OTHER_TRACK_ID)) } returns origin
+
+        fileOperations.moveTracks(listOf(TRACK_ID, OTHER_TRACK_ID), folderRow(targetDir, TARGET_FOLDER_ID))
+
+        coVerify(exactly = 1) { graphWriter.onTracksMoved(setOf(TRACK_ID), origin) }
     }
 
     @Test
@@ -429,6 +512,71 @@ class WifiFileOperationsTest {
     }
 
     @Test
+    fun `an upload finishing while a move takes its name is numbered, and both files stay whole`() {
+        val source = File(musicDir, "nightcall.mp3").also { it.writeText("moved") }
+        val targetDir = File(storageRoot, "Albums").also { it.mkdirs() }
+        coEvery { trackDao.getTrackById(TRACK_ID) } returns trackRow(source)
+        lateinit var upload: CompletableFuture<String?>
+        beforeRename = { file -> if (file == source) upload = started { upload("uploaded", targetDir) } }
+
+        val moved = runBlocking {
+            fileOperations.moveTracks(listOf(TRACK_ID), folderRow(targetDir, TARGET_FOLDER_ID))
+        }
+        upload.get(LATCH_WAIT_SECONDS, TimeUnit.SECONDS)
+
+        assertEquals(1, moved)
+        assertEquals("moved", File(targetDir, "nightcall.mp3").readText())
+        assertEquals("uploaded", File(targetDir, "nightcall 2.mp3").readText())
+    }
+
+    @Test
+    fun `a rename to the name an upload is taking is refused, and both files stay whole`() {
+        val source = File(musicDir, "demo.mp3").also { it.writeText("renamed") }
+        coEvery { trackDao.getTrackById(TRACK_ID) } returns trackRow(source)
+        lateinit var rename: CompletableFuture<Boolean>
+        beforeRename = { file ->
+            if (file != source) rename = started { fileOperations.renameTrack(TRACK_ID, "nightcall") }
+        }
+
+        val saved = runBlocking { upload("uploaded", musicDir) }
+
+        assertFalse(rename.get(LATCH_WAIT_SECONDS, TimeUnit.SECONDS))
+        assertEquals("uploaded", File(requireNotNull(saved)).readText())
+        assertEquals("renamed", source.readText())
+    }
+
+    @Test
+    fun `a move to another volume leaves a file that took the name meanwhile alone`() = runTest {
+        sameVolume = false
+        val source = File(musicDir, "nightcall.mp3").also { it.writeText("moved") }
+        val targetDir = File(storageRoot, "Albums").also { it.mkdirs() }
+        val taken = File(targetDir, "nightcall.mp3")
+        coEvery { trackDao.getTrackById(TRACK_ID) } returns trackRow(source)
+        beforeRename = { file -> if (file == source) taken.writeText("uploaded") }
+
+        val moved = fileOperations.moveTracks(listOf(TRACK_ID), folderRow(targetDir, TARGET_FOLDER_ID))
+
+        assertEquals(0, moved)
+        assertEquals("moved", source.readText())
+        assertEquals("uploaded", taken.readText())
+        assertEquals(listOf("nightcall.mp3"), targetDir.list()?.toList())
+    }
+
+    @Test
+    fun `a move to another volume carries the file whole`() = runTest {
+        sameVolume = false
+        val source = File(musicDir, "nightcall.mp3").also { it.writeText("moved") }
+        val targetDir = File(storageRoot, "Albums").also { it.mkdirs() }
+        coEvery { trackDao.getTrackById(TRACK_ID) } returns trackRow(source)
+
+        assertEquals(1, fileOperations.moveTracks(listOf(TRACK_ID), folderRow(targetDir, TARGET_FOLDER_ID)))
+
+        assertFalse(source.exists())
+        assertEquals("moved", File(targetDir, "nightcall.mp3").readText())
+        assertEquals(listOf("nightcall.mp3"), targetDir.list()?.toList())
+    }
+
+    @Test
     fun `a volume root and the folders directly in it are never renamed or deleted`() {
         val root = File("/storage/emulated/0")
 
@@ -442,6 +590,20 @@ class WifiFileOperationsTest {
         assertEquals("Mr. Brightside", WifiFileOperations.baseNameOf("Mr. Brightside", "mp3"))
         assertEquals("Mr. Brightside", WifiFileOperations.baseNameOf("Mr. Brightside.MP3", "mp3"))
         assertEquals("Vol. 2.flac", WifiFileOperations.baseNameOf("Vol. 2.flac", "mp3"))
+    }
+
+    private suspend fun upload(text: String, dir: File): String? =
+        fileOperations.saveToDisk(text.byteInputStream(), dir, "nightcall.mp3")
+
+    /** Runs [block] on another thread with time to finish, which it cannot do while the name is claimed. */
+    private fun <T> started(block: suspend () -> T): CompletableFuture<T> {
+        val running = CompletableFuture.supplyAsync { runBlocking { block() } }
+        try {
+            running.get(LOCK_PROBE_MS, TimeUnit.MILLISECONDS)
+        } catch (_: TimeoutException) {
+            return running
+        }
+        return running
     }
 
     private fun folderRow(dir: File, id: Long) = FolderEntity(

@@ -256,6 +256,13 @@ class LibraryGraphWriter @Inject constructor(
         }
     }
 
+    /** Tracks moved to another folder change albums only while folders count as albums. */
+    suspend fun onTracksMoved(trackIds: Collection<Long>, previous: RetagOrigin) {
+        if (!preferences.scannerPreferences.first().foldersAsAlbums) return
+        onTracksRetagged(trackIds, previous)
+        refreshSortNamesOf(trackDao.getTracksIn(trackIds))
+    }
+
     /**
      * Gives albums and artists the most common sort name their tracks' tags carry. An artist takes
      * ARTISTSORT only from tracks credited to it alone (the tag sorts the whole credit).

@@ -38,6 +38,7 @@ internal object ApiErrorCode {
     const val FOLDER_EDIT_FAILED = "folder_edit_failed"
     const val SCAN_RUNNING = "scan_running"
     const val APP_FOLDER = "app_folder"
+    const val FOLDER_LEAVES_LIBRARY = "folder_leaves_library"
     const val NEEDS_CONSENT = "needs_consent"
     const val NOT_FOUND = "not_found"
 

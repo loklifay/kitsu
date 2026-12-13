@@ -61,6 +61,10 @@ class FolderPathMoveQueryTest {
     fun `what lies under a folder is found by the same exact prefix`() = runTest {
         assertEquals(listOf(1L, 2L), database.folderDao().getUnder("/music/Live [2020]").map { it.id }.sorted())
         assertEquals(listOf(1L, 2L), database.trackDao().getUnder("/music/Live [2020]").map { it.id }.sorted())
+        assertEquals(
+            listOf("/music/Live [2020]/Disc 1/opening.mp3", "/music/Live [2020]/intro.mp3"),
+            database.trackDao().getPathsUnder("/music/Live [2020]").sorted(),
+        )
     }
 
     private suspend fun givenFolder(id: Long, path: String) {

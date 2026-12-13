@@ -15,8 +15,8 @@ sealed interface ApiTagEdit {
 }
 
 /**
- * The public API's tag fields, by JSON name. A field left out stays and `null` clears it, which a blank in the
- * web editor cannot do. The title, the artist and the numbers cannot be cleared, as in the app's editor.
+ * The public API's tag fields, by JSON name. A missing field stays and `null` clears it.
+ * The title, the artist and the numbers cannot be cleared.
  */
 internal object WifiApiTags {
 
