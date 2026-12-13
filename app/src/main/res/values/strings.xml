@@ -1455,6 +1455,7 @@
     <string name="import_reading">Reading the file…</string>
     <string name="import_failed">Could not read this file</string>
     <string name="import_settings_failed">The settings could not be stored and stay as they were</string>
+    <string name="import_scope_kept">Scan folders and filters stay as they were: those in the file would remove tracks from the library or contradict each other</string>
     <string name="import_nothing_parsed">There are no tracks in this file</string>
     <string name="import_progress">Found %1$d of %2$d</string>
     <string name="import_uncertain_note">%1$d matches are uncertain — check them before importing</string>
@@ -1743,6 +1744,7 @@
     <string name="playback_multiple_queues_desc_off">One queue only; the others wait untouched until you switch this back on</string>
     <string name="unit_dp">dp</string>
     <string name="settings_enter_exact_value">Enter an exact value</string>
+    <string name="library_scope_not_applied">The library settings stay as they were: more tracks would leave than you confirmed</string>
     <string name="library_scope_confirm_title">Remove tracks from the library?</string>
     <plurals name="library_scope_confirm_message">
         <item quantity="one">%d track will leave the library, and its play count, playlist places and bookmarks go with it. The file stays on the device.</item>

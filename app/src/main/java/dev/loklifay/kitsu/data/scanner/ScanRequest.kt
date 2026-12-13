@@ -25,6 +25,9 @@ data class ScanRequest(
         hideDotFolders = !scanHiddenFolders,
         hiddenFolderPatterns = LibraryScope.compilePatterns(hiddenFolderPatterns),
     )
+
+    /** False for limits that exclude each other; pruning by them would empty the library. */
+    val admitsSomeLength: Boolean get() = maxDurationMs <= 0 || minDurationMs <= maxDurationMs
 }
 
 /**

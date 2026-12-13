@@ -375,6 +375,20 @@ object PreferenceKeys {
 
     fun isRowKeyed(keyName: String): Boolean = keyName in ROW_KEYED
 
+    /** Settings that decide which files the library holds. The next scan deletes the tracks these leave out. */
+    private val LIBRARY_SCOPE: Set<String> = setOf(
+        SCAN_MODE.name,
+        SCAN_FOLDERS.name,
+        EXCLUDED_FOLDERS.name,
+        SCAN_HIDDEN_FOLDERS.name,
+        HIDDEN_FOLDER_PATTERNS.name,
+        MIN_TRACK_DURATION.name,
+        MAX_TRACK_DURATION.name,
+        READ_CUE_SHEETS.name,
+    )
+
+    fun isLibraryScope(keyName: String): Boolean = keyName in LIBRARY_SCOPE
+
     /**
      * Every key by its stored name, listed by hand: R8 may strip the fields a reflective walk of this
      * object would look for.

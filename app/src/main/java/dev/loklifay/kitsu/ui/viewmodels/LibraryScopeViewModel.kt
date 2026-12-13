@@ -5,21 +5,25 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import dev.loklifay.kitsu.R
 import dev.loklifay.kitsu.data.datastore.ScannerPreferences
 import dev.loklifay.kitsu.data.datastore.UserPreferencesRepository
 import dev.loklifay.kitsu.data.local.dao.FolderDao
 import dev.loklifay.kitsu.data.local.dao.TrackDao
-import dev.loklifay.kitsu.data.local.dao.TrackPath
+import dev.loklifay.kitsu.data.scanner.LibraryScopeLock
 import dev.loklifay.kitsu.data.scanner.MediaScanWorker
-import dev.loklifay.kitsu.data.scanner.cue.CueSheetIndex
-import dev.loklifay.kitsu.data.scanner.cue.cuts
-import dev.loklifay.kitsu.data.scanner.toScanRequest
+import dev.loklifay.kitsu.di.ApplicationScope
 import dev.loklifay.kitsu.di.IoDispatcher
 import dev.loklifay.kitsu.domain.model.DurationScale
 import dev.loklifay.kitsu.domain.service.BackupResult
+import dev.loklifay.kitsu.domain.service.LibraryScopeImpact
 import dev.loklifay.kitsu.domain.service.LocalBackupService
+import dev.loklifay.kitsu.ui.components.common.ToastManager
+import dev.loklifay.kitsu.ui.components.common.ToastType
+import dev.loklifay.kitsu.util.AppLanguage
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -30,6 +34,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -83,20 +89,9 @@ sealed interface ScopeChange {
     }
 }
 
-/** A change that would take tracks out of the library, held until the user confirms it. */
-data class PendingScopeChange(val change: ScopeChange, val tracksLeaving: Int)
-
-/**
- * How many of [libraryPaths] the library would no longer hold under [next]; [outsideDuration] are the
- * paths the next scan's duration filter drops.
- */
-internal fun tracksLeaving(
-    library: List<TrackPath>,
-    next: ScannerPreferences,
-    outsideDuration: Set<Long> = emptySet(),
-): Int {
-    val scope = next.toScanRequest().scope
-    return library.count { it.id in outsideDuration || !scope.admitsFile(it.filePath) }
+/** A change that would remove [leaving] from the library, held until the user confirms it. */
+data class PendingScopeChange(val change: ScopeChange, val leaving: Set<Long>) {
+    val tracksLeaving: Int get() = leaving.size
 }
 
 /**
@@ -109,7 +104,10 @@ class LibraryScopeViewModel @Inject constructor(
     private val trackDao: TrackDao,
     private val folderDao: FolderDao,
     private val localBackupService: LocalBackupService,
+    private val scopeImpact: LibraryScopeImpact,
+    private val scopeLock: LibraryScopeLock,
     @param:IoDispatcher private val ioDispatcher: CoroutineDispatcher,
+    @param:ApplicationScope private val applicationScope: CoroutineScope,
     @param:ApplicationContext private val appContext: Context,
 ) : ViewModel() {
 
@@ -117,6 +115,11 @@ class LibraryScopeViewModel @Inject constructor(
 
     private val _pending = MutableStateFlow<PendingScopeChange?>(null)
     val pending: StateFlow<PendingScopeChange?> = _pending.asStateFlow()
+
+    private val _refusals = MutableStateFlow(0)
+
+    /** Grows with every proposal not applied, so its control returns to the stored value. */
+    val refusals: StateFlow<Int> = _refusals.asStateFlow()
 
     private val _backupResult = MutableStateFlow<BackupResult?>(null)
     val backupResult: StateFlow<BackupResult?> = _backupResult.asStateFlow()
@@ -148,59 +151,83 @@ class LibraryScopeViewModel @Inject constructor(
         }
     }
 
+    /** Runs on the application scope, so a confirmed change and its backup outlive the screen. */
     fun confirm(backupFirst: Boolean) {
-        val change = _pending.value?.change ?: return
+        val confirmed = _pending.value ?: return
         _pending.value = null
-        viewModelScope.launch(ioDispatcher) {
+        applicationScope.launch(ioDispatcher) {
             if (backupFirst) {
                 val result = localBackupService.writeBackup()
                 _backupResult.value = result
-                if (result !is BackupResult.Success) return@launch
+                if (result !is BackupResult.Success) {
+                    refuse()
+                    return@launch
+                }
             }
-            scopeEdits.withLock { commit(change) }
+            scopeEdits.withLock { commit(confirmed.change, confirmed.leaving) }
         }
     }
 
     fun dismiss() {
         _pending.value = null
+        refuse()
     }
 
     fun clearBackupResult() {
         _backupResult.value = null
     }
 
-    /**
-     * The rows a change of the cue setting replaces: every sheet track when sheets stop being read, and
-     * every image a sheet would cut when they start. Found the way the scanner's index finds them.
-     */
-    private suspend fun cueRowsReplaced(enabled: Boolean): Int = if (enabled) {
-        val sheets = CueSheetIndex()
-        trackDao.getWholeFileLengths().count { sheets.bindingFor(it.filePath)?.cuts(it.durationMs) == true }
-    } else {
-        trackDao.countCueTracks()
-    }
-
+    /** Asks before a change that costs tracks, else commits it. */
     private suspend fun countAndCommit(change: ScopeChange) {
         val current = preferencesRepository.scannerPreferences.first()
         val next = change.applyTo(current)
         if (next == current) return
-        val request = next.toScanRequest()
-        val outsideDuration = trackDao
-            .getIdsOutsideDurationRange(request.minDurationMs, request.maxDurationMs)
-            .toSet()
-        val leaving = if (change is ScopeChange.CueSheets) {
-            cueRowsReplaced(change.enabled)
-        } else {
-            tracksLeaving(trackDao.getAllTrackPaths(), next, outsideDuration)
-        }
-        if (leaving == 0) commit(change) else _pending.value = PendingScopeChange(change, leaving)
+        val leaving = scopeImpact.leaving(current, next)
+        if (leaving.isEmpty()) commit(change, agreed = emptySet()) else ask(change, leaving)
     }
 
-    private suspend fun commit(change: ScopeChange) {
-        preferencesRepository.updateLibraryScope(change::applyTo)
-        // An image unchanged since the last scan is not reopened by an ordinary one: only a full scan cuts it.
-        MediaScanWorker.enqueueUserScan(appContext, forceUpdateMetadata = change is ScopeChange.CueSheets)
+    /**
+     * Stores [change] if it costs no track beyond [agreed], rechecked under the folder rename lock; else asks again.
+     * Stops the running scan, as the commit starts a new one.
+     */
+    private suspend fun commit(change: ScopeChange, agreed: Set<Long>) {
+        var scanStopped = false
+        val stopScan = {
+            scanStopped = true
+            MediaScanWorker.cancelScan(appContext)
+        }
+        val unforeseen = scopeLock.replacingScan(stopScan) {
+            val current = preferencesRepository.scannerPreferences.first()
+            val leaving = scopeImpact.leaving(current, change.applyTo(current))
+            if (agreed.containsAll(leaving)) {
+                preferencesRepository.updateLibraryScope(change::applyTo)
+                null
+            } else {
+                leaving
+            }
+        }
+        if (unforeseen != null) ask(change, unforeseen)
+        if (unforeseen == null || scanStopped) {
+            // Only a full scan reopens an image unchanged since the last one.
+            val recut = unforeseen == null && change is ScopeChange.CueSheets
+            MediaScanWorker.enqueueUserScan(appContext, forceUpdateMetadata = recut)
+        }
     }
+
+    private suspend fun ask(change: ScopeChange, leaving: Set<Long>) {
+        if (!viewModelScope.isActive) {
+            // The screen was closed during the backup, so no dialog can show.
+            val message = AppLanguage.wrap(appContext).getString(R.string.library_scope_not_applied)
+            withContext(Dispatchers.Main) { ToastManager.show(message, ToastType.WARNING) }
+            return
+        }
+        val replaced = _pending.value?.change
+        _pending.value = PendingScopeChange(change, leaving)
+        // A newer draft of the same setting must not be dropped with the older one.
+        if (replaced != null && replaced::class != change::class) refuse()
+    }
+
+    private fun refuse() = _refusals.update { it + 1 }
 }
 
 /** Every stop of [DurationScale] is a multiple of this, so the bands add up exactly. */

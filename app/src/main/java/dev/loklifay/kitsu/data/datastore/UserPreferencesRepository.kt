@@ -328,6 +328,25 @@ private val homeDefaults = HomePreferences()
 private val advancedDefaults = AdvancedPreferences()
 private val languageDefaults = LanguagePreferences()
 
+internal fun scannerPreferencesOf(prefs: Preferences) = ScannerPreferences(
+    scanMode = prefs[PreferenceKeys.SCAN_MODE] ?: scannerDefaults.scanMode,
+    scanFolders = decodeStringList(prefs[PreferenceKeys.SCAN_FOLDERS]) ?: scannerDefaults.scanFolders,
+    excludedFolders = decodeStringList(prefs[PreferenceKeys.EXCLUDED_FOLDERS])
+        ?: scannerDefaults.excludedFolders,
+    autoScan = prefs[PreferenceKeys.AUTO_SCAN] ?: scannerDefaults.autoScan,
+    autoScanModes = decodeStringList(prefs[PreferenceKeys.AUTO_SCAN_MODES]) ?: scannerDefaults.autoScanModes,
+    minTrackDuration = prefs[PreferenceKeys.MIN_TRACK_DURATION] ?: scannerDefaults.minTrackDuration,
+    maxTrackDuration = prefs[PreferenceKeys.MAX_TRACK_DURATION] ?: scannerDefaults.maxTrackDuration,
+    scanHiddenFolders = prefs[PreferenceKeys.SCAN_HIDDEN_FOLDERS] ?: scannerDefaults.scanHiddenFolders,
+    hiddenFolderPatterns = decodeStringList(prefs[PreferenceKeys.HIDDEN_FOLDER_PATTERNS])
+        ?: scannerDefaults.hiddenFolderPatterns,
+    foldersAsAlbums = prefs[PreferenceKeys.FOLDERS_AS_ALBUMS] ?: scannerDefaults.foldersAsAlbums,
+    readCueSheets = prefs[PreferenceKeys.READ_CUE_SHEETS] ?: scannerDefaults.readCueSheets,
+    autoFetchAlbumArt = prefs[PreferenceKeys.AUTO_FETCH_ALBUM_ART] ?: scannerDefaults.autoFetchAlbumArt,
+    albumArtSources = decodeStringList(prefs[PreferenceKeys.ALBUM_ART_SOURCES])
+        ?: scannerDefaults.albumArtSources,
+)
+
 @Singleton
 class UserPreferencesRepository @Inject constructor(
     private val dataStore: DataStore<Preferences>,
@@ -467,25 +486,6 @@ class UserPreferencesRepository @Inject constructor(
         .distinctUntilChanged()
 
     val scannerPreferences: Flow<ScannerPreferences> = stored.map(::scannerPreferencesOf).distinctUntilChanged()
-
-    private fun scannerPreferencesOf(prefs: Preferences) = ScannerPreferences(
-        scanMode = prefs[PreferenceKeys.SCAN_MODE] ?: scannerDefaults.scanMode,
-        scanFolders = decodeStringList(prefs[PreferenceKeys.SCAN_FOLDERS]) ?: scannerDefaults.scanFolders,
-        excludedFolders = decodeStringList(prefs[PreferenceKeys.EXCLUDED_FOLDERS])
-            ?: scannerDefaults.excludedFolders,
-        autoScan = prefs[PreferenceKeys.AUTO_SCAN] ?: scannerDefaults.autoScan,
-        autoScanModes = decodeStringList(prefs[PreferenceKeys.AUTO_SCAN_MODES]) ?: scannerDefaults.autoScanModes,
-        minTrackDuration = prefs[PreferenceKeys.MIN_TRACK_DURATION] ?: scannerDefaults.minTrackDuration,
-        maxTrackDuration = prefs[PreferenceKeys.MAX_TRACK_DURATION] ?: scannerDefaults.maxTrackDuration,
-        scanHiddenFolders = prefs[PreferenceKeys.SCAN_HIDDEN_FOLDERS] ?: scannerDefaults.scanHiddenFolders,
-        hiddenFolderPatterns = decodeStringList(prefs[PreferenceKeys.HIDDEN_FOLDER_PATTERNS])
-            ?: scannerDefaults.hiddenFolderPatterns,
-        foldersAsAlbums = prefs[PreferenceKeys.FOLDERS_AS_ALBUMS] ?: scannerDefaults.foldersAsAlbums,
-        readCueSheets = prefs[PreferenceKeys.READ_CUE_SHEETS] ?: scannerDefaults.readCueSheets,
-        autoFetchAlbumArt = prefs[PreferenceKeys.AUTO_FETCH_ALBUM_ART] ?: scannerDefaults.autoFetchAlbumArt,
-        albumArtSources = decodeStringList(prefs[PreferenceKeys.ALBUM_ART_SOURCES])
-            ?: scannerDefaults.albumArtSources,
-    )
 
     val bluetoothPreferences: Flow<BluetoothPreferences> = stored.map { prefs ->
         BluetoothPreferences(

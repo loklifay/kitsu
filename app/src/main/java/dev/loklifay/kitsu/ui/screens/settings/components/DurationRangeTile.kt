@@ -34,7 +34,10 @@ import dev.loklifay.kitsu.domain.model.DurationScale
 import dev.loklifay.kitsu.ui.components.common.ValueRangeSlider
 import kotlin.math.sqrt
 
-/** Both duration limits on one range slider over a length histogram; the change is reported on release. */
+/**
+ * Both duration limits on one range slider over a length histogram; changes are reported on release.
+ * The dragged range stays shown until the stored one matches it or [refusals] grows.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DurationRangeTile(
@@ -48,10 +51,11 @@ fun DurationRangeTile(
     noLimitLabel: String,
     onRangeChange: (minSeconds: Int, maxMinutes: Int) -> Unit,
     modifier: Modifier = Modifier,
+    refusals: Int = 0,
     icon: ImageVector? = null,
 ) {
     val stored = DurationScale.positionOfMin(minSeconds) to DurationScale.positionOfMax(maxMinutes)
-    var dragged by remember(stored) { mutableStateOf<Pair<Int, Int>?>(null) }
+    var dragged by remember(stored, refusals) { mutableStateOf<Pair<Int, Int>?>(null) }
 
     val (minPosition, maxPosition) = dragged ?: stored
     val leaving = if (bands.isEmpty()) 0 else DurationScale.outside(bands, minPosition, maxPosition)

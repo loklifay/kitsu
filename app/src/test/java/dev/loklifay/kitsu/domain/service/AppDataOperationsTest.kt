@@ -99,6 +99,7 @@ class AppDataOperationsTest {
         playlistCovers,
         mockk(relaxed = true),
         operations,
+        mockk(relaxed = true),
     )
     private val reset = AppDataReset(
         context = mockk(relaxed = true),

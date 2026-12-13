@@ -152,11 +152,13 @@ fun AdvancedSettingsScreen(
                 } else {
                     message
                 }
-                if (result.settingsFailed) {
-                    ToastManager.show(
-                        full + LINE_BREAK + resources.getString(R.string.import_settings_failed),
-                        ToastType.WARNING,
-                    )
+                val warning = when {
+                    result.settingsFailed -> R.string.import_settings_failed
+                    result.scanScopeKept -> R.string.import_scope_kept
+                    else -> null
+                }
+                if (warning != null) {
+                    ToastManager.show(full + LINE_BREAK + resources.getString(warning), ToastType.WARNING)
                 } else {
                     ToastManager.show(full, ToastType.SUCCESS)
                 }

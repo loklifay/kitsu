@@ -2,6 +2,7 @@ package dev.loklifay.kitsu.ui.viewmodels
 
 import dev.loklifay.kitsu.data.datastore.ScannerPreferences
 import dev.loklifay.kitsu.data.local.dao.TrackPath
+import dev.loklifay.kitsu.domain.service.tracksLeaving
 import java.io.File
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
@@ -48,8 +49,8 @@ class ScopeChangeTest {
 
         val next = ScopeChange.HiddenPatterns(listOf("podcasts")).applyTo(ScannerPreferences())
 
-        assertEquals(2, tracksLeaving(library, next))
-        assertEquals(0, tracksLeaving(library, ScannerPreferences()))
+        assertEquals(2, tracksLeaving(library, next).size)
+        assertEquals(0, tracksLeaving(library, ScannerPreferences()).size)
     }
 
     @Test
@@ -62,7 +63,7 @@ class ScopeChangeTest {
             .applyTo(ScopeChange.Duration(minSeconds = 30, maxMinutes = 0).applyTo(ScannerPreferences()))
 
         assertEquals(30, next.minTrackDuration)
-        assertEquals(2, tracksLeaving(library, next, outsideDuration = setOf(2L, 3L)))
+        assertEquals(2, tracksLeaving(library, next, outsideDuration = setOf(2L, 3L)).size)
     }
 
     @Test
@@ -72,7 +73,7 @@ class ScopeChangeTest {
 
         val next = ScopeChange.Duration(minSeconds = 30, maxMinutes = 0).applyTo(ScannerPreferences())
 
-        assertEquals(1, tracksLeaving(library, next, outsideDuration = setOf(2L)))
+        assertEquals(1, tracksLeaving(library, next, outsideDuration = setOf(2L)).size)
     }
 
     private fun rows(vararg paths: String) = paths.mapIndexed { index, path -> TrackPath(index + 1L, path) }

@@ -89,6 +89,7 @@ fun LibrarySettingsScreen(
     val scanProgress by maintenanceViewModel.scanProgress.collectAsStateWithLifecycle()
     val scopePending by scopeViewModel.pending.collectAsStateWithLifecycle()
     val scopeBackupResult by scopeViewModel.backupResult.collectAsStateWithLifecycle()
+    val scopeRefusals by scopeViewModel.refusals.collectAsStateWithLifecycle()
     val durationBands by scopeViewModel.durationBands.collectAsStateWithLifecycle()
     val trackCount by scopeViewModel.trackCount.collectAsStateWithLifecycle()
 
@@ -178,6 +179,7 @@ fun LibrarySettingsScreen(
                     maxMinutes = scanner.maxTrackDuration,
                     bands = durationBands,
                     trackCount = trackCount,
+                    refusals = scopeRefusals,
                     formatSeconds = { seconds ->
                         when {
                             seconds == 0 -> noLimit

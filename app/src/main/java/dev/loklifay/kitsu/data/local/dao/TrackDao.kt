@@ -431,11 +431,11 @@ interface TrackDao {
     suspend fun getWholeFilePaths(): List<String>
 
     /** [getWholeFilePaths] with each file's length, which decides whether a sheet would cut it. */
-    @Query("SELECT file_path AS filePath, duration AS durationMs FROM tracks WHERE cue_track = 0")
+    @Query("SELECT id, file_path AS filePath, duration AS durationMs FROM tracks WHERE cue_track = 0")
     suspend fun getWholeFileLengths(): List<WholeFile>
 
-    @Query("SELECT COUNT(*) FROM tracks WHERE cue_track > 0")
-    suspend fun countCueTracks(): Int
+    @Query("SELECT id FROM tracks WHERE cue_track > 0")
+    suspend fun getCueTrackIds(): List<Long>
 
     @Query(
         "SELECT id, file_path AS filePath, cue_start_us AS cueStartUs, cue_end_us AS cueEndUs, " +
@@ -619,6 +619,13 @@ interface TrackDao {
     )
     suspend fun getIdsOutsideDurationRange(minDurationMs: Long, maxDurationMs: Long): List<Long>
 
+    /** Rechecks the length, which may have changed since [getIdsOutsideDurationRange]. */
+    @Query(
+        "DELETE FROM tracks WHERE id IN (:trackIds) " +
+            "AND (duration < :minDurationMs OR (:maxDurationMs > 0 AND duration > :maxDurationMs))",
+    )
+    suspend fun deleteOutsideDurationRange(trackIds: List<Long>, minDurationMs: Long, maxDurationMs: Long): Int
+
     @Query("SELECT duration / :bucketMs AS bucket, COUNT(*) AS count FROM tracks GROUP BY bucket")
     fun getDurationBuckets(bucketMs: Long): Flow<List<DurationBucket>>
 
@@ -783,11 +790,15 @@ data class ScanFingerprint(
     val cueTrack: Int = 0,
 ) {
     val key: TrackKey get() = TrackKey(filePath, cueTrack)
+
+    /** Whether [row] is still the file and version this was taken of. */
+    fun isOf(row: TrackEntity): Boolean =
+        row.filePath == filePath && row.cueTrack == cueTrack && row.dateModified == dateModified
 }
 
 data class TrackPath(val id: Long, val filePath: String)
 
-data class WholeFile(val filePath: String, val durationMs: Long)
+data class WholeFile(val id: Long, val filePath: String, val durationMs: Long)
 
 data class TrackPlacement(val id: Long, val albumId: Long?, val folderId: Long?)
 

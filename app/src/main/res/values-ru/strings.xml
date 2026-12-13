@@ -1495,6 +1495,7 @@
     <string name="import_reading">Читаю файл…</string>
     <string name="import_failed">Не удалось прочитать этот файл</string>
     <string name="import_settings_failed">Настройки сохранить не удалось, они остались прежними</string>
+    <string name="import_scope_kept">Папки и фильтры сканирования остались прежними: те, что в файле, убрали бы треки из библиотеки или противоречат друг другу</string>
     <string name="import_nothing_parsed">В этом файле нет треков</string>
     <string name="import_progress">Найдено %1$d из %2$d</string>
     <string name="import_uncertain_note">Совпадений с сомнением: %1$d — проверьте их перед импортом</string>
@@ -1793,6 +1794,7 @@
     <string name="playback_multiple_queues_desc_off">Только одна очередь; остальные ждут нетронутыми, пока вы не включите это снова</string>
     <string name="unit_dp">dp</string>
     <string name="settings_enter_exact_value">Ввести точное значение</string>
+    <string name="library_scope_not_applied">Настройки библиотеки остались прежними: ушло бы больше треков, чем вы подтвердили</string>
     <string name="library_scope_confirm_title">Убрать треки из библиотеки?</string>
     <plurals name="library_scope_confirm_message">
         <item quantity="one">%d трек уйдёт из библиотеки вместе со счётчиком прослушиваний, местами в плейлистах и закладками. Файл на устройстве останется.</item>

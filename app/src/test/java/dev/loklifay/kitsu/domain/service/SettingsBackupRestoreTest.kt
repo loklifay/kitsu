@@ -4,8 +4,11 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.emptyPreferences
 import dev.loklifay.kitsu.data.datastore.PreferenceKeys
+import dev.loklifay.kitsu.data.datastore.encodeStringList
 import dev.loklifay.kitsu.data.local.ImmediateTransactions
 import dev.loklifay.kitsu.data.local.dao.PlaylistDao
+import dev.loklifay.kitsu.data.local.dao.TrackDao
+import dev.loklifay.kitsu.data.local.dao.TrackPath
 import dev.loklifay.kitsu.data.local.entity.PlaylistEntity
 import dev.loklifay.kitsu.data.local.entity.PlaylistTrackEntity
 import dev.loklifay.kitsu.domain.model.Track
@@ -15,6 +18,7 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
 import io.mockk.slot
+import java.io.File
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertInstanceOf
@@ -34,6 +38,7 @@ class SettingsBackupRestoreTest {
 
     private val dataStore = mockk<DataStore<Preferences>>()
     private val playlistDao = mockk<PlaylistDao>(relaxed = true)
+    private val trackDao = mockk<TrackDao>(relaxed = true)
     private val trackRepository = mockk<TrackRepository> {
         coEvery { getTrackList(includeHidden = true) } returns library
     }
@@ -58,6 +63,7 @@ class SettingsBackupRestoreTest {
         playlistCovers,
         userLyrics,
         AppDataOperations(),
+        LibraryScopeImpact(trackDao),
     )
 
     @Test
@@ -225,6 +231,50 @@ class SettingsBackupRestoreTest {
     }
 
     @Test
+    fun `scan folders that would cost this library a track stay out, the rest of the settings come in`() = runTest {
+        givenLibraryAt("Phone")
+
+        val result = importScope(
+            """"scan_mode":"folders_only","scan_folders":"${storedFolder("Card")}","amoled_mode":"true"""",
+        )
+
+        assertEquals(true, result.scanScopeKept)
+        assertEquals(1, result.prefsRestored)
+        assertNull(written?.get(PreferenceKeys.SCAN_MODE))
+        assertNull(written?.get(PreferenceKeys.SCAN_FOLDERS))
+        assertEquals(true, written?.get(PreferenceKeys.AMOLED_MODE))
+    }
+
+    @Test
+    fun `scan folders that hold the whole library come in`() = runTest {
+        givenLibraryAt("Phone")
+
+        val result = importScope(""""scan_mode":"folders_only","scan_folders":"${storedFolder("Phone")}"""")
+
+        assertEquals(false, result.scanScopeKept)
+        assertEquals("folders_only", written?.get(PreferenceKeys.SCAN_MODE))
+    }
+
+    @Test
+    fun `length limits that exclude each other never come in, even with nothing to lose`() = runTest {
+        val result = importScope(""""min_track_duration":"600","max_track_duration":"1"""")
+
+        assertEquals(true, result.scanScopeKept)
+        assertNull(written?.get(PreferenceKeys.MIN_TRACK_DURATION))
+        assertNull(written?.get(PreferenceKeys.MAX_TRACK_DURATION))
+    }
+
+    @Test
+    fun `an empty library takes any consistent scope`() = runTest {
+        val result = importScope(
+            """"scan_mode":"folders_only","scan_folders":"${storedFolder("Card")}","min_track_duration":"60"""",
+        )
+
+        assertEquals(false, result.scanScopeKept)
+        assertEquals(60, written?.get(PreferenceKeys.MIN_TRACK_DURATION))
+    }
+
+    @Test
     fun `a library restore that fails leaves the settings as they were`() = runTest {
         val failing = SettingsExportService(
             dataStore,
@@ -237,6 +287,7 @@ class SettingsBackupRestoreTest {
             playlistCovers,
             userLyrics,
             AppDataOperations(),
+            LibraryScopeImpact(trackDao),
         )
         val json = """
             {"version":3,"appId":"dev.loklifay.kitsu","playlists":[],"exportTimestamp":0,
@@ -280,6 +331,23 @@ class SettingsBackupRestoreTest {
              "exportTimestamp":0}
         """.trimIndent()
         return service.importFromStream(json.byteInputStream()) as ImportResult.Success
+    }
+
+    private suspend fun importScope(preferences: String): ImportResult.Success {
+        val json = """
+            {"version":3,"appId":"dev.loklifay.kitsu","playlists":[],"exportTimestamp":0,"preferences":{$preferences}}
+        """.trimIndent()
+        return service.importFromStream(json.byteInputStream()) as ImportResult.Success
+    }
+
+    private fun folder(name: String) = listOf("", "storage", "emulated", "0", name).joinToString(File.separator)
+
+    /** A folder list as DataStore holds it, escaped into the backup's JSON. */
+    private fun storedFolder(name: String) =
+        encodeStringList(listOf(folder(name))).replace("\\", "\\\\").replace("\"", "\\\"")
+
+    private fun givenLibraryAt(name: String) {
+        coEvery { trackDao.getAllTrackPaths() } returns listOf(TrackPath(1, folder(name) + File.separator + "a.mp3"))
     }
 
     private fun track(id: Long, title: String, artist: String, path: String) = Track(

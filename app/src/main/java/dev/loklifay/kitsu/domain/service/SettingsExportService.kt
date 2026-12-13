@@ -5,6 +5,7 @@ import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import dev.loklifay.kitsu.data.datastore.PreferenceKeys
 import dev.loklifay.kitsu.data.datastore.TypedPreferenceKey
+import dev.loklifay.kitsu.data.datastore.scannerPreferencesOf
 import dev.loklifay.kitsu.data.local.TransactionRunner
 import dev.loklifay.kitsu.data.local.dao.PlaylistDao
 import dev.loklifay.kitsu.data.local.entity.PlaylistEntity
@@ -12,6 +13,7 @@ import dev.loklifay.kitsu.data.local.entity.PlaylistTrackEntity
 import dev.loklifay.kitsu.data.playlist.ImportedEntry
 import dev.loklifay.kitsu.data.playlist.MatchConfidence
 import dev.loklifay.kitsu.data.playlist.TrackMatcher
+import dev.loklifay.kitsu.data.scanner.toScanRequest
 import dev.loklifay.kitsu.domain.model.ErrorCategory
 import dev.loklifay.kitsu.domain.model.Track
 import dev.loklifay.kitsu.domain.repository.PlaylistRepository
@@ -48,6 +50,7 @@ class SettingsExportService @Inject constructor(
     private val playlistCovers: PlaylistCoverService,
     private val userLyrics: UserLyrics,
     private val operations: AppDataOperations,
+    private val scopeImpact: LibraryScopeImpact,
 ) {
     // Not pretty-printed: the listening history runs to tens of thousands of entries.
     private val json = Json { ignoreUnknownKeys = true }
@@ -154,24 +157,14 @@ class SettingsExportService @Inject constructor(
             // Cover files are written after the transaction, not inside it.
             restored.covers.forEach { (playlistId, cover) -> restoreCover(playlistId, cover) }
             userLyrics.announce(state.lyricsTrackIds)
-            val settingsStored = try {
-                dataStore.updateData { prefs ->
-                    prefs.toMutablePreferences().apply {
-                        preferences.forEach { it.writeTo(this) }
-                        withTrackParameters(state.trackParameters)
-                    }
-                }
-                true
-            } catch (e: IOException) {
-                KitsuLog.w(TAG, "Settings not stored after the library was imported", e, ErrorCategory.DATABASE)
-                false
-            }
+            val applied = storeSettings(preferences, state)
             if (restored.smart > 0) refreshSmartPlaylists()
             state.activeQueueId?.let { withContext(Dispatchers.Main) { playbackManager.queue.switchQueue(it) } }
 
             ImportResult.Success(
-                prefsRestored = if (settingsStored) preferences.size else 0,
-                settingsFailed = !settingsStored,
+                prefsRestored = applied.orEmpty().size,
+                settingsFailed = applied == null,
+                scanScopeKept = applied != null && applied.size < preferences.size,
                 playlistsRestored = restored.playlists,
                 tracksRestored = restored.tracks,
                 tracksMissing = restored.missing + state.missing,
@@ -183,6 +176,37 @@ class SettingsExportService @Inject constructor(
             KitsuLog.w(TAG, "Settings import failed", e, category = ErrorCategory.DATABASE)
             ImportResult.Error
         }
+    }
+
+    /** Returns what was stored: [preferences], with or without the library's scope; null when the write failed. */
+    private suspend fun storeSettings(
+        preferences: List<RestoredPreference<*>>,
+        state: LibraryStateRestoreCounts,
+    ): List<RestoredPreference<*>>? {
+        val scope = preferences.filter { PreferenceKeys.isLibraryScope(it.key.key.name) }
+        var applied = preferences
+        return try {
+            dataStore.updateData { prefs ->
+                // Checked inside the edit, as a folder rename writes its new path here.
+                applied = if (losesTracks(prefs, scope)) preferences - scope.toSet() else preferences
+                prefs.toMutablePreferences().apply {
+                    applied.forEach { it.writeTo(this) }
+                    withTrackParameters(state.trackParameters)
+                }
+            }
+            applied
+        } catch (e: IOException) {
+            KitsuLog.w(TAG, "Settings not stored after the library was imported", e, ErrorCategory.DATABASE)
+            null
+        }
+    }
+
+    /** Whether the next scan would delete any track of this library with [scope] stored. */
+    private suspend fun losesTracks(prefs: Preferences, scope: List<RestoredPreference<*>>): Boolean {
+        val current = scannerPreferencesOf(prefs)
+        val next = scannerPreferencesOf(prefs.toMutablePreferences().apply { scope.forEach { it.writeTo(this) } })
+        if (next == current) return false
+        return !next.toScanRequest().admitsSomeLength || scopeImpact.leaving(current, next).isNotEmpty()
     }
 
     /** The `#` header line, then the JSON, decoded as it streams in and never past [MAX_IMPORT_BYTES]. */
@@ -399,6 +423,8 @@ sealed class ImportResult {
         val libraryState: LibraryStateRestoreCounts = LibraryStateRestoreCounts(),
         /** The library went in and the settings did not: they are as they were before the import. */
         val settingsFailed: Boolean = false,
+        /** The file's scan folders and filters did not suit this library and were not applied. */
+        val scanScopeKept: Boolean = false,
     ) : ImportResult()
     data object Error : ImportResult()
 }

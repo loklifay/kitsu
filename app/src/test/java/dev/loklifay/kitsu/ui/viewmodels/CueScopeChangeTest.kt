@@ -4,7 +4,9 @@ import dev.loklifay.kitsu.data.datastore.ScannerPreferences
 import dev.loklifay.kitsu.data.datastore.UserPreferencesRepository
 import dev.loklifay.kitsu.data.local.dao.TrackDao
 import dev.loklifay.kitsu.data.local.dao.WholeFile
+import dev.loklifay.kitsu.data.scanner.LibraryScopeLock
 import dev.loklifay.kitsu.data.scanner.MediaScanWorker
+import dev.loklifay.kitsu.domain.service.LibraryScopeImpact
 import io.mockk.Runs
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -15,6 +17,7 @@ import io.mockk.mockkObject
 import io.mockk.unmockkObject
 import io.mockk.verify
 import java.io.File
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.flowOf
@@ -61,20 +64,23 @@ class CueScopeChangeTest {
             trackDao = trackDao,
             folderDao = mockk(relaxed = true),
             localBackupService = mockk(relaxed = true),
+            scopeImpact = LibraryScopeImpact(trackDao),
+            scopeLock = LibraryScopeLock(),
             ioDispatcher = dispatcher,
+            applicationScope = CoroutineScope(dispatcher),
             appContext = mockk(relaxed = true),
         )
     }
 
     @Test
     fun `turning sheets off waits for a confirmation that counts every sheet track`() = runTest(dispatcher) {
-        coEvery { trackDao.countCueTracks() } returns 12
+        coEvery { trackDao.getCueTrackIds() } returns (1L..12L).toList()
         val scope = viewModel(readCueSheets = true)
 
         scope.propose(ScopeChange.CueSheets(enabled = false))
         testScheduler.advanceUntilIdle()
 
-        assertEquals(PendingScopeChange(ScopeChange.CueSheets(enabled = false), 12), scope.pending.value)
+        assertEquals(PendingScopeChange(ScopeChange.CueSheets(enabled = false), (1L..12L).toSet()), scope.pending.value)
         coVerify(exactly = 0) { preferences.updateLibraryScope(any()) }
     }
 
@@ -94,8 +100,8 @@ class CueScopeChangeTest {
             """.trimIndent(),
         )
         coEvery { trackDao.getWholeFileLengths() } returns listOf(
-            WholeFile(image.absolutePath, durationMs = 400_000L),
-            WholeFile(File(folder, "single.flac").absolutePath, durationMs = 200_000L),
+            WholeFile(1, image.absolutePath, durationMs = 400_000L),
+            WholeFile(2, File(folder, "single.flac").absolutePath, durationMs = 200_000L),
         )
         val scope = viewModel(readCueSheets = false)
 
@@ -109,7 +115,7 @@ class CueScopeChangeTest {
     fun `a switch that replaces nothing is stored at once, with a full scan`() = runTest(dispatcher) {
         mockkObject(MediaScanWorker.Companion)
         every { MediaScanWorker.enqueueUserScan(any(), any(), any()) } just Runs
-        coEvery { trackDao.countCueTracks() } returns 0
+        coEvery { trackDao.getCueTrackIds() } returns emptyList()
         val scope = viewModel(readCueSheets = true)
 
         scope.propose(ScopeChange.CueSheets(enabled = false))

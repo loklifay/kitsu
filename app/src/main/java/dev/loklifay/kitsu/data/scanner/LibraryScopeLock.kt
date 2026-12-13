@@ -15,6 +15,19 @@ class LibraryScopeLock @Inject constructor() {
 
     suspend fun <T> scanning(block: suspend () -> T): T = mutex.withLock { block() }
 
+    /** When the lock is held, calls [stopScan] first, so the running scan gives way to [block]. */
+    suspend fun <T> replacingScan(stopScan: () -> Unit, block: suspend () -> T): T {
+        if (!mutex.tryLock()) {
+            stopScan()
+            mutex.lock()
+        }
+        try {
+            return block()
+        } finally {
+            mutex.unlock()
+        }
+    }
+
     /** Returns null without running [block] while a scan is under way: the user retries, the rename never waits. */
     suspend fun <T> unlessScanning(block: suspend () -> T): T? {
         if (!mutex.tryLock()) return null
