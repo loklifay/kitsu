@@ -16,6 +16,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -45,7 +46,12 @@ fun ReorderableToggleList(
     onToggleVisible: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var workingOrder by remember(rows) { mutableStateOf(rows.map { it.id }) }
+    val orderState = remember(rows) { mutableStateOf(rows.map { it.id }) }
+    val workingOrder by orderState
+    // A running gesture keeps the lambda it started with, so it reads the current values through these.
+    val liveOrderState by rememberUpdatedState(orderState)
+    val liveRows by rememberUpdatedState(rows)
+    val liveOnOrderChange by rememberUpdatedState(onOrderChange)
     var draggingId by remember { mutableStateOf<String?>(null) }
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
     // The drag converts pixels into row steps, so the row height is measured.
@@ -56,102 +62,103 @@ fun ReorderableToggleList(
     Column(modifier = modifier) {
         workingOrder.forEach { id ->
             val row = rowsById[id] ?: return@forEach
-            val isDragging = draggingId == id
+            key(id) {
+                val isDragging = draggingId == id
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .then(if (isDragging) Modifier.zIndex(1f).liftedForDrag(dragOffsetY) else Modifier)
-                    .onSizeChanged { if (it.height > 0) rowHeightPx = it.height }
-                    .settingsSearchTarget(row.label)
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (row.icon != null) {
-                    Icon(
-                        imageVector = row.icon,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp),
-                    )
-                    Spacer(modifier = Modifier.width(12.dp))
-                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(if (isDragging) Modifier.zIndex(1f).liftedForDrag(dragOffsetY) else Modifier)
+                        .onSizeChanged { if (it.height > 0) rowHeightPx = it.height }
+                        .settingsSearchTarget(row.label)
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (row.icon != null) {
+                        Icon(
+                            imageVector = row.icon,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                    }
 
-                Text(
-                    text = row.label,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = if (row.visible) {
-                        MaterialTheme.colorScheme.onSurface
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = DISABLED_ALPHA)
-                    },
-                    modifier = Modifier.weight(1f),
-                )
-
-                IconButton(onClick = { onToggleVisible(id) }, modifier = Modifier.size(36.dp)) {
-                    Icon(
-                        imageVector = when {
-                            row.locked -> lucide(Lucide.drawable.lucide_ic_lock)
-                            row.visible -> lucide(Lucide.drawable.lucide_ic_eye)
-                            else -> lucide(Lucide.drawable.lucide_ic_eye_off)
-                        },
-                        contentDescription = stringResource(
-                            when {
-                                row.locked -> R.string.toggle_row_locked
-                                row.visible -> R.string.action_hide
-                                else -> R.string.action_show
-                            },
-                        ),
-                        tint = if (row.visible) {
-                            MaterialTheme.colorScheme.primary
+                    Text(
+                        text = row.label,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = if (row.visible) {
+                            MaterialTheme.colorScheme.onSurface
                         } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = HANDLE_OFF_ALPHA)
+                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = DISABLED_ALPHA)
                         },
-                        modifier = Modifier.size(20.dp),
+                        modifier = Modifier.weight(1f),
                     )
-                }
 
-                if (row.visible) {
-                    Spacer(modifier = Modifier.width(4.dp))
-                    val liveOrder by rememberUpdatedState(workingOrder)
-                    val liveRowHeight by rememberUpdatedState(rowHeightPx)
-                    Icon(
-                        imageVector = lucide(Lucide.drawable.lucide_ic_grip_vertical),
-                        contentDescription = stringResource(R.string.action_reorder),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier
-                            .size(24.dp)
-                            .pointerInput(Unit) {
-                                detectDragGesturesAfterLongPress(
-                                    onDragStart = {
-                                        draggingId = id
-                                        dragOffsetY = 0f
-                                    },
-                                    onDrag = { change, offset ->
-                                        change.consume()
-                                        dragOffsetY += offset.y
-                                        val height = liveRowHeight.toFloat()
-                                        if (height <= 0f) return@detectDragGesturesAfterLongPress
-                                        val steps = (dragOffsetY / height).toInt()
-                                        if (steps == 0) return@detectDragGesturesAfterLongPress
-                                        val moved = liveOrder.moved(id, steps)
-                                            ?: return@detectDragGesturesAfterLongPress
-                                        workingOrder = moved
-                                        dragOffsetY -= steps * height
-                                    },
-                                    onDragEnd = {
-                                        onOrderChange(workingOrder)
-                                        draggingId = null
-                                        dragOffsetY = 0f
-                                    },
-                                    onDragCancel = {
-                                        workingOrder = rows.map { it.id }
-                                        draggingId = null
-                                        dragOffsetY = 0f
-                                    },
-                                )
+                    IconButton(onClick = { onToggleVisible(id) }, modifier = Modifier.size(36.dp)) {
+                        Icon(
+                            imageVector = when {
+                                row.locked -> lucide(Lucide.drawable.lucide_ic_lock)
+                                row.visible -> lucide(Lucide.drawable.lucide_ic_eye)
+                                else -> lucide(Lucide.drawable.lucide_ic_eye_off)
                             },
-                    )
+                            contentDescription = stringResource(
+                                when {
+                                    row.locked -> R.string.toggle_row_locked
+                                    row.visible -> R.string.action_hide
+                                    else -> R.string.action_show
+                                },
+                            ),
+                            tint = if (row.visible) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = HANDLE_OFF_ALPHA)
+                            },
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+
+                    if (row.visible) {
+                        Spacer(modifier = Modifier.width(4.dp))
+                        val liveRowHeight by rememberUpdatedState(rowHeightPx)
+                        Icon(
+                            imageVector = lucide(Lucide.drawable.lucide_ic_grip_vertical),
+                            contentDescription = stringResource(R.string.action_reorder),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier
+                                .size(24.dp)
+                                .pointerInput(Unit) {
+                                    detectDragGesturesAfterLongPress(
+                                        onDragStart = {
+                                            draggingId = id
+                                            dragOffsetY = 0f
+                                        },
+                                        onDrag = { change, offset ->
+                                            change.consume()
+                                            dragOffsetY += offset.y
+                                            val height = liveRowHeight.toFloat()
+                                            if (height <= 0f) return@detectDragGesturesAfterLongPress
+                                            val steps = (dragOffsetY / height).toInt()
+                                            if (steps == 0) return@detectDragGesturesAfterLongPress
+                                            val moved = liveOrderState.value.moved(id, steps)
+                                                ?: return@detectDragGesturesAfterLongPress
+                                            liveOrderState.value = moved
+                                            dragOffsetY -= steps * height
+                                        },
+                                        onDragEnd = {
+                                            liveOnOrderChange(liveOrderState.value)
+                                            draggingId = null
+                                            dragOffsetY = 0f
+                                        },
+                                        onDragCancel = {
+                                            liveOrderState.value = liveRows.map { it.id }
+                                            draggingId = null
+                                            dragOffsetY = 0f
+                                        },
+                                    )
+                                },
+                        )
+                    }
                 }
             }
         }
