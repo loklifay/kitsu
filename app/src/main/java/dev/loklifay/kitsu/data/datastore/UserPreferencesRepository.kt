@@ -704,19 +704,22 @@ class UserPreferencesRepository @Inject constructor(
         }
     }
 
+    /** Encrypted keys are decrypted once per stored value. */
     fun <T> preferenceFlow(key: Preferences.Key<T>, defaultValue: T): Flow<T> =
-        stored.map { prefs -> prefs[key] ?: defaultValue }.distinctUntilChanged()
+        stored.map { prefs -> prefs[key] }.distinctUntilChanged()
+            .map { value -> value?.let { decrypted(key, it) } ?: defaultValue }
+            .distinctUntilChanged()
 
-    /** Mirrors [updatePreference]: encrypted keys are decrypted on read. */
-    suspend fun <T> readPreference(key: Preferences.Key<T>, defaultValue: T): T = stored.map { prefs ->
-        val stored = prefs[key] ?: return@map defaultValue
+    suspend fun <T> readPreference(key: Preferences.Key<T>, defaultValue: T): T =
+        preferenceFlow(key, defaultValue).first()
+
+    private fun <T> decrypted(key: Preferences.Key<T>, stored: T & Any): T =
         if (PreferenceKeys.isSecret(key.name) && stored is String) {
             @Suppress("UNCHECKED_CAST")
             credentialCrypto.decrypt(stored) as T
         } else {
             stored
         }
-    }.first()
 
     /** Returns [keys] to their defaults and hands back what they held, for [restorePreferences]. */
     suspend fun resetPreferences(keys: Set<Preferences.Key<*>>): Preferences {

@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.snapshotFlow
+import androidx.datastore.preferences.core.Preferences
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -27,6 +28,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -64,31 +66,26 @@ class WifiTransferViewModel @Inject constructor(
     private val _startError = MutableStateFlow(false)
     val startError: StateFlow<Boolean> = _startError.asStateFlow()
 
-    // A server setting, not card state: scrolling the card off screen would reset the switch.
-    private val _fullAccess = MutableStateFlow(false)
-    val fullAccess: StateFlow<Boolean> = _fullAccess.asStateFlow()
+    // Read from storage, as this view model outlives a settings reset.
+    val fullAccess: StateFlow<Boolean> = storedSwitch(PreferenceKeys.WIFI_FULL_ACCESS)
 
-    fun setFullAccess(enabled: Boolean) {
-        _fullAccess.value = enabled
-        viewModelScope.launch { userPreferencesRepository.updatePreference(PreferenceKeys.WIFI_FULL_ACCESS, enabled) }
-    }
+    fun setFullAccess(enabled: Boolean) = store(PreferenceKeys.WIFI_FULL_ACCESS, enabled)
 
-    // Renaming and deleting whole folders from a browser; the server honours it only with full access and a PIN.
-    private val _folderEdits = MutableStateFlow(false)
-    val folderEdits: StateFlow<Boolean> = _folderEdits.asStateFlow()
+    /** Honoured by the server only with full access and a PIN. */
+    val folderEdits: StateFlow<Boolean> = storedSwitch(PreferenceKeys.WIFI_FOLDER_EDITS)
 
-    fun setFolderEdits(enabled: Boolean) {
-        _folderEdits.value = enabled
-        viewModelScope.launch { userPreferencesRepository.updatePreference(PreferenceKeys.WIFI_FOLDER_EDITS, enabled) }
-    }
+    fun setFolderEdits(enabled: Boolean) = store(PreferenceKeys.WIFI_FOLDER_EDITS, enabled)
 
-    // The public API for AI agents and scripts; like the switches above, it takes effect on the next start.
-    private val _api = MutableStateFlow(false)
-    val api: StateFlow<Boolean> = _api.asStateFlow()
+    /** Takes effect on the next server start, like the other switches. */
+    val api: StateFlow<Boolean> = storedSwitch(PreferenceKeys.WIFI_API)
 
-    fun setApi(enabled: Boolean) {
-        _api.value = enabled
-        viewModelScope.launch { userPreferencesRepository.updatePreference(PreferenceKeys.WIFI_API, enabled) }
+    fun setApi(enabled: Boolean) = store(PreferenceKeys.WIFI_API, enabled)
+
+    private fun storedSwitch(key: Preferences.Key<Boolean>): StateFlow<Boolean> =
+        userPreferencesRepository.preferenceFlow(key, false).stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    private fun store(key: Preferences.Key<Boolean>, enabled: Boolean) {
+        viewModelScope.launch { userPreferencesRepository.updatePreference(key, enabled) }
     }
 
     val tokens: StateFlow<List<ApiToken>> = apiTokens.tokens
@@ -110,13 +107,18 @@ class WifiTransferViewModel @Inject constructor(
                     _qrBitmap.value = url?.let { withContext(ioDispatcher) { wifiTransferService.generateQrCode(it) } }
                 }
         }
-        viewModelScope.launch {
-            val savedPin = userPreferencesRepository.readPreference(PreferenceKeys.WIFI_TRANSFER_PIN, "")
-            pin.setTextAndPlaceCursorAtEnd(savedPin)
-            _fullAccess.value = userPreferencesRepository.readPreference(PreferenceKeys.WIFI_FULL_ACCESS, false)
-            _folderEdits.value = userPreferencesRepository.readPreference(PreferenceKeys.WIFI_FOLDER_EDITS, false)
-            _api.value = userPreferencesRepository.readPreference(PreferenceKeys.WIFI_API, false)
-        }
+        viewModelScope.launch { followStoredPin() }
+    }
+
+    /** A PIN being typed stays; an untouched field takes every new stored value. */
+    private suspend fun followStoredPin() {
+        var shown = ""
+        userPreferencesRepository.preferenceFlow(PreferenceKeys.WIFI_TRANSFER_PIN, "")
+            .flowOn(ioDispatcher)
+            .collect { stored ->
+                if (pin.text.toString() == shown && stored != shown) pin.setTextAndPlaceCursorAtEnd(stored)
+                shown = stored
+            }
     }
 
     /** A random numeric PIN of the longest length the field takes; digits type fastest on another device. */
@@ -129,14 +131,13 @@ class WifiTransferViewModel @Inject constructor(
         val pin = pin.text.toString()
         viewModelScope.launch(ioDispatcher) {
             _startError.value = false
-            val fullAccess = _fullAccess.value
             if (!isPinAcceptable(pin)) return@launch
             userPreferencesRepository.updatePreference(PreferenceKeys.WIFI_TRANSFER_PIN, pin)
             val started = wifiTransferService.startServer(
-                fullAccess = fullAccess,
+                fullAccess = fullAccess.value,
                 pin = pin,
-                folderEdits = _folderEdits.value,
-                api = _api.value,
+                folderEdits = folderEdits.value,
+                api = api.value,
             )
             if (!started) {
                 _startError.value = true
