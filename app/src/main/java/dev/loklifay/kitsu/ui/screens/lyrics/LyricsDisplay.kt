@@ -51,8 +51,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.composables.icons.lucide.R as Lucide
 import dev.loklifay.kitsu.R
 import dev.loklifay.kitsu.domain.service.LyricsLine
-import dev.loklifay.kitsu.domain.service.LyricsWord
 import dev.loklifay.kitsu.domain.service.isTimed
+import dev.loklifay.kitsu.domain.service.sungSpans
 import dev.loklifay.kitsu.ui.components.common.lucide
 import dev.loklifay.kitsu.ui.theme.currentMotion
 import dev.loklifay.kitsu.ui.viewmodels.LyricsAlignment
@@ -174,10 +174,9 @@ fun SyncedLyricsDisplay(
                         .padding(vertical = 6.dp),
                     horizontalAlignment = lineAlignment,
                 ) {
-                    val words = line.words
-                    if (isCurrentLine && !words.isNullOrEmpty() && positionFlow != null) {
+                    if (isCurrentLine && !line.words.isNullOrEmpty() && positionFlow != null) {
                         KaraokeLine(
-                            words = words,
+                            line = line,
                             positionFlow = positionFlow,
                             offsetMs = offsetMs,
                             style = lineStyle,
@@ -265,7 +264,7 @@ private fun BackToCurrentLinePill(accentColor: Color, onClick: () -> Unit) {
 /** A leaf on purpose: the position ticks about four times a second, so collecting it here spares the list. */
 @Composable
 private fun KaraokeLine(
-    words: List<LyricsWord>,
+    line: LyricsLine,
     positionFlow: StateFlow<Long>,
     offsetMs: Long,
     style: TextStyle,
@@ -275,11 +274,11 @@ private fun KaraokeLine(
 ) {
     val positionMs by positionFlow.collectAsStateWithLifecycle()
 
+    val spans = remember(line) { line.sungSpans() }
     val text = buildAnnotatedString {
-        words.forEachIndexed { index, word ->
-            if (index > 0) append(" ")
-            withStyle(SpanStyle(color = if (positionMs + offsetMs >= word.timestampMs) sungColor else pendingColor)) {
-                append(word.text)
+        for (span in spans) {
+            withStyle(SpanStyle(color = if (positionMs + offsetMs >= span.timestampMs) sungColor else pendingColor)) {
+                append(span.text)
             }
         }
     }

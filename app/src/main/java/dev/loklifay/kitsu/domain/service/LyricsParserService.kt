@@ -44,28 +44,37 @@ class LyricsParserService @Inject constructor() {
         // Metadata like [ar:Artist] has no timestamp; a shape check would also eat lyrics ending in "]".
         if (matches.isEmpty()) return emptyList()
 
-        val text = trimmed.substring(matches.last().range.last + 1).trim()
-        if (text.isEmpty()) return emptyList()
+        val tagged = trimmed.substring(matches.last().range.last + 1).trim()
+        if (tagged.isEmpty()) return emptyList()
 
-        return matches.map { match ->
-            LyricsLine(
-                timestampMs = match.toTimestampMs(),
-                text = text.replace(WORD_TAG_PATTERN, "").trim(),
-                words = parseEnhancedTiming(text),
-            )
-        }
+        val line = readTagged(tagged)
+        return matches.map { match -> line.copy(timestampMs = match.toTimestampMs()) }
     }
 
-    private fun parseEnhancedTiming(text: String): List<LyricsWord>? {
-        val matches = WORD_PATTERN.findAll(text).toList()
-        if (matches.isEmpty()) return null
-
-        return matches.map { match ->
-            LyricsWord(
-                timestampMs = match.toTimestampMs(),
-                text = match.groupValues[GROUP_TEXT].trim(),
-            )
+    /**
+     * Takes the word tags out of the text and keeps them as positions.
+     * Whitespace on both sides of a tag is one gap.
+     */
+    private fun readTagged(tagged: String): LyricsLine {
+        val text = StringBuilder()
+        val words = ArrayList<LyricsWord>()
+        var from = 0
+        for (tag in WORD_TAG_PATTERN.findAll(tagged)) {
+            text.appendAfterTag(tagged.substring(from, tag.range.first))
+            words += LyricsWord(tag.toTimestampMs(), text.length)
+            from = tag.range.last + 1
         }
+        text.appendAfterTag(tagged.substring(from))
+        val trimmed = text.trimEnd().toString()
+        return LyricsLine(
+            timestampMs = 0L,
+            text = trimmed,
+            words = words.map { it.copy(start = it.start.coerceAtMost(trimmed.length)) }.ifEmpty { null },
+        )
+    }
+
+    private fun StringBuilder.appendAfterTag(piece: String) {
+        append(if (isEmpty() || last().isWhitespace()) piece.trimStart() else piece)
     }
 
     /**
@@ -76,12 +85,19 @@ class LyricsParserService @Inject constructor() {
         val sb = StringBuilder()
         for (line in lines.sortedBy { it.timestampMs }) {
             val stamp = "[${clock(line.timestampMs)}]"
-            val words = line.words?.takeIf { !songOnly && it.isNotEmpty() }
-            val text = words?.joinToString(" ") { word -> "<${clock(word.timestampMs)}>${word.text}" } ?: line.text
-            sb.appendLine("$stamp $text")
+            sb.appendLine("$stamp ${if (songOnly) line.text else tagged(line)}")
             if (!songOnly) line.translation?.lines()?.forEach { sb.appendLine("$stamp $it") }
         }
         return sb.toString()
+    }
+
+    private fun tagged(line: LyricsLine): String = buildString {
+        var from = 0
+        for (word in line.words.orEmpty()) {
+            append(line.text, from, word.start).append('<').append(clock(word.timestampMs)).append('>')
+            from = word.start
+        }
+        append(line.text, from, line.text.length)
     }
 
     /** `mm:ss.xx` in ASCII digits regardless of locale, which players read. */
@@ -171,7 +187,22 @@ fun LyricsLine.shiftedEarlier(offsetMs: Long): LyricsLine = movedBy(-offsetMs)
  */
 fun List<LyricsLine>.isTimed(): Boolean = isNotEmpty() && last().timestampMs != 0L
 
-data class LyricsWord(val timestampMs: Long, val text: String)
+/** A word's time and its start in [LyricsLine.text]; it runs to the next word or the end of the line. */
+data class LyricsWord(val timestampMs: Long, val start: Int)
+
+/** Part of a line's text, highlighted from [timestampMs] on. */
+data class SungSpan(val timestampMs: Long, val text: String)
+
+/** The text cut at its words; text before the first word starts with the line. */
+fun LyricsLine.sungSpans(): List<SungSpan> {
+    val starts = listOf(LyricsWord(timestampMs, 0)) + words.orEmpty()
+    return starts
+        .mapIndexed { index, word ->
+            val end = starts.getOrNull(index + 1)?.start ?: text.length
+            SungSpan(word.timestampMs, text.substring(word.start, end))
+        }
+        .filter { it.text.isNotEmpty() }
+}
 
 private const val MS_PER_MINUTE = 60_000L
 private const val MS_PER_SECOND = 1_000L
@@ -188,14 +219,12 @@ private val TAG_PATTERN = Regex("""\[(\d{1,3}):(\d{2})(?:\.(\d{1,3}))?\]""")
 /** `[offset:+250]`, in milliseconds per the LRC convention. */
 private val OFFSET_PATTERN = Regex("""\[offset:\s*([+-]?\d+)\s*]""", RegexOption.IGNORE_CASE)
 
-/** `<mm:ss.xx> word`, enhanced (karaoke) word timing. */
-private val WORD_PATTERN = Regex("""<(\d{1,3}):(\d{2})(?:\.(\d{1,3}))?>([^<]*)""")
-private val WORD_TAG_PATTERN = Regex("""<\d{1,3}:\d{2}(?:\.\d{1,3})?>""")
+/** `<mm:ss.xx>`, enhanced (karaoke) word timing. */
+private val WORD_TAG_PATTERN = Regex("""<(\d{1,3}):(\d{2})(?:\.(\d{1,3}))?>""")
 
 private const val GROUP_MINUTES = 1
 private const val GROUP_SECONDS = 2
 private const val GROUP_FRACTION = 3
-private const val GROUP_TEXT = 4
 
 /** LRC fractions are 1–3 digits: ".5" is 500 ms, ".05" is 50 ms, ".005" is 5 ms. */
 private const val FRACTION_DIGITS = 3

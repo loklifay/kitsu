@@ -56,6 +56,55 @@ class LyricsTranslationTest {
     }
 
     @Test
+    fun `word timing keeps the whole text of its line`() {
+        val texts = mapOf(
+            "Раз <00:10.50>два" to "Раз два",
+            "Раз два<00:12.00>" to "Раз два",
+            "<00:10.00>君<00:10.50>の<00:11.00>名" to "君の名",
+            "<00:10.00>Hel<00:10.20>lo" to "Hello",
+            "<00:10.00>I <3 you" to "I <3 you",
+            "да <00:10.50>да" to "да да",
+            "<00:10.00>Раз<00:10.50> два" to "Раз два",
+        )
+
+        for ((tagged, text) in texts) {
+            val lines = parser.parseLrc("[00:10.00]$tagged")
+
+            assertEquals(text, lines.single().text)
+            assertEquals("[00:10.00] $tagged\n", parser.generateLrc(lines))
+            assertEquals(lines, parser.parseLrc(parser.generateLrc(lines)))
+            assertEquals(text, lines.single().sungSpans().joinToString("") { it.text })
+        }
+    }
+
+    @Test
+    fun `spaces on both sides of a word tag are one gap`() {
+        val lines = parser.parseLrc("[00:10.00] <00:10.00> Раз <00:10.50> два <00:11.00>")
+
+        assertEquals("Раз два", lines.single().text)
+        assertEquals("[00:10.00] <00:10.00>Раз <00:10.50>два<00:11.00>\n", parser.generateLrc(lines))
+        assertEquals(lines, parser.parseLrc(parser.generateLrc(lines)))
+    }
+
+    @Test
+    fun `a repeated line and a translation keep the text before the first word tag`() {
+        val lines = parser.parseLrc("[00:10.00][00:30.00]Раз <00:10.50>два\n[00:10.00]One two")
+
+        assertEquals(listOf("Раз два" to "One two", "Раз два" to null), lines.map { it.text to it.translation })
+        assertEquals(lines, parser.parseLrc(parser.generateLrc(lines)))
+    }
+
+    @Test
+    fun `text before the first word tag is sung from the start of the line`() {
+        val line = parser.parseLrc("[00:10.00]Раз <00:10.50>два <00:11.00>три").single()
+
+        assertEquals(
+            listOf(SungSpan(10_000, "Раз "), SungSpan(10_500, "два "), SungSpan(11_000, "три")),
+            line.sungSpans(),
+        )
+    }
+
+    @Test
     fun `the original alone can be written`() {
         val lines = parser.parseLrc("[00:10.00]Hello\n[00:10.00]Привет")
 
