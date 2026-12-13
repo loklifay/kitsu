@@ -86,6 +86,24 @@ class TrackMatcherTest {
     }
 
     @Test
+    fun `a cue track a backup kept does not match by names another track of its image`() {
+        val second = cueImage()[1].copy(title = "Intro", artist = "Nova", duration = 33_000)
+        val entry = ImportedEntry(filePath = IMAGE, title = "Intro", artist = "Nova", durationMs = 28_000, cueTrack = 1)
+
+        assertNull(TrackMatcher(listOf(second)).match(entry).track)
+        assertNull(TrackMatcher(listOf(second)).match(entry.copy(artist = "Nova feat. Echo")).track)
+        assertEquals(12L, TrackMatcher(listOf(second)).match(entry.copy(cueTrack = 2)).track?.id)
+    }
+
+    @Test
+    fun `a cue track a backup kept is found by names in a file of its own`() {
+        val split = track(20, "Intro", "Nova", "/music/01.flac", 28_000)
+        val entry = ImportedEntry(filePath = IMAGE, title = "Intro", artist = "Nova", durationMs = 28_000, cueTrack = 1)
+
+        assertEquals(MatchConfidence.HIGH, TrackMatcher(listOf(split)).match(entry).confidence)
+    }
+
+    @Test
     fun `a windows path from a desktop export still matches by file name`() {
         val result = matcher.match(ImportedEntry(filePath = """D:\Music\Metallica\master.mp3"""))
 
@@ -200,6 +218,39 @@ class TrackMatcherTest {
 
         assertEquals(MatchConfidence.MEDIUM, result.confidence)
         assertEquals(setOf(1L, 2L), (listOfNotNull(result.track) + result.alternatives).map { it.id }.toSet())
+    }
+
+    @Test
+    fun `near titles nothing tells apart are left for the user in either order`() {
+        val signals = listOf(
+            track(1, "Signal", "Nova", "/music/a/signal.mp3", 200_000),
+            track(2, "Signal", "Nova", "/music/b/signal.mp3", 200_000),
+        )
+        val entry = ImportedEntry(title = "Signal Live", artist = "Nova", durationMs = 200_000)
+
+        for (library in listOf(signals, signals.reversed())) {
+            val result = TrackMatcher(library).match(entry)
+
+            assertEquals(MatchConfidence.MEDIUM, result.confidence)
+            assertEquals(setOf(1L, 2L), (listOfNotNull(result.track) + result.alternatives).map { it.id }.toSet())
+        }
+        assertEquals(MatchConfidence.HIGH, TrackMatcher(signals.take(1)).match(entry).confidence)
+    }
+
+    @Test
+    fun `the entry's own title wins over a longer one that contains it`() {
+        val titles = listOf(
+            track(1, "Signal Live", "Nova", "/music/a/live.mp3", 200_000),
+            track(2, "Signal", "Nova", "/music/b/signal.mp3", 200_000),
+        )
+        val entry = ImportedEntry(title = "Signal", artist = "Nova feat. Echo", durationMs = 200_000)
+
+        for (library in listOf(titles, titles.reversed())) {
+            val result = TrackMatcher(library).match(entry)
+
+            assertEquals(2L, result.track?.id)
+            assertEquals(MatchConfidence.HIGH, result.confidence)
+        }
     }
 
     @Test

@@ -111,7 +111,12 @@ class TrackMatcher(library: List<Track>) {
     }
 
     /** A length known on both sides and [WRONG_DURATION_MS] apart is another recording, whatever the names say. */
-    private fun Track.canBe(entry: ImportedEntry): Boolean = distanceFrom(entry.durationMs) < WRONG_DURATION_MS
+    private fun Track.canBe(entry: ImportedEntry): Boolean =
+        distanceFrom(entry.durationMs) < WRONG_DURATION_MS && !isOtherCueTrackThan(entry)
+
+    /** False for a standalone file, as an image can be split into files. */
+    private fun Track.isOtherCueTrackThan(entry: ImportedEntry): Boolean =
+        entry.cueTrack != null && cue != null && cue.number != entry.cueTrack
 
     private fun Track.isCloseTo(expectedMs: Long?): Boolean =
         expectedMs != null && expectedMs > 0 && duration > 0 && distanceFrom(expectedMs) <= CLOSE_DURATION_MS
@@ -120,28 +125,30 @@ class TrackMatcher(library: List<Track>) {
     private fun Track.distanceFrom(expectedMs: Long?): Long =
         if (expectedMs == null || expectedMs <= 0 || duration <= 0) 0L else abs(duration - expectedMs)
 
+    /** Several certain scores are settled like equal names, exact titles first. */
     private fun scoredMatch(entry: ImportedEntry): ImportMatch {
         val titleTokens = entry.title?.foldForMatching()?.tokens().orEmpty()
         if (titleTokens.isEmpty()) return ImportMatch(entry, null, MatchConfidence.NONE)
 
         val artistTokens = entry.artist?.foldForMatching()?.tokens().orEmpty()
         val candidates = titleTokens.flatMap { byTitleToken[it].orEmpty() }.distinct()
+            .filterNot { it.track.isOtherCueTrackThan(entry) }
         if (candidates.isEmpty()) return ImportMatch(entry, null, MatchConfidence.NONE)
 
         val ranked = candidates
             .map { it to score(it, titleTokens, artistTokens, entry.durationMs) }
             .filter { it.second >= MEDIUM_THRESHOLD }
             .sortedByDescending { it.second }
-            .take(MAX_ALTERNATIVES + 1)
-            .map { it.first.track to it.second }
-
         val best = ranked.firstOrNull() ?: return ImportMatch(entry, null, MatchConfidence.NONE)
-        return ImportMatch(
-            entry = entry,
-            track = best.first,
-            confidence = if (best.second >= HIGH_THRESHOLD) MatchConfidence.HIGH else MatchConfidence.MEDIUM,
-            alternatives = ranked.drop(1).map { it.first },
-        )
+
+        val certain = ranked.filter { it.second >= HIGH_THRESHOLD }.map { it.first }
+        val settled = if (certain.isEmpty()) {
+            ImportMatch(entry, best.first.track, MatchConfidence.MEDIUM)
+        } else {
+            settle(entry, certain.filter { it.titleTokens == titleTokens }.ifEmpty { certain }.map { it.track })
+        }
+        val others = settled.alternatives + ranked.map { it.first.track }
+        return settled.copy(alternatives = others.distinct().filter { it != settled.track }.take(MAX_ALTERNATIVES))
     }
 
     private fun score(
