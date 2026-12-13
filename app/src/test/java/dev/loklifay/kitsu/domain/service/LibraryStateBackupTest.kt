@@ -502,6 +502,24 @@ class LibraryStateBackupTest {
     }
 
     @Test
+    fun `a zone comes back beside a point and another zone with its start`() = runTest {
+        val zones = listOf(null, 57_000L, 60_000L).map { end ->
+            AudioBookmarkEntity(trackId = NIGHTCALL, positionMs = 42_000, endPositionMs = end)
+        }
+        database.bookmarkDao().insertAll(zones)
+        val exported = backup().collect(library())
+        database.bookmarkDao().getAll().filter {
+            it.endPositionMs != null
+        }.forEach { database.bookmarkDao().delete(it) }
+
+        val counts = backup().restore(exported, matcherOf(NIGHTCALL))
+
+        assertEquals(2, counts.bookmarks)
+        assertEquals(setOf(null, 57_000L, 60_000L), database.bookmarkDao().getAll().map { it.endPositionMs }.toSet())
+        assertEquals(0, backup().restore(exported, matcherOf(NIGHTCALL)).bookmarks)
+    }
+
+    @Test
     fun `a track the library does not have is counted as missing`() = runTest {
         database.trackStatsDao().upsertAll(listOf(TrackStatsEntity(NIGHTCALL, playCount = 3)))
         val exported = backup().collect(library())

@@ -214,7 +214,7 @@ class LibraryStateBackup @Inject constructor(
                     mergedStats[trackId] = exported.mergedWith(merged, trackId)
                 }
             }
-            favouriteIds.forEach { trackDao.setFavorite(it, true) }
+            trackDao.setFavorites(favouriteIds, isFavorite = true)
             trackStatsDao.upsertAll(mergedStats.values.toList())
             val lyricsTrackIds = restoreLyrics(state.tracks, localIds)
             graphWriter.setHidden(hiddenIds, hidden = true)
@@ -336,11 +336,13 @@ class LibraryStateBackup @Inject constructor(
     )
 
     private suspend fun restoreBookmarks(tracks: List<TrackStateExport>, localIds: List<Long?>): Int {
-        val existing = bookmarkDao.getAll().mapTo(mutableSetOf()) { it.trackId to it.positionMs }
+        val existing = bookmarkDao.getAll().mapTo(mutableSetOf()) {
+            Triple(it.trackId, it.positionMs, it.endPositionMs)
+        }
         val fresh = tracks.flatMapIndexed { index, exported ->
             val trackId = localIds[index] ?: return@flatMapIndexed emptyList()
             exported.bookmarks
-                .filter { (trackId to it.positionMs) !in existing }
+                .filter { Triple(trackId, it.positionMs, it.endPositionMs) !in existing }
                 .map { it.toEntity(trackId) }
         }
         if (fresh.isNotEmpty()) bookmarkDao.insertAll(fresh)
