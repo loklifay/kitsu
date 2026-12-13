@@ -36,11 +36,12 @@ class WifiApiTracks @Inject constructor(
     suspend fun page(cursor: String?, limit: Int, includeHidden: Boolean, filter: LyricsFilter?): ApiTrackPage? {
         var position = if (cursor == null) Position.START else decodeCursor(cursor) ?: return null
         val request = userPreferencesRepository.scannerPreferences.first().toScanRequest()
-        val fetch = if (filter == null) limit else maxOf(limit, FILTER_CHUNK)
+        var chunk = firstChunk(limit, filter)
         val taken = ArrayList<TrackEntity>(limit)
         val statuses = HashMap<Long, ApiLyricsStatus>()
         var scanned = 0
         while (true) {
+            val fetch = minOf(chunk, SCAN_BUDGET - scanned)
             val rows = withContext(ioDispatcher) {
                 trackDao.getTracksInDurationRangePage(
                     includeHidden,
@@ -64,7 +65,14 @@ class WifiApiTracks @Inject constructor(
             scanned += rows.size
             if (rows.size < fetch) return ApiTrackPage(taken, statuses, null)
             if (scanned >= SCAN_BUDGET) return ApiTrackPage(taken, statuses, encodeCursor(position))
+            chunk = minOf(chunk * 2, MAX_FILTER_CHUNK)
         }
+    }
+
+    /** An unfiltered page is one read of exactly its rows. */
+    private fun firstChunk(limit: Int, filter: LyricsFilter?): Int = when (filter) {
+        null, LyricsFilter.ANY -> limit
+        LyricsFilter.MISSING, LyricsFilter.PLAIN, LyricsFilter.SYNCED -> maxOf(limit, MIN_FILTER_CHUNK)
     }
 
     /** The app's own search, so a query finds here what it finds in the app; ranked as the app ranks it. */
@@ -99,7 +107,10 @@ class WifiApiTracks @Inject constructor(
     internal companion object {
         /** Rows one filtered request reads before it answers with what it has. */
         const val SCAN_BUDGET = 5_000
-        private const val FILTER_CHUNK = 500
+
+        /** A filtered read starts small and doubles up to the larger chunk for a rare status. */
+        private const val MIN_FILTER_CHUNK = 50
+        private const val MAX_FILTER_CHUNK = 500
         private const val SEPARATOR = ':'
 
         fun encodeCursor(position: Position): String = Base64.getUrlEncoder().withoutPadding()

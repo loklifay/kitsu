@@ -6,6 +6,7 @@ import dev.loklifay.kitsu.data.local.entity.TrackEntity
 import dev.loklifay.kitsu.data.local.entity.UserLyricsEntity
 import dev.loklifay.kitsu.domain.service.replace.FileMutations
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.mockk
 import java.io.File
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -37,12 +38,17 @@ class WifiApiLyricsTest {
     }
     private val userLyricsDao = mockk<UserLyricsDao> {
         coEvery { findIn(any()) } answers { firstArg<List<Long>>().mapNotNull { stored[it] } }
-        coEvery { save(any(), any(), any(), any()) } answers {
+        coEvery { replace(any(), any(), any(), any()) } answers {
             stored[arg(0)] = UserLyricsEntity(arg(0), arg(1), arg(2), arg(3))
         }
         coEvery { clear(any()) } answers { stored.remove(firstArg<Long>()) }
     }
-    private val lyricsService = mockk<LyricsService> { coEvery { cachedLyrics(any(), any(), any()) } returns null }
+    private val cached = HashMap<Long, LyricsResult>()
+    private val lyricsService = mockk<LyricsService> {
+        coEvery { cachedLyricsOf(any()) } answers {
+            firstArg<Collection<TrackEntity>>().mapNotNull { track -> cached[track.id]?.let { track.id to it } }.toMap()
+        }
+    }
 
     @Test
     fun `the status follows the order the lyrics screen reads in`() = runTest {
@@ -52,8 +58,7 @@ class WifiApiLyricsTest {
         track(2, "sidecar.mp3")
         File(folder, "sidecar.lrc").writeText("[00:05.00]Из файла")
         val online = track(3, "online.mp3")
-        coEvery { lyricsService.cachedLyrics(online.title, online.artist, online.duration) } returns
-            LyricsResult(plainLyrics = "Строка", provider = LyricsService.PROVIDER_LRCLIB)
+        cached[online.id] = LyricsResult(plainLyrics = "Строка", provider = LyricsService.PROVIDER_LRCLIB)
         track(4, "none.mp3")
 
         val statuses = lyrics().statuses(listOf(4, 3, 2, 1, UNKNOWN_ID))
@@ -68,6 +73,9 @@ class WifiApiLyricsTest {
             ),
             statuses,
         )
+        coVerify(exactly = 1) {
+            lyricsService.cachedLyricsOf(match { tracks -> tracks.map { it.id } == listOf(4L, 3L) })
+        }
     }
 
     @Test

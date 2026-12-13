@@ -5,6 +5,7 @@ import dev.loklifay.kitsu.data.datastore.UserPreferencesRepository
 import dev.loklifay.kitsu.data.local.dao.TrackDao
 import dev.loklifay.kitsu.data.local.entity.TrackEntity
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.flow.flowOf
@@ -72,6 +73,35 @@ class WifiApiTracksTest {
 
         assertEquals(listOf(1L, 2L, 3L, 4L), page?.tracks?.map { it.id })
         assertEquals(emptyMap<Long, ApiLyricsStatus>(), page?.statuses)
+    }
+
+    @Test
+    fun `a page that keeps every row reads and checks no more rows than it returns`() = runTest {
+        val tracks = tracks()
+
+        val first = tracks.page(cursor = null, limit = 1, includeHidden = false, filter = LyricsFilter.ANY)
+        val second = tracks.page(cursor = first?.next, limit = 1, includeHidden = false, filter = LyricsFilter.ANY)
+
+        assertEquals(listOf(1L, 2L), listOf(first, second).flatMap { it?.tracks.orEmpty() }.map { it.id })
+        coVerify(exactly = 1) { lyrics.statusesOf(match { rows -> rows.map { it.id } == listOf(1L) }) }
+        coVerify(exactly = 1) { lyrics.statusesOf(match { rows -> rows.map { it.id } == listOf(2L) }) }
+    }
+
+    @Test
+    fun `a filtered page reads in growing steps and stops at the budget`() = runTest {
+        val fetched = mutableListOf<Int>()
+        coEvery { trackDao.getTracksInDurationRangePage(any(), any(), any(), any(), any(), any()) } answers {
+            fetched += arg<Int>(5)
+            val from = arg<Long>(4).coerceAtLeast(0L) + 1
+            (from until from + arg<Int>(5)).map { library.first().copy(id = it, titleKey = "") }
+        }
+
+        val page = tracks().page(cursor = null, limit = 1, includeHidden = false, filter = LyricsFilter.PLAIN)
+
+        assertEquals(emptyList<Long>(), page?.tracks?.map { it.id })
+        assertEquals(WifiApiTracks.encodeCursor(WifiApiTracks.Position("", 5_000L)), page?.next)
+        assertEquals(listOf(50, 100, 200, 400, 500), fetched.take(5))
+        assertEquals(WifiApiTracks.SCAN_BUDGET, fetched.sum())
     }
 
     @Test

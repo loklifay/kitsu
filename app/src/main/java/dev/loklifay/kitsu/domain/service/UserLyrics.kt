@@ -37,21 +37,28 @@ class UserLyrics @Inject constructor(
 
     /** Empty [lines] are stored as an empty timed version; an empty untimed row is a blank edit and counts as none. */
     suspend fun save(trackId: Long, lines: List<LyricsLine>) {
-        withContext(ioDispatcher) {
-            val timed = lines.storedTimed()
-            dao.save(trackId, textOf(lines, timed), timed, clock.nowMs())
-        }
+        withContext(ioDispatcher) { store(lines) { text, timed -> dao.save(trackId, text, timed, clock.nowMs()) } }
         _changes.emit(UserLyricsChange(trackId))
     }
 
     /** [save] only while the track's own version is still [expected]. */
     suspend fun saveIfStill(trackId: Long, expected: UserLyricsEntity?, lines: List<LyricsLine>): Boolean {
         val saved = withContext(ioDispatcher) {
-            val timed = lines.storedTimed()
-            dao.saveIf(trackId, expected, textOf(lines, timed), timed, clock.nowMs())
+            store(lines) { text, timed -> dao.saveIf(trackId, expected, text, timed, clock.nowMs()) }
         }
         if (saved) _changes.emit(UserLyricsChange(trackId))
         return saved
+    }
+
+    /** [save] for a text that replaces the shown one; clears the lyrics offset. */
+    suspend fun replace(trackId: Long, lines: List<LyricsLine>) {
+        withContext(ioDispatcher) { store(lines) { text, timed -> dao.replace(trackId, text, timed, clock.nowMs()) } }
+        _changes.emit(UserLyricsChange(trackId, withOffset = true))
+    }
+
+    private inline fun <T> store(lines: List<LyricsLine>, write: (text: String, timed: Boolean) -> T): T {
+        val timed = lines.isEmpty() || lines.isTimed()
+        return write(if (timed) parser.generateLrc(lines) else parser.editableText(lines), timed)
     }
 
     /** The user chose their version over what came after it: it counts as saved now. */
@@ -87,13 +94,8 @@ class UserLyrics @Inject constructor(
 
     /** For rows a backup import wrote straight to the tables, once its transaction has committed. */
     suspend fun announce(restoredTrackIds: Collection<Long>) {
-        restoredTrackIds.forEach { _changes.emit(UserLyricsChange(it, restored = true)) }
+        restoredTrackIds.forEach { _changes.emit(UserLyricsChange(it, withOffset = true)) }
     }
-
-    private fun List<LyricsLine>.storedTimed(): Boolean = isEmpty() || isTimed()
-
-    private fun textOf(lines: List<LyricsLine>, timed: Boolean): String =
-        if (timed) parser.generateLrc(lines) else parser.editableText(lines)
 
     private fun linesOf(stored: UserLyricsEntity): List<LyricsLine> =
         if (stored.timed) parser.parseLrc(stored.lyrics) else parser.parseEditedText(stored.lyrics)
@@ -103,5 +105,5 @@ class UserLyrics @Inject constructor(
     }
 }
 
-/** [restored]: a backup import wrote the track's own lyrics or its lyrics offset. */
-data class UserLyricsChange(val trackId: Long, val restored: Boolean = false)
+/** [withOffset]: the lyrics offset may have changed too. */
+data class UserLyricsChange(val trackId: Long, val withOffset: Boolean = false)

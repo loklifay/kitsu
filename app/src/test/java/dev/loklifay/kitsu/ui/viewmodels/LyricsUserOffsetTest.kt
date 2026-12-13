@@ -88,6 +88,9 @@ class LyricsUserOffsetTest {
         coEvery { save(any(), any(), any(), any()) } answers {
             stored[firstArg()] = UserLyricsEntity(firstArg(), secondArg(), thirdArg(), arg(3))
         }
+        coEvery { replace(any(), any(), any(), any()) } answers {
+            stored[firstArg()] = UserLyricsEntity(firstArg(), secondArg(), thirdArg(), arg(3))
+        }
         coEvery { clear(any()) } answers { stored.remove(firstArg<Long>()) }
         coEvery { clearIf(any(), any(), any()) } answers {
             val row = stored[firstArg()]?.takeIf { it.lyrics == secondArg<String>() && it.timed == thirdArg<Boolean>() }
@@ -385,6 +388,21 @@ class LyricsUserOffsetTest {
         assertEquals(LyricsSource.USER, viewModel.lyricsSource.value)
         assertEquals(900L, viewModel.timing.offsetMs.value)
     }
+
+    @Test
+    fun `a text written over the Wi-Fi API reaches the open panel without the old text's offset`() =
+        runTest(dispatcher) {
+            val viewModel = loaded(storedOffsetMs = 2_000L)
+            assertEquals(2_000L, viewModel.timing.offsetMs.value)
+            coEvery { offsets.offsetOf(TRACK.id) } returns null
+
+            userLyrics.replace(TRACK.id, parser.parseLrc("[00:10.00] Новая строка"))
+            testScheduler.advanceUntilIdle()
+
+            assertEquals("Новая строка", viewModel.lyricsLines.value.single().text)
+            assertEquals(0L, viewModel.timing.offsetMs.value)
+            assertEquals(10_000L, viewModel.timing.seekTarget(viewModel.lyricsLines.value.single()))
+        }
 
     @Test
     fun `an offset alone a backup brought in moves the loaded panel's clock`() = runTest(dispatcher) {

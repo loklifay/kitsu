@@ -19,6 +19,10 @@ interface LyricsCacheDao {
     @Query("SELECT * FROM lyrics_cache WHERE title_key = :titleKey AND artist_key = :artistKey")
     suspend fun findVersions(titleKey: String, artistKey: String): List<LyricsCacheEntity>
 
+    /** [findVersions] for up to `SQL_BIND_CHUNK` titles per call, whatever the artist. */
+    @Query("SELECT * FROM lyrics_cache WHERE title_key IN (:titleKeys)")
+    suspend fun findVersionsOf(titleKeys: List<String>): List<LyricsCacheEntity>
+
     @Query("SELECT * FROM lyrics_cache WHERE title_key = :titleKey AND artist_key = :artistKey")
     fun observeVersions(titleKey: String, artistKey: String): Flow<List<LyricsCacheEntity>>
 

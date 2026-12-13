@@ -1,7 +1,9 @@
 package dev.loklifay.kitsu.domain.service
 
+import dev.loklifay.kitsu.data.local.SQL_BIND_CHUNK
 import dev.loklifay.kitsu.data.local.dao.LyricsCacheDao
 import dev.loklifay.kitsu.data.local.entity.LyricsCacheEntity
+import dev.loklifay.kitsu.data.local.entity.TrackEntity
 import dev.loklifay.kitsu.data.remote.api.LrclibApi
 import dev.loklifay.kitsu.data.remote.api.LrclibPublishRequest
 import dev.loklifay.kitsu.data.remote.api.LrclibResponse
@@ -192,6 +194,20 @@ class LyricsService @Inject constructor(
             CacheLookup.NotFound, CacheLookup.Unknown -> null
         }
 
+    /** [cachedLyrics] for many tracks in a few reads, by track id; tracks without cached text are left out. */
+    suspend fun cachedLyricsOf(tracks: Collection<TrackEntity>): Map<Long, LyricsResult> {
+        val versions = tracks.mapTo(LinkedHashSet()) { cacheKey(it.title) }
+            .chunked(SQL_BIND_CHUNK)
+            .flatMap { lyricsCacheDao.findVersionsOf(it) }
+            .groupBy { it.titleKey to it.artistKey }
+        return buildMap {
+            for (track in tracks) {
+                val own = versions[cacheKey(track.title) to cacheKey(track.artist)] ?: continue
+                (answerIn(own, track.duration) as? CacheLookup.Hit)?.let { put(track.id, it.value) }
+            }
+        }
+    }
+
     /** Emits whenever the answer the track of [durationMs] would read is written, replaced or dropped. */
     fun cachedAnswerChanges(title: String, artist: String, durationMs: Long): Flow<Unit> =
         lyricsCacheDao.observeVersions(cacheKey(title), cacheKey(artist))
@@ -201,8 +217,10 @@ class LyricsService @Inject constructor(
             .map { }
 
     /** A row recording that no provider has the text differs from no row at all. */
-    private suspend fun findInCache(title: String, artist: String, durationMs: Long): CacheLookup<LyricsResult> {
-        val versions = lyricsCacheDao.findVersions(cacheKey(title), cacheKey(artist))
+    private suspend fun findInCache(title: String, artist: String, durationMs: Long): CacheLookup<LyricsResult> =
+        answerIn(lyricsCacheDao.findVersions(cacheKey(title), cacheKey(artist)), durationMs)
+
+    private fun answerIn(versions: List<LyricsCacheEntity>, durationMs: Long): CacheLookup<LyricsResult> {
         val cached = pickLyricsVersion(versions, durationMs) { it.durationMs } ?: return CacheLookup.Unknown
 
         if (cached.syncedLyrics == null && cached.plainLyrics == null && !cached.isInstrumental) {

@@ -41,6 +41,16 @@ interface UserLyricsDao {
         return true
     }
 
+    @Query("DELETE FROM lyrics_offsets WHERE track_id = :trackId")
+    suspend fun clearOffset(trackId: Long)
+
+    /** [save] of another text; clears the offset, which was set against the old one. */
+    @Transaction
+    suspend fun replace(trackId: Long, lyrics: String, timed: Boolean, savedAt: Long) {
+        save(trackId, lyrics, timed, savedAt)
+        clearOffset(trackId)
+    }
+
     @Query("UPDATE track_lyrics SET saved_at = :savedAt WHERE track_id = :trackId")
     suspend fun touch(trackId: Long, savedAt: Long)
 

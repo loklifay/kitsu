@@ -87,18 +87,22 @@ class WifiApiLyrics @Inject constructor(
         val own = userLyrics.storedIn(tracks.map { it.id })
         // A cue track's file is the whole image: the `.lrc` beside it is the album's.
         val sidecars = localLyrics.sidecars(tracks.filter { it.cue == null }.map { it.filePath })
-        tracks.associate { track ->
+        val known = tracks.associate { track ->
             val sidecar = sidecars[track.filePath].takeIf { track.cue == null }
-            track.id to statusOf(track, own[track.id], sidecar)
+            track.id to (own[track.id]?.let(::ownStatus) ?: sidecar?.let(::sidecarStatus))
+        }
+        val cached = lyricsService.cachedLyricsOf(tracks.filter { known[it.id] == null })
+        known.mapValues { (trackId, status) ->
+            status ?: cached[trackId]?.let(::cachedStatus) ?: ApiLyricsStatus.MISSING
         }
     }
 
-    private suspend fun statusOf(track: TrackEntity, own: UserLyricsEntity?, sidecar: File?): ApiLyricsStatus {
-        own?.let(::ownStatus)?.let { return it }
-        val fromSidecar = sidecar?.let(localLyrics::readSidecar)?.let(parser::parseLrc).orEmpty()
-        if (fromSidecar.isNotEmpty()) return ApiLyricsStatus(LyricsState.SYNCED, LyricsOrigin.LOCAL_FILE)
-        val cached = lyricsService.cachedLyrics(track.title, track.artist, track.duration)
-            ?: return ApiLyricsStatus.MISSING
+    private fun sidecarStatus(sidecar: File): ApiLyricsStatus? {
+        val lines = localLyrics.readSidecar(sidecar)?.let(parser::parseLrc).orEmpty()
+        return ApiLyricsStatus(LyricsState.SYNCED, LyricsOrigin.LOCAL_FILE).takeIf { lines.isNotEmpty() }
+    }
+
+    private fun cachedStatus(cached: LyricsResult): ApiLyricsStatus {
         val state = when {
             cached.syncedLyrics?.let(parser::parseLrc).orEmpty().isNotEmpty() -> LyricsState.SYNCED
             cached.plainLyrics?.let(parser::parsePlainText).orEmpty().isNotEmpty() -> LyricsState.PLAIN
@@ -156,7 +160,7 @@ class WifiApiLyrics @Inject constructor(
     }
 
     private suspend fun save(trackId: Long, lines: List<LyricsLine>, saveLrc: Boolean): ApiLyricsOutcome.Saved {
-        userLyrics.save(trackId, lines)
+        userLyrics.replace(trackId, lines)
         val synced = lines.isTimed()
         val lrcFile = if (saveLrc && synced) {
             lyricsExport.write(trackId, parser.generateLrc(lines))?.let { File(it).name }
