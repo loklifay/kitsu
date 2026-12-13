@@ -105,6 +105,9 @@ class PlaylistFileParserTest {
 
     // ── CSV ────────────────────────────────────────────────────────────────────
 
+    private fun durations(header: String, vararg cells: String): List<Long?> =
+        parse("list.csv", "Title,$header\n" + cells.joinToString("") { "Intro,$it\n" }).entries.map { it.durationMs }
+
     @Test
     fun `an exportify csv is read by its column names`() {
         val parsed = parse(
@@ -120,6 +123,19 @@ class PlaylistFileParserTest {
         assertEquals("Кино", entry.artist)
         assertEquals("Группа крови", entry.album)
         assertEquals(285_000L, entry.durationMs)
+    }
+
+    @Test
+    fun `a unit the header names is taken over the one the number suggests`() {
+        assertEquals(listOf(5_000L, 10_000L, 10_001L), durations("Track Duration (ms)", "5000", "10000", "10001"))
+        assertEquals(listOf(5_000L), durations("duration_ms", "5000"))
+        assertEquals(listOf(5_000L, 10_800_000L), durations("Length (seconds)", "5", "10800"))
+        assertEquals(listOf(278_000L), durations("Duration (ms)", "4:38"))
+    }
+
+    @Test
+    fun `a number with no unit named is milliseconds only when no track is that many seconds long`() {
+        assertEquals(listOf(285_000L, 285_000L), durations("Duration", "285", "285000"))
     }
 
     @Test

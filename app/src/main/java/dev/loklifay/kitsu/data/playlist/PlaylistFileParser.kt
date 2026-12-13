@@ -121,6 +121,7 @@ private fun parseCsvPlaylist(content: String): List<ImportedEntry> {
         header.forEachIndexed { index, name -> columnRole(name)?.let { putIfAbsent(it, index) } }
     }
     if (CsvColumn.TITLE !in columns && CsvColumn.PATH !in columns) return emptyList()
+    val durationUnitMs = columns[CsvColumn.DURATION]?.let { durationUnitMs(header[it]) }
 
     return rows.drop(1).map { row ->
         fun cell(column: CsvColumn) = columns[column]?.let { row.getOrNull(it) }?.trim()?.takeIf { it.isNotEmpty() }
@@ -129,7 +130,7 @@ private fun parseCsvPlaylist(content: String): List<ImportedEntry> {
             title = cell(CsvColumn.TITLE),
             artist = cell(CsvColumn.ARTIST),
             album = cell(CsvColumn.ALBUM),
-            durationMs = cell(CsvColumn.DURATION)?.toDurationMs(),
+            durationMs = cell(CsvColumn.DURATION)?.toDurationMs(durationUnitMs),
         )
     }
 }
@@ -157,9 +158,19 @@ private val COLUMN_MATCHERS: List<Pair<CsvColumn, (String) -> Boolean>> = listOf
     },
 )
 
-/** Milliseconds for Spotify exports, `m:ss` for the ones written for humans. */
-private fun String.toDurationMs(): Long? {
-    toLongOrNull()?.let { return if (it > MAX_PLAUSIBLE_SECONDS) it else it * MILLIS_PER_SECOND }
+/** The unit named in a header such as "Duration (ms)" or "duration_ms", in milliseconds; null when there is none. */
+private fun durationUnitMs(rawName: String): Long? {
+    val words = rawName.lowercase().split(NOT_LETTERS).map { it.removePrefix("duration").removePrefix("length") }
+    return when {
+        words.any { it in MILLISECOND_NAMES } -> 1L
+        words.any { it in SECOND_NAMES } -> MILLIS_PER_SECOND
+        else -> null
+    }
+}
+
+/** A number in [unitMs] or `m:ss`. Without a unit, it is guessed from the size of the number. */
+private fun String.toDurationMs(unitMs: Long?): Long? {
+    toLongOrNull()?.let { return it * (unitMs ?: if (it > MAX_PLAUSIBLE_SECONDS) 1L else MILLIS_PER_SECOND) }
     val parts = split(':').mapNotNull { it.trim().toLongOrNull() }
     if (parts.size !in MIN_CLOCK_PARTS..MAX_CLOCK_PARTS) return null
     val seconds = parts.fold(0L) { total, part -> total * SECONDS_PER_MINUTE + part }
@@ -197,6 +208,9 @@ private fun ByteArray.strictUtf8(): String? = try {
 private val IGNORED_WORDS = listOf("uri", "url", " id", "id ", "date", "genre", "image", "isrc")
 private val TITLE_NAMES = setOf("title", "track", "name", "song", "track title")
 private val ALBUM_NAMES = setOf("album", "album name")
+private val NOT_LETTERS = Regex("[^a-z]+")
+private val MILLISECOND_NAMES = setOf("ms", "msec", "millis", "milliseconds")
+private val SECOND_NAMES = setOf("s", "sec", "secs", "seconds")
 
 private val SEPARATORS = listOf(" — ", " – ", " - ", " -- ")
 private const val BOM = "\uFEFF"
