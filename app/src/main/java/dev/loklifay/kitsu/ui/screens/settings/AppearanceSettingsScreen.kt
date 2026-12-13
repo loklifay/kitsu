@@ -247,8 +247,11 @@ fun AppearanceSettingsScreen(
     val resetMessage = stringResource(R.string.appearance_reset_done)
     val undoLabel = stringResource(R.string.action_undo)
     val resetAppearance = {
-        underReveal(appearanceViewModel::resetAppearance)
-        ToastManager.undoable(resetMessage, undoLabel) { underReveal(appearanceViewModel::undoReset) }
+        underReveal {
+            appearanceViewModel.resetAppearance { undo ->
+                ToastManager.undoable(resetMessage, undoLabel) { underReveal(undo) }
+            }
+        }
     }
 
     SettingsScaffold(

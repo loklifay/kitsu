@@ -162,16 +162,20 @@ class AddTracksViewModel @Inject constructor(
     private val submission = SingleSubmission()
 
     /**
-     * Adds the picked tracks; [onDone] gets their count and an undo that removes exactly those entries.
-     * The undo runs on the application scope; the screen has usually closed by then.
+     * Adds the picked tracks on the application scope; [onDone] gets their count and an undo that removes exactly
+     * those entries. The submission stays busy until the write finished.
      */
     fun addSelected(playlistId: Long, onDone: (count: Int, undo: () -> Unit) -> Unit) {
         val ids = _selected.value.toList()
         if (ids.isEmpty()) return
         submission.launchIn(viewModelScope) {
-            val added = playlistRepository.addTracksToPlaylist(playlistId, ids)
+            val undo = startUndoable(
+                applicationScope,
+                change = { playlistRepository.addTracksToPlaylist(playlistId, ids) },
+                restore = { added -> playlistRepository.removeEntries(playlistId, added) },
+            ).await() ?: return@launchIn
             _selected.value = emptySet()
-            onDone(ids.size) { applicationScope.launch { playlistRepository.removeEntries(playlistId, added) } }
+            onDone(ids.size, undo)
         }
     }
 

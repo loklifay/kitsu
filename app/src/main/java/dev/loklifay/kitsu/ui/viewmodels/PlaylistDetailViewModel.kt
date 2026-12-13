@@ -91,15 +91,15 @@ class PlaylistDetailViewModel @Inject constructor(
         viewModelScope.launch { playlistRepository.moveEntry(playlistId, entryId, anchorEntryId, after) }
     }
 
-    /** [onRemoved] gets an undo that runs on the application scope; its toast outlives the screen. */
+    /** Removes on the application scope; [onRemoved] gets an undo only when something was removed. */
     fun removeEntries(entryIds: Collection<Long>, onRemoved: (restore: () -> Unit) -> Unit) {
         if (entryIds.isEmpty()) return
-        viewModelScope.launch {
-            val removed = playlistRepository.removeEntries(playlistId, entryIds)
-            if (removed.isNotEmpty()) {
-                onRemoved { applicationScope.launch { playlistRepository.restoreEntries(playlistId, removed) } }
-            }
-        }
+        viewModelScope.launchUndoable(
+            applicationScope,
+            change = { playlistRepository.removeEntries(playlistId, entryIds).takeIf { it.isNotEmpty() } },
+            restore = { removed -> playlistRepository.restoreEntries(playlistId, removed) },
+            onDone = onRemoved,
+        )
     }
 
     // Not saved with the screen: a playlist picked whole exceeds what saved state carries.

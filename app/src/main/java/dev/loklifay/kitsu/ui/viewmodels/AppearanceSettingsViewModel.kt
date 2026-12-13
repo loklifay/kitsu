@@ -6,8 +6,10 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dev.loklifay.kitsu.data.datastore.PreferenceKeys
 import dev.loklifay.kitsu.data.datastore.UserPreferencesRepository
+import dev.loklifay.kitsu.di.ApplicationScope
 import dev.loklifay.kitsu.domain.service.AppIconManager
 import javax.inject.Inject
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
 /** The appearance settings that act on something instead of storing a value. */
@@ -15,6 +17,7 @@ import kotlinx.coroutines.launch
 class AppearanceSettingsViewModel @Inject constructor(
     private val preferencesRepository: UserPreferencesRepository,
     private val appIconManager: AppIconManager,
+    @param:ApplicationScope private val applicationScope: CoroutineScope,
 ) : ViewModel() {
 
     fun getCurrentAppIcon(): AppIconManager.AppIcon = appIconManager.getCurrentIcon()
@@ -42,20 +45,11 @@ class AppearanceSettingsViewModel @Inject constructor(
         viewModelScope.launch { preferencesRepository.updatePreference(key, value) }
     }
 
-    private var beforeReset: Preferences? = null
-
-    /** Every appearance setting back to its default; [undoReset] brings back what was there. */
-    fun resetAppearance() {
-        viewModelScope.launch {
-            beforeReset = preferencesRepository.resetPreferences(PreferenceKeys.APPEARANCE_RESET)
-        }
-    }
-
-    fun undoReset() {
-        val snapshot = beforeReset ?: return
-        beforeReset = null
-        viewModelScope.launch {
-            preferencesRepository.restorePreferences(PreferenceKeys.APPEARANCE_RESET, snapshot)
-        }
-    }
+    /** Every appearance setting back to its default; [onDone] gets the undo once the reset is stored. */
+    fun resetAppearance(onDone: (undo: () -> Unit) -> Unit) = viewModelScope.launchUndoable(
+        applicationScope,
+        change = { preferencesRepository.resetPreferences(PreferenceKeys.APPEARANCE_RESET) },
+        restore = { preferencesRepository.restorePreferences(PreferenceKeys.APPEARANCE_RESET, it) },
+        onDone = onDone,
+    )
 }
