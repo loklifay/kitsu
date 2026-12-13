@@ -192,7 +192,7 @@ fun SearchResultsList(
             items = results.lyrics,
             showAll = showAllLyrics,
             onShowAll = onShowAllLyrics,
-            key = { "${it.trackId}_${it.matchedLine.hashCode()}" },
+            key = { it.trackId },
         ) { hit ->
             LyricsSearchItem(hit, highlightMatches(hit.matchedLine, query, highlight)) { onLyricsHitClick(hit) }
         }

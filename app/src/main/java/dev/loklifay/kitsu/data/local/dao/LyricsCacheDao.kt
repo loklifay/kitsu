@@ -23,6 +23,12 @@ interface LyricsCacheDao {
     @Query("SELECT * FROM lyrics_cache WHERE title_key IN (:titleKeys)")
     suspend fun findVersionsOf(titleKeys: List<String>): List<LyricsCacheEntity>
 
+    @Query(
+        "SELECT title_key AS titleKey, artist_key AS artistKey, duration_ms AS durationMs FROM lyrics_cache " +
+            "WHERE title_key IN (:titleKeys)",
+    )
+    suspend fun findLengthsOf(titleKeys: List<String>): List<LyricsLength>
+
     @Query("SELECT * FROM lyrics_cache WHERE title_key = :titleKey AND artist_key = :artistKey")
     fun observeVersions(titleKey: String, artistKey: String): Flow<List<LyricsCacheEntity>>
 
@@ -124,6 +130,8 @@ interface LyricsCacheDao {
  * (`SearchService`): the keys are folded by Kotlin, and SQLite's `LOWER` leaves Cyrillic alone.
  */
 data class LyricsSnippet(val titleKey: String, val artistKey: String, val durationMs: Long, val snippet: String)
+
+data class LyricsLength(val titleKey: String, val artistKey: String, val durationMs: Long)
 
 data class LyricsOwner(
     val trackId: Long,

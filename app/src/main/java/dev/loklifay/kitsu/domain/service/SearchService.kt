@@ -188,7 +188,10 @@ class SearchService @Inject constructor(
     suspend fun countTrackMatches(query: String, filters: AdvancedSearchFilters): Int =
         facetsRepository.countMatches(query.trim().lowercase(), filters)
 
-    /** Full-text search over cached lyrics; SQLite returns the matching fragment itself. */
+    /**
+     * Full-text search over cached lyrics.
+     * A text belongs to the track closest in length, so a track appears at most once.
+     */
     suspend fun searchLyrics(query: String): List<LyricsSearchHit> {
         val plan = buildSearchPlan(query)
         if (plan.isBlank) return emptyList()
@@ -197,13 +200,18 @@ class SearchService @Inject constructor(
                 lyricsCacheDao.searchFts(variant.match, LYRICS_LIMIT * LYRICS_OWNERLESS_SHARE).ifEmpty { null }
             }
             .orEmpty()
-        val owners = lyricsCacheDao.tracksOf(rows.mapTo(HashSet()) { it.titleKey to it.artistKey })
-            .groupBy { lyricsCacheKey(it.title) to lyricsCacheKey(it.artist) }
-        // Dropped when its track has left the library.
+        if (rows.isEmpty()) return emptyList()
+        val songs = rows.mapTo(HashSet()) { it.titleKey to it.artistKey }
+        val owners = lyricsCacheDao.tracksOf(songs).groupBy { lyricsCacheKey(it.title) to lyricsCacheKey(it.artist) }
+        val lengths = lyricsCacheDao.findLengthsOf(songs.map { it.first }.distinct())
+            .groupBy({ it.titleKey to it.artistKey }, { it.durationMs })
         return rows.mapNotNull { row ->
-            val owner = owners[row.titleKey to row.artistKey].orEmpty().firstOrNull { track ->
-                row.durationMs == 0L || abs(track.durationMs - row.durationMs) <= VERSION_TOLERANCE_MS
-            } ?: return@mapNotNull null
+            val song = row.titleKey to row.artistKey
+            val versions = lengths[song].orEmpty()
+            val owner = owners[song].orEmpty()
+                .filter { track -> pickLyricsVersion(versions, track.durationMs) { it } == row.durationMs }
+                .minByOrNull { track -> abs(track.durationMs - row.durationMs) }
+                ?: return@mapNotNull null
             LyricsSearchHit(
                 trackId = owner.trackId,
                 trackTitle = owner.title,
