@@ -32,6 +32,7 @@ import dev.loklifay.kitsu.ui.viewmodels.CollectionAction
 import dev.loklifay.kitsu.ui.viewmodels.PlaylistViewModel
 import dev.loklifay.kitsu.ui.viewmodels.TrackActionsViewModel
 import dev.loklifay.kitsu.ui.viewmodels.rememberCollectionActions
+import dev.loklifay.kitsu.ui.viewmodels.rememberNoTracksToast
 
 /**
  * [MultiSelectBar] wired to what library tracks can do with a selection. Every action ends the selection except
@@ -55,6 +56,7 @@ fun TrackSelectionBar(
     val tagWriting = LocalLoudnessTagWriting.current
     val deleter = LocalTrackDeleter.current
     val resources = LocalResources.current
+    val noTracks = rememberNoTracksToast()
     val undoLabel = stringResource(R.string.action_undo)
     var pickerIds by remember { mutableStateOf<List<Long>>(emptyList()) }
     var confirmDelete by remember { mutableStateOf<List<Track>>(emptyList()) }
@@ -97,7 +99,7 @@ fun TrackSelectionBar(
         onPlayNext = perform(CollectionAction.PLAY_NEXT),
         onEditTags = onEditTags,
         onTrim = trimmer?.takeIf { summary.filesOnly }?.let {
-            finish { ids -> trackActionsViewModel.withTracks(ids, it::trimMany) }
+            finish { ids -> trackActionsViewModel.withTracks(ids, noTracks, it::trimMany) }
         },
         onWriteLoudness = tagWriting?.let { writing -> finish(writing::write) },
         onRemoveFromPlaylist = onRemoveFromPlaylist?.let { remove ->
@@ -115,10 +117,10 @@ fun TrackSelectionBar(
         onDelete = {
             val ids = selection.ids
             if (deleter.confirmsInApp) {
-                trackActionsViewModel.withTracks(ids) { confirmDelete = it }
+                trackActionsViewModel.withTracks(ids, noTracks) { confirmDelete = it }
             } else {
                 onClear()
-                trackActionsViewModel.withTracks(ids, deleter::delete)
+                trackActionsViewModel.withTracks(ids, noTracks, deleter::delete)
             }
         }.takeIf { summary.filesOnly && onRemoveFromPlaylist == null },
         modifier = modifier,

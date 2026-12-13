@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.stringResource
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -37,16 +38,18 @@ class CollectionActionsViewModel @Inject constructor(private val playbackManager
 
     /**
      * [onQueued] receives the count after [CollectionAction.PLAY_NEXT] or [CollectionAction.ADD_TO_QUEUE],
-     * and whether the collection went in as a list that joins the queue as it plays.
+     * and whether the collection went in as a list that joins the queue as it plays. [onEmpty] hears of a collection
+     * with no tracks; a failed load is logged instead.
      */
     fun perform(
         action: CollectionAction,
         source: PlaybackSource,
         load: suspend () -> List<Track>,
         onQueued: QueuedConfirmation,
+        onEmpty: () -> Unit,
     ) {
         val queue = playbackManager.queue
-        val loadLogged = suspend { loadOr(emptyList(), action, load) }
+        val loadLogged = suspend { loadOr(action, load)?.also { if (it.isEmpty()) onEmpty() }.orEmpty() }
         when (action) {
             CollectionAction.PLAY -> queue.playLoaded(source) { loadLogged() }
 
@@ -73,9 +76,10 @@ class CollectionActionsViewModel @Inject constructor(private val playbackManager
         source: PlaybackSource,
         loadIds: suspend () -> LongArray,
         onQueued: QueuedConfirmation,
+        onEmpty: () -> Unit,
     ) {
         val queue = playbackManager.queue
-        val load = suspend { loadOr(LongArray(0), action, loadIds) }
+        val load = suspend { loadOr(action, loadIds)?.also { if (it.isEmpty()) onEmpty() } ?: LongArray(0) }
         when (action) {
             CollectionAction.PLAY -> queue.playLoadedIds(source) { load() }
 
@@ -94,13 +98,13 @@ class CollectionActionsViewModel @Inject constructor(private val playbackManager
         { sent -> if (sent) onQueued(action, count, count > SourceListHead.DIRECT_LIMIT) }
 
     @Suppress("TooGenericExceptionCaught") // a failed load must not take the app down with it
-    private suspend fun <T> loadOr(empty: T, action: CollectionAction, load: suspend () -> T): T = try {
+    private suspend fun <T : Any> loadOr(action: CollectionAction, load: suspend () -> T): T? = try {
         load()
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
         KitsuLog.e(TAG, "Loading a collection for $action failed", e)
-        empty
+        null
     }
 
     private companion object {
@@ -108,7 +112,7 @@ class CollectionActionsViewModel @Inject constructor(private val playbackManager
     }
 }
 
-/** [CollectionActionsViewModel] with its confirmation toast; hand it to a `CollectionContextMenu`. */
+/** [CollectionActionsViewModel] with its confirmation and no-tracks toasts; hand it to a `CollectionContextMenu`. */
 @Stable
 class CollectionActions internal constructor(
     private val run: (CollectionAction, PlaybackSource, suspend () -> List<Track>) -> Unit,
@@ -128,7 +132,8 @@ class CollectionActions internal constructor(
 @Composable
 fun rememberCollectionActions(viewModel: CollectionActionsViewModel = hiltViewModel()): CollectionActions {
     val resources = LocalResources.current
-    return remember(viewModel, resources) {
+    val empty = rememberNoTracksToast()
+    return remember(viewModel, resources, empty) {
         val confirm: QueuedConfirmation = { action, count, streamed ->
             val plural = when {
                 action == CollectionAction.PLAY_NEXT && streamed -> R.plurals.collection_play_next_streamed
@@ -143,8 +148,15 @@ fun rememberCollectionActions(viewModel: CollectionActionsViewModel = hiltViewMo
             )
         }
         CollectionActions(
-            run = { action, source, load -> viewModel.perform(action, source, load, confirm) },
-            runOnIds = { action, source, ids -> viewModel.performOnIds(action, source, ids, confirm) },
+            run = { action, source, load -> viewModel.perform(action, source, load, confirm, empty) },
+            runOnIds = { action, source, ids -> viewModel.performOnIds(action, source, ids, confirm, empty) },
         )
     }
+}
+
+/** The toast for an action whose collection or selection turned out to hold no tracks. */
+@Composable
+fun rememberNoTracksToast(): () -> Unit {
+    val message = stringResource(R.string.collection_no_tracks)
+    return remember(message) { { ToastManager.show(message) } }
 }

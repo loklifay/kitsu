@@ -56,6 +56,7 @@ import dev.loklifay.kitsu.ui.viewmodels.LibraryViewModel
 import dev.loklifay.kitsu.ui.viewmodels.PlayerViewModel
 import dev.loklifay.kitsu.ui.viewmodels.SettingsViewModel
 import dev.loklifay.kitsu.ui.viewmodels.TrackActionsViewModel
+import dev.loklifay.kitsu.ui.viewmodels.rememberNoTracksToast
 import dev.loklifay.kitsu.ui.viewmodels.sharedPlayerViewModel
 
 @Composable
@@ -189,13 +190,14 @@ fun LibraryScreen(
                 val allSelected = remember(order, selectedTrackIds) {
                     order?.let { shown -> shown.size > 0 && shown.ids.all { it in selectedTrackIds } } == true
                 }
+                val noTracks = rememberNoTracksToast()
                 TrackSelectionBar(
                     selection = selection,
                     allSelected = allSelected,
                     onSelectAll = viewModel::selectAllShown,
                     onClear = viewModel::clearSelection,
                     source = PlaybackSource.Library,
-                    onEditTags = { trackActionsViewModel.withTracks(selection.ids) { batchTagTracks = it } },
+                    onEditTags = { trackActionsViewModel.withTracks(selection.ids, noTracks) { batchTagTracks = it } },
                 )
 
                 SearchSlot(visible = header.visible && selectedTrackIds.isEmpty()) {

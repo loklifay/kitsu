@@ -1,6 +1,7 @@
 package dev.loklifay.kitsu.ui.viewmodels
 
 import androidx.lifecycle.viewModelScope
+import dev.loklifay.kitsu.domain.model.Track
 import dev.loklifay.kitsu.domain.repository.TrackRepository
 import dev.loklifay.kitsu.domain.repository.TrackVisibilityRepository
 import io.mockk.coEvery
@@ -15,6 +16,8 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 
@@ -36,7 +39,7 @@ class TrackActionsViewModelTest {
         Dispatchers.resetMain()
     }
 
-    private fun closedScreen(applicationScope: CoroutineScope) = TrackActionsViewModel(
+    private fun screen(applicationScope: CoroutineScope) = TrackActionsViewModel(
         trackRepository = tracks,
         visibility = visibility,
         artistRepository = mockk(relaxed = true),
@@ -44,7 +47,10 @@ class TrackActionsViewModelTest {
         hapticService = mockk(relaxed = true),
         preferences = mockk(relaxed = true),
         applicationScope = applicationScope,
-    ).apply { viewModelScope.cancel() }
+    )
+
+    private fun closedScreen(applicationScope: CoroutineScope) =
+        screen(applicationScope).apply { viewModelScope.cancel() }
 
     @Test
     fun `an undo after leaving the screen shows the hidden tracks again`() = runTest(dispatcher) {
@@ -75,5 +81,18 @@ class TrackActionsViewModelTest {
         testScheduler.advanceUntilIdle()
 
         coVerify(exactly = 1) { visibility.setHiddenFromLibrary(5L, false) }
+    }
+
+    @Test
+    fun `a selection whose tracks are all gone reports it empty`() = runTest(dispatcher) {
+        coEvery { tracks.getByIds(listOf(7L)) } returns emptyList()
+        var empty = 0
+        var loaded: List<Track>? = null
+
+        screen(backgroundScope).withTracks(listOf(7L, 7L), onEmpty = { empty++ }) { loaded = it }
+        testScheduler.advanceUntilIdle()
+
+        assertEquals(1, empty)
+        assertNull(loaded)
     }
 }

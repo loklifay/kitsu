@@ -32,6 +32,7 @@ import dev.loklifay.kitsu.ui.viewmodels.LibraryMenusViewModel
 import dev.loklifay.kitsu.ui.viewmodels.MenuSubject
 import dev.loklifay.kitsu.ui.viewmodels.PlaylistViewModel
 import dev.loklifay.kitsu.ui.viewmodels.rememberCollectionActions
+import dev.loklifay.kitsu.ui.viewmodels.rememberNoTracksToast
 
 /**
  * The menu of an album, artist, genre or folder. It stays composed through the playlist picker, so the caller keeps
@@ -52,8 +53,7 @@ fun LibraryCollectionMenu(
     var pickerIds by remember { mutableStateOf<List<Long>?>(null) }
     // The shared menu closes itself after "add to playlist"; the picker it leads to must outlive that.
     var awaitingPicker by remember { mutableStateOf(false) }
-    val noTracks = stringResource(R.string.collection_no_tracks)
-    val showNoTracks = { ToastManager.show(noTracks) }
+    val showNoTracks = rememberNoTracksToast()
 
     val picking = pickerIds
     if (picking != null) {

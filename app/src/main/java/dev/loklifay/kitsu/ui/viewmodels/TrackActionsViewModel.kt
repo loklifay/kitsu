@@ -58,12 +58,13 @@ class TrackActionsViewModel @Inject constructor(
     /**
      * Reads the rows of [ids] in that order for an action on their files (trimming, deleting, editing tags);
      * a selection holds ids alone. Runs in this scope, so the requesting bar may already be gone.
+     * [onEmpty] runs instead when none of them is a row any more.
      */
-    fun withTracks(ids: List<Long>, block: (List<Track>) -> Unit) {
+    fun withTracks(ids: List<Long>, onEmpty: () -> Unit, block: (List<Track>) -> Unit) {
         viewModelScope.launch {
             val distinctIds = ids.distinct()
             val tracks = trackRepository.getByIds(distinctIds).inIdOrder(distinctIds)
-            if (tracks.isNotEmpty()) block(tracks)
+            if (tracks.isEmpty()) onEmpty() else block(tracks)
         }
     }
 
