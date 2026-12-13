@@ -11,6 +11,7 @@ import dev.loklifay.kitsu.domain.service.AppDataReset
 import dev.loklifay.kitsu.domain.service.AudioEffectsService
 import dev.loklifay.kitsu.domain.service.BackupResult
 import dev.loklifay.kitsu.domain.service.ErrorLoggingService
+import dev.loklifay.kitsu.domain.service.ExportResult
 import dev.loklifay.kitsu.domain.service.ImportResult
 import dev.loklifay.kitsu.domain.service.LocalBackupService
 import dev.loklifay.kitsu.domain.service.SettingsExportService
@@ -59,8 +60,8 @@ class AppDataViewModel @Inject constructor(
     private val _importResult = MutableStateFlow<ImportResult?>(null)
     val importResult: StateFlow<ImportResult?> = _importResult.asStateFlow()
 
-    private val _exportResult = MutableStateFlow<Boolean?>(null)
-    val exportResult: StateFlow<Boolean?> = _exportResult.asStateFlow()
+    private val _exportResult = MutableStateFlow<ExportResult?>(null)
+    val exportResult: StateFlow<ExportResult?> = _exportResult.asStateFlow()
 
     private val _backupResult = MutableStateFlow<BackupResult?>(null)
     val backupResult: StateFlow<BackupResult?> = _backupResult.asStateFlow()
@@ -91,15 +92,14 @@ class AppDataViewModel @Inject constructor(
     }
 
     /**
-     * Opened and closed here, off the main thread and on the application scope, so leaving the screen cannot
-     * cut the file short; a document that gives no stream is a failed export.
+     * Opens and closes the stream inside the operation, so a concurrent reset waits for the whole file.
+     * A null stream is a failed export.
      */
     fun exportSettings(openStream: () -> OutputStream?) {
-        applicationScope.launch(ioDispatcher) {
-            val written = userFile(TAG, "Settings export", ioDispatcher) {
+        launchOperation(AppDataOperation.Export, backupFirst = false) {
+            _exportResult.value = userFile(TAG, "Settings export", ioDispatcher) {
                 openStream()?.use { settingsExportService.exportToStream(it) }
-            }
-            _exportResult.value = written == true
+            } ?: ExportResult.FAILED
         }
     }
 

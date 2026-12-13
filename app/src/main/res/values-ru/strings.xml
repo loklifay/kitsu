@@ -740,6 +740,7 @@
     <string name="backup_offer">Сначала сохранить копию в Documents/Kitsu</string>
     <string name="backup_saved">Копия сохранена: %1$s</string>
     <string name="backup_failed">Не удалось сохранить копию — ничего не изменено</string>
+    <string name="backup_too_large">Копия больше %1$d МБ, восстановить из неё не получится — ничего не сохранено и не изменено</string>
     <string name="advanced_import_title">Восстановить из файла?</string>
     <string name="advanced_import_message">Все настройки, названные в файле, будут перезаписаны, а его плейлисты добавлены в библиотеку.</string>
     <string name="advanced_view_logs">Просмотр логов</string>
@@ -1362,6 +1363,7 @@
     <string name="advanced_import_running">Импорт копии...</string>
     <string name="export_success">Настройки успешно экспортированы</string>
     <string name="export_failed">Не удалось экспортировать настройки</string>
+    <string name="export_too_large">Экспорт больше %1$d МБ, импортировать его обратно не получится. Выбранный файл записан не полностью</string>
     <string name="import_success">Импортировано настроек: %1$d, плейлистов: %2$d, треков: %3$d</string>
     <string name="import_success_partial">Импортировано настроек: %1$d, плейлистов: %2$d, треков: %3$d; не найдено в библиотеке: %4$d</string>
     <string name="import_success_state">Восстановлено избранного: %1$d, прослушиваний: %2$d, закладок: %3$d, профилей звука: %4$d, очередей: %5$d</string>
@@ -1497,6 +1499,7 @@
     <string name="import_failed">Не удалось прочитать этот файл</string>
     <string name="import_settings_failed">Настройки сохранить не удалось, они остались прежними</string>
     <string name="import_scope_kept">Папки и фильтры сканирования остались прежними: те, что в файле, убрали бы треки из библиотеки или противоречат друг другу</string>
+    <string name="import_covers_failed">Обложки плейлистов не сохранены: %1$d. Импортируйте файл ещё раз, чтобы добавить их</string>
     <string name="import_nothing_parsed">В этом файле нет треков</string>
     <string name="import_progress">Найдено %1$d из %2$d</string>
     <string name="import_uncertain_note">Совпадений с сомнением: %1$d — проверьте их перед импортом</string>

@@ -55,6 +55,7 @@ import dev.loklifay.kitsu.R
 import dev.loklifay.kitsu.data.datastore.PreferenceKeys
 import dev.loklifay.kitsu.domain.service.AppDataOperation
 import dev.loklifay.kitsu.domain.service.BackupResult
+import dev.loklifay.kitsu.domain.service.ExportResult
 import dev.loklifay.kitsu.domain.service.ImportResult
 import dev.loklifay.kitsu.domain.service.SettingsExportService
 import dev.loklifay.kitsu.ui.components.common.FactPill
@@ -152,16 +153,19 @@ fun AdvancedSettingsScreen(
                 } else {
                     message
                 }
-                val warning = when {
-                    result.settingsFailed -> R.string.import_settings_failed
-                    result.scanScopeKept -> R.string.import_scope_kept
-                    else -> null
-                }
-                if (warning != null) {
-                    ToastManager.show(full + LINE_BREAK + resources.getString(warning), ToastType.WARNING)
-                } else {
-                    ToastManager.show(full, ToastType.SUCCESS)
-                }
+                val warnings = listOfNotNull(
+                    when {
+                        result.settingsFailed -> resources.getString(R.string.import_settings_failed)
+                        result.scanScopeKept -> resources.getString(R.string.import_scope_kept)
+                        else -> null
+                    },
+                    result.coversFailed.takeIf { it > 0 }
+                        ?.let { resources.getString(R.string.import_covers_failed, it) },
+                )
+                ToastManager.show(
+                    (listOf(full) + warnings).joinToString(LINE_BREAK),
+                    if (warnings.isEmpty()) ToastType.SUCCESS else ToastType.WARNING,
+                )
                 dataViewModel.clearImportResult()
             }
 
@@ -176,8 +180,17 @@ fun AdvancedSettingsScreen(
 
     LaunchedEffect(exportResult) {
         when (exportResult) {
-            true -> ToastManager.show(resources.getString(R.string.export_success), ToastType.SUCCESS)
-            false -> ToastManager.show(resources.getString(R.string.export_failed), ToastType.ERROR)
+            ExportResult.WRITTEN ->
+                ToastManager.show(resources.getString(R.string.export_success), ToastType.SUCCESS)
+
+            ExportResult.TOO_LARGE -> ToastManager.show(
+                resources.getString(R.string.export_too_large, SettingsExportService.MAX_BACKUP_MEGABYTES),
+                ToastType.ERROR,
+            )
+
+            ExportResult.FAILED ->
+                ToastManager.show(resources.getString(R.string.export_failed), ToastType.ERROR)
+
             null -> return@LaunchedEffect
         }
         dataViewModel.clearExportResult()
@@ -195,6 +208,14 @@ fun AdvancedSettingsScreen(
 
             BackupResult.Failure -> {
                 ToastManager.show(resources.getString(R.string.backup_failed), ToastType.ERROR)
+                dataViewModel.clearBackupResult()
+            }
+
+            BackupResult.TooLarge -> {
+                ToastManager.show(
+                    resources.getString(R.string.backup_too_large, SettingsExportService.MAX_BACKUP_MEGABYTES),
+                    ToastType.ERROR,
+                )
                 dataViewModel.clearBackupResult()
             }
 

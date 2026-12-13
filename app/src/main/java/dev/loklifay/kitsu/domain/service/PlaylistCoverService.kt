@@ -101,16 +101,21 @@ class PlaylistCoverService @Inject constructor(
         return uri
     }
 
-    /** The bytes of [coverUri] when it is a file of this app's, for a backup; null past [MAX_BACKUP_COVER_BYTES]. */
+    /**
+     * The bytes of [coverUri] if it is this app's file; null past [MAX_BACKUP_COVER_BYTES].
+     * Throws an [IOException] when the file exists and cannot be read.
+     */
     suspend fun coverBytes(coverUri: String?): ByteArray? = withContext(Dispatchers.IO) {
         val file = coverUri?.let { Uri.parse(it).path }?.let(::File)?.takeIf { it.isFile } ?: return@withContext null
-        if (file.length() > MAX_BACKUP_COVER_BYTES) return@withContext null
-        try {
-            file.readBytes()
-        } catch (e: IOException) {
-            KitsuLog.w(TAG, "Playlist cover left out of the backup", e, category = ErrorCategory.FILE_SYSTEM)
-            null
+        if (file.length() > MAX_BACKUP_COVER_BYTES) {
+            KitsuLog.w(
+                TAG,
+                "Playlist cover ${file.name} is too large for the backup",
+                category = ErrorCategory.FILE_SYSTEM,
+            )
+            return@withContext null
         }
+        file.readBytes()
     }
 
     suspend fun restoreCover(bytes: ByteArray, playlistId: Long): String? = withContext(Dispatchers.IO) {

@@ -22,10 +22,13 @@ import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** Where a backup ended up, or that it did not happen; the caller must not wipe anything on [Failure]. */
+/** Callers must not wipe anything without a [Success]. */
 sealed interface BackupResult {
     data class Success(val location: String) : BackupResult
     data object Failure : BackupResult
+
+    /** The copy would be larger than an import accepts. */
+    data object TooLarge : BackupResult
 }
 
 /**
@@ -55,13 +58,17 @@ class LocalBackupService @Inject constructor(
         if (!directory.exists() && !directory.mkdirs()) return null
 
         val file = File(directory, name)
+        var exported = ExportResult.FAILED
         val written = try {
-            writeAtomically(file) { settingsExportService.exportToStream(it) }
+            writeAtomically(file) { output ->
+                exported = settingsExportService.exportToStream(output)
+                exported == ExportResult.WRITTEN
+            }
         } catch (e: IOException) {
             KitsuLog.w(TAG, "Backup to ${file.path} failed", e, category = ErrorCategory.FILE_SYSTEM)
             false
         }
-        return if (written) BackupResult.Success("${backupFolder()}/$name") else null
+        return resultOf(written, exported, name)
     }
 
     /**
@@ -77,8 +84,19 @@ class LocalBackupService @Inject constructor(
             put(MediaStore.Files.FileColumns.RELATIVE_PATH, backupFolder())
         }
         val collection = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-        val uri = context.insertPending(collection, values) { settingsExportService.exportToStream(it) }
-        return uri?.let { BackupResult.Success("${backupFolder()}/$name") }
+        var exported = ExportResult.FAILED
+        val uri = context.insertPending(collection, values) { output ->
+            exported = settingsExportService.exportToStream(output)
+            exported == ExportResult.WRITTEN
+        }
+        return resultOf(uri != null, exported, name)
+    }
+
+    /** Null when another location may still take the copy. */
+    private fun resultOf(written: Boolean, exported: ExportResult, name: String): BackupResult? = when {
+        written -> BackupResult.Success("${backupFolder()}/$name")
+        exported == ExportResult.TOO_LARGE -> BackupResult.TooLarge
+        else -> null
     }
 
     /** Read at call time, not at class init: `Environment` is a stub on the JVM test classpath. */

@@ -6,11 +6,17 @@ import dev.loklifay.kitsu.util.toArtworkUri
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.mockkStatic
+import io.mockk.unmockkStatic
 import java.io.File
+import java.io.IOException
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -76,8 +82,27 @@ class PlaylistCoverSweepTest {
         assertTrue(fresh.exists())
     }
 
+    @Test
+    fun `a cover that is there and cannot be read is an error, not a missing cover`() = runTest {
+        val cover = coverFile("playlist_1_custom_1.jpg")
+        mockkStatic(FILE_READING)
+        try {
+            every { any<File>().readBytes() } throws IOException("EIO")
+
+            assertThrows(IOException::class.java) { runBlocking { service.coverBytes(cover.toArtworkUri()) } }
+        } finally {
+            unmockkStatic(FILE_READING)
+        }
+        assertNull(service.coverBytes(File(coverDir, "gone.jpg").toArtworkUri()))
+        assertNull(service.coverBytes(null))
+    }
+
     private fun coverFile(name: String, ageMinutes: Long = 10): File = File(coverDir, name).apply {
         writeText("jpeg")
         setLastModified(System.currentTimeMillis() - TimeUnit.MINUTES.toMillis(ageMinutes))
+    }
+
+    private companion object {
+        const val FILE_READING = "kotlin.io.FilesKt__FileReadWriteKt"
     }
 }

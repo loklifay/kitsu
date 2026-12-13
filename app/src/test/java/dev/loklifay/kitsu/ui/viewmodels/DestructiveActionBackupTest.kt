@@ -69,6 +69,17 @@ class DestructiveActionBackupTest {
     }
 
     @Test
+    fun `a backup too large to restore from leaves the data alone and says why`() = runTest {
+        coEvery { localBackupService.writeBackup() } returns BackupResult.TooLarge
+
+        viewModel.clearAllData(backupFirst = true)
+        testScheduler.advanceUntilIdle()
+
+        coVerify(exactly = 0) { appDataReset.resetAll() }
+        assertEquals(BackupResult.TooLarge, viewModel.backupResult.value)
+    }
+
+    @Test
     fun `a written backup lets the wipe through and reports where it went`() = runTest {
         coEvery { localBackupService.writeBackup() } returns BackupResult.Success(LOCATION)
 

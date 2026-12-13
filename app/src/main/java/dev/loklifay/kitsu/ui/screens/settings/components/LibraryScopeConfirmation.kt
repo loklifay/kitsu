@@ -9,6 +9,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import dev.loklifay.kitsu.R
 import dev.loklifay.kitsu.domain.service.BackupResult
+import dev.loklifay.kitsu.domain.service.SettingsExportService
 import dev.loklifay.kitsu.ui.components.common.ToastManager
 import dev.loklifay.kitsu.ui.components.common.ToastType
 import dev.loklifay.kitsu.ui.viewmodels.PendingScopeChange
@@ -45,6 +46,11 @@ fun LibraryScopeConfirmation(
                 ToastManager.show(resources.getString(R.string.backup_saved, result.location), ToastType.SUCCESS)
 
             BackupResult.Failure -> ToastManager.show(resources.getString(R.string.backup_failed), ToastType.ERROR)
+
+            BackupResult.TooLarge -> ToastManager.show(
+                resources.getString(R.string.backup_too_large, SettingsExportService.MAX_BACKUP_MEGABYTES),
+                ToastType.ERROR,
+            )
 
             null -> return@LaunchedEffect
         }

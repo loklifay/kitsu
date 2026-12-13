@@ -761,6 +761,7 @@
     <string name="backup_offer">Save a copy to Documents/Kitsu first</string>
     <string name="backup_saved">Copy saved to %1$s</string>
     <string name="backup_failed">Could not save a copy — nothing was changed</string>
+    <string name="backup_too_large">The copy would be over %1$d MB and could not be restored from — nothing was saved or changed</string>
     <string name="advanced_import_title">Restore from a file?</string>
     <string name="advanced_import_message">Every setting the file names will be overwritten, and its playlists added to the library.</string>
     <string name="advanced_view_logs">View logs</string>
@@ -1408,6 +1409,7 @@
     <string name="advanced_import_running">Importing the backup...</string>
     <string name="export_success">Settings exported successfully</string>
     <string name="export_failed">Could not export the settings</string>
+    <string name="export_too_large">The export is over %1$d MB and could not be imported back. The file it was going to is incomplete</string>
     <string name="import_success">Imported %1$d settings, %2$d playlists and %3$d tracks</string>
     <string name="import_success_partial">Imported %1$d settings, %2$d playlists and %3$d tracks; %4$d not found in the library</string>
     <string name="import_success_state">Restored %1$d favourites, %2$d listens, %3$d bookmarks, %4$d audio profiles and %5$d queues</string>
@@ -1457,6 +1459,7 @@
     <string name="import_failed">Could not read this file</string>
     <string name="import_settings_failed">The settings could not be stored and stay as they were</string>
     <string name="import_scope_kept">Scan folders and filters stay as they were: those in the file would remove tracks from the library or contradict each other</string>
+    <string name="import_covers_failed">Playlist covers not saved: %1$d. Import the file again to add them</string>
     <string name="import_nothing_parsed">There are no tracks in this file</string>
     <string name="import_progress">Found %1$d of %2$d</string>
     <string name="import_uncertain_note">%1$d matches are uncertain — check them before importing</string>

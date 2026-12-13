@@ -20,7 +20,9 @@ import dev.loklifay.kitsu.domain.repository.PlaylistRepository
 import dev.loklifay.kitsu.domain.repository.TrackRepository
 import dev.loklifay.kitsu.service.PlaybackManager
 import dev.loklifay.kitsu.util.CappedInputStream
+import dev.loklifay.kitsu.util.CappedOutputStream
 import dev.loklifay.kitsu.util.KitsuLog
+import dev.loklifay.kitsu.util.OutputTooLargeException
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
@@ -56,15 +58,15 @@ class SettingsExportService @Inject constructor(
     private val json = Json { ignoreUnknownKeys = true }
 
     /**
-     * Runs as an [AppDataOperation.Export], so the file holds one state of the data; the safety backup an
-     * import or a reset writes first is part of that operation.
+     * Runs as an [AppDataOperation.Export], so the file holds one state of the data.
+     * [maxBytes] is the most an import reads.
      */
-    suspend fun exportToStream(outputStream: OutputStream): Boolean =
-        operations.run(AppDataOperation.Export) { export(outputStream) }
+    suspend fun exportToStream(outputStream: OutputStream, maxBytes: Long = MAX_BACKUP_BYTES): ExportResult =
+        operations.run(AppDataOperation.Export) { export(CappedOutputStream(outputStream, maxBytes)) }
 
     @OptIn(ExperimentalSerializationApi::class)
     @Suppress("TooGenericExceptionCaught") // any IO/serialisation failure is reported as "export failed"
-    private suspend fun export(outputStream: OutputStream): Boolean = withContext(Dispatchers.IO) {
+    private suspend fun export(outputStream: OutputStream): ExportResult = withContext(Dispatchers.IO) {
         try {
             val prefs = dataStore.data.first()
             val prefsMap = mutableMapOf<String, String>()
@@ -117,12 +119,15 @@ class SettingsExportService @Inject constructor(
             // Encoded straight into the stream so the history is not also held as text and as bytes.
             json.encodeToStream(SettingsExport.serializer(), export, outputStream)
             outputStream.flush()
-            true
+            ExportResult.WRITTEN
         } catch (e: CancellationException) {
             throw e
+        } catch (e: OutputTooLargeException) {
+            KitsuLog.w(TAG, "Settings export refused", e, category = ErrorCategory.FILE_SYSTEM)
+            ExportResult.TOO_LARGE
         } catch (e: Exception) {
             KitsuLog.w(TAG, "Settings export failed", e, category = ErrorCategory.FILE_SYSTEM)
-            false
+            ExportResult.FAILED
         }
     }
 
@@ -130,8 +135,8 @@ class SettingsExportService @Inject constructor(
      * Reads and checks everything first, then writes the library in one transaction and the settings after it.
      * Runs as an [AppDataOperation.Import], so no reset falls between the two.
      */
-    suspend fun importFromStream(inputStream: InputStream): ImportResult =
-        operations.run(AppDataOperation.Import) { import(inputStream) }
+    suspend fun importFromStream(inputStream: InputStream, maxBytes: Long = MAX_BACKUP_BYTES): ImportResult =
+        operations.run(AppDataOperation.Import) { import(CappedInputStream(inputStream, maxBytes)) }
 
     @Suppress("TooGenericExceptionCaught") // a malformed backup must surface as an error, not a crash
     private suspend fun import(inputStream: InputStream): ImportResult = withContext(Dispatchers.IO) {
@@ -155,7 +160,7 @@ class SettingsExportService @Inject constructor(
                 restorePlaylists(export.playlists, matcher) to libraryStateBackup.restore(export.libraryState, matcher)
             }
             // Cover files are written after the transaction, not inside it.
-            restored.covers.forEach { (playlistId, cover) -> restoreCover(playlistId, cover) }
+            val coversFailed = restored.covers.count { (playlistId, cover) -> !restoreCover(playlistId, cover) }
             userLyrics.announce(state.lyricsTrackIds)
             val applied = storeSettings(preferences, state)
             if (restored.smart > 0) refreshSmartPlaylists()
@@ -169,6 +174,7 @@ class SettingsExportService @Inject constructor(
                 tracksRestored = restored.tracks,
                 tracksMissing = restored.missing + state.missing,
                 libraryState = state,
+                coversFailed = coversFailed,
             )
         } catch (e: CancellationException) {
             throw e
@@ -209,10 +215,10 @@ class SettingsExportService @Inject constructor(
         return !next.toScanRequest().admitsSomeLength || scopeImpact.leaving(current, next).isNotEmpty()
     }
 
-    /** The `#` header line, then the JSON, decoded as it streams in and never past [MAX_IMPORT_BYTES]. */
+    /** The `#` header line, then the JSON, decoded as a stream. */
     @OptIn(ExperimentalSerializationApi::class)
     private fun readExport(inputStream: InputStream): SettingsExport {
-        val input = CappedInputStream(inputStream, MAX_IMPORT_BYTES).buffered()
+        val input = inputStream.buffered()
         input.mark(1)
         if (input.read() == HEADER_MARK) {
             while (true) {
@@ -243,9 +249,10 @@ class SettingsExportService @Inject constructor(
         var smartRestored = 0
         var tracksRestored = 0
         var tracksMissing = 0
-        val covers = mutableListOf<Pair<Long, String>>()
+        val (known, missing) = playlists.partition { playlistDao.getByName(it.name) != null }
+        val covers = missingCovers(known).toMutableList()
         val now = System.currentTimeMillis()
-        for (playlist in playlists.filter { playlistDao.getByName(it.name) == null }) {
+        for (playlist in missing) {
             val playlistId = playlistDao.insert(
                 PlaylistEntity(
                     name = playlist.name,
@@ -287,20 +294,30 @@ class SettingsExportService @Inject constructor(
         return RestoreCounts(playlistsRestored, tracksRestored, tracksMissing, smartRestored, covers)
     }
 
-    /** A cover that fails to decode or to be written leaves the playlist with its generated one. */
-    private suspend fun restoreCover(playlistId: Long, cover: String) {
+    /** Covers of [known] playlists that have none here. Names shared by several playlists are skipped as ambiguous. */
+    private suspend fun missingCovers(known: List<PlaylistExport>): List<Pair<Long, String>> {
+        if (known.none { it.cover != null }) return emptyList()
+        val stored = playlistDao.getAllPlaylistsList().groupBy { it.name }
+        return known.groupBy { it.name }.mapNotNull { (name, exported) ->
+            val cover = exported.singleOrNull()?.cover ?: return@mapNotNull null
+            stored[name]?.singleOrNull()?.takeIf { it.coverUri == null }?.let { it.id to cover }
+        }
+    }
+
+    /** False when the cover could not be decoded or written; the playlist keeps its generated one. */
+    private suspend fun restoreCover(playlistId: Long, cover: String): Boolean {
         val bytes = try {
             Base64.getDecoder().decode(cover)
         } catch (e: IllegalArgumentException) {
             KitsuLog.w(TAG, "A playlist cover in the backup is not readable", e, category = ErrorCategory.DATABASE)
-            return
+            return false
         }
-        playlistCovers.restoreCover(bytes, playlistId)
+        return playlistCovers.restoreCover(bytes, playlistId) != null
     }
 
     /**
-     * [missing] is what the backup listed and the library does not have: why a playlist came back
-     * shorter. [covers] are the restored playlists' pictures, still to be written as files.
+     * [missing] is what the backup listed and the library does not have.
+     * [covers] are pictures by playlist id, not yet written as files.
      */
     private data class RestoreCounts(
         val playlists: Int,
@@ -362,7 +379,8 @@ class SettingsExportService @Inject constructor(
         private const val STRING_TAG = "s"
 
         /** Far past any real library's backup, short of what the heap could hold decoded. */
-        private const val MAX_IMPORT_BYTES = 128L * 1024 * 1024
+        const val MAX_BACKUP_MEGABYTES = 128
+        private const val MAX_BACKUP_BYTES = MAX_BACKUP_MEGABYTES * 1024L * 1024
         private const val HEADER_MARK = '#'.code
         private const val LINE_FEED = '\n'.code
     }
@@ -422,6 +440,14 @@ internal fun PlaylistTrackExport.toImportedEntry() = ImportedEntry(
     cueTrack = cueTrack,
 )
 
+enum class ExportResult {
+    WRITTEN,
+
+    /** An import would refuse the file for its size. */
+    TOO_LARGE,
+    FAILED,
+}
+
 sealed class ImportResult {
     data class Success(
         val prefsRestored: Int,
@@ -433,6 +459,8 @@ sealed class ImportResult {
         val settingsFailed: Boolean = false,
         /** The file's scan folders and filters did not suit this library and were not applied. */
         val scanScopeKept: Boolean = false,
+        /** Playlist covers that could not be written; a repeated import fills them in. */
+        val coversFailed: Int = 0,
     ) : ImportResult()
     data object Error : ImportResult()
 }

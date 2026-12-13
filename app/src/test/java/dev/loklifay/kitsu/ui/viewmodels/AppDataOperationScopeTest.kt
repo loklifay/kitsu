@@ -1,7 +1,9 @@
 package dev.loklifay.kitsu.ui.viewmodels
 
 import androidx.lifecycle.viewModelScope
+import dev.loklifay.kitsu.domain.service.AppDataOperation
 import dev.loklifay.kitsu.domain.service.AppDataOperations
+import dev.loklifay.kitsu.domain.service.ExportResult
 import dev.loklifay.kitsu.domain.service.ImportResult
 import dev.loklifay.kitsu.domain.service.SettingsExportService
 import io.mockk.coEvery
@@ -44,9 +46,10 @@ class AppDataOperationScopeTest {
         }
         coEvery { exportToStream(any()) } coAnswers {
             exportGate.await()
-            true
+            ExportResult.WRITTEN
         }
     }
+    private val operations = AppDataOperations()
     private lateinit var viewModel: AppDataViewModel
 
     @BeforeEach
@@ -59,7 +62,7 @@ class AppDataOperationScopeTest {
             settingsExportService = settingsExportService,
             localBackupService = mockk(),
             appDataReset = mockk(relaxed = true),
-            appDataOperations = AppDataOperations(),
+            appDataOperations = operations,
             applicationScope = CoroutineScope(dispatcher),
             audioEffectsService = mockk(relaxed = true),
             ioDispatcher = dispatcher,
@@ -92,6 +95,25 @@ class AppDataOperationScopeTest {
         exportGate.complete(Unit)
         testScheduler.advanceUntilIdle()
 
-        assertEquals(true, viewModel.exportResult.value)
+        assertEquals(ExportResult.WRITTEN, viewModel.exportResult.value)
+    }
+
+    @Test
+    fun `an export holds its place from opening the document to closing it`() = runTest(dispatcher) {
+        exportGate.complete(Unit)
+        val seen = mutableListOf<AppDataOperation?>()
+        val document = object : ByteArrayOutputStream() {
+            override fun close() {
+                seen += operations.busy.value
+            }
+        }
+
+        viewModel.exportSettings {
+            seen += operations.busy.value
+            document
+        }
+        testScheduler.advanceUntilIdle()
+
+        assertEquals(listOf<AppDataOperation?>(AppDataOperation.Export, AppDataOperation.Export), seen)
     }
 }

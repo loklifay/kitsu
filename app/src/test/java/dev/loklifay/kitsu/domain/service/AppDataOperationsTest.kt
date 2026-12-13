@@ -152,7 +152,7 @@ class AppDataOperationsTest {
 
         coverGate.complete(Unit)
         importing.await()
-        assertTrue(exporting.await())
+        assertEquals(ExportResult.WRITTEN, exporting.await())
 
         assertEquals(listOf("cover", "import settings", "export"), events.toList())
         assertTrue(exported.toString(Charsets.UTF_8).contains(PreferenceKeys.AMOLED_MODE.name))
@@ -170,7 +170,7 @@ class AppDataOperationsTest {
         assertEquals(AppDataOperation.Export, operations.busy.value)
 
         exportGate.complete(Unit)
-        assertTrue(exporting.await())
+        assertEquals(ExportResult.WRITTEN, exporting.await())
         resetting.await()
 
         assertEquals(listOf("export", "reset"), events.toList())
@@ -187,7 +187,7 @@ class AppDataOperationsTest {
             }
         }
 
-        assertTrue(written)
+        assertEquals(ExportResult.WRITTEN, written)
         assertEquals(listOf("export"), events.toList())
     }
 

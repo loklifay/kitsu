@@ -16,9 +16,13 @@ import dev.loklifay.kitsu.domain.repository.PlaylistRepository
 import dev.loklifay.kitsu.domain.repository.TrackRepository
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.IOException
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertInstanceOf
@@ -46,6 +50,7 @@ class SettingsBackupRestoreTest {
     private val playlistCovers = mockk<PlaylistCoverService>(relaxed = true)
     private val libraryStateBackup = mockk<LibraryStateBackup>(relaxed = true) {
         coEvery { restore(any(), any()) } returns LibraryStateRestoreCounts()
+        coEvery { collect(any()) } returns LibraryStateExport()
     }
     private val userLyrics = mockk<UserLyrics>(relaxed = true)
 
@@ -160,6 +165,78 @@ class SettingsBackupRestoreTest {
         val restored = inserted.single()
         assertEquals(Triple(true, 3, "title"), Triple(restored.isPinned, restored.sortOrder, restored.sortMode))
         coVerify(exactly = 1) { playlistCovers.restoreCover(byteArrayOf(1, 2, 3), 42L) }
+    }
+
+    @Test
+    fun `a playlist comes back with the date each entry was added, a repeated track's entries included`() = runTest {
+        givenStoredPlaylist(PlaylistEntity(id = 7, name = "Дорога", sortMode = "added"))
+        coEvery { playlistDao.getAllEntries(7) } returns listOf(2L to 300L, 1L to 100L, 2L to 200L)
+            .mapIndexed { index, (trackId, addedAt) ->
+                PlaylistTrackEntity(playlistId = 7, trackId = trackId, position = index, addedAt = addedAt)
+            }
+        val file = export()
+        val entries = slot<List<PlaylistTrackEntity>>()
+        coEvery { playlistDao.addTracksToPlaylist(capture(entries)) } returns emptyList()
+
+        service.importFromStream(file.inputStream())
+
+        assertEquals(listOf(2L to 300L, 1L to 100L, 2L to 200L), entries.captured.map { it.trackId to it.addedAt })
+    }
+
+    @Test
+    fun `an export takes as many bytes as an import does and not one more`() = runTest {
+        val size = export().size.toLong()
+
+        assertEquals(ExportResult.WRITTEN, service.exportToStream(ByteArrayOutputStream(), maxBytes = size))
+        assertInstanceOf(
+            ImportResult.Success::class.java,
+            service.importFromStream(export().inputStream(), maxBytes = size),
+        )
+
+        assertEquals(ExportResult.TOO_LARGE, service.exportToStream(ByteArrayOutputStream(), maxBytes = size - 1))
+        assertEquals(ImportResult.Error, service.importFromStream(export().inputStream(), maxBytes = size - 1))
+    }
+
+    @Test
+    fun `a cover that cannot be read fails the export`() = runTest {
+        givenStoredPlaylist(PlaylistEntity(id = 7, name = "Дорога", coverUri = "file:///covers/7.jpg"))
+        coEvery { playlistCovers.coverBytes("file:///covers/7.jpg") } throws IOException("EIO")
+
+        assertEquals(ExportResult.FAILED, service.exportToStream(ByteArrayOutputStream()))
+    }
+
+    @Test
+    fun `a cover that could not be written is reported and filled in by the next import`() = runTest {
+        coEvery { playlistCovers.restoreCover(any(), any()) } returns null
+        assertEquals(1, importCovers("Дорога").coversFailed)
+
+        givenStoredPlaylist(PlaylistEntity(id = 7, name = "Дорога"))
+        coEvery { playlistCovers.restoreCover(any(), 7) } returns "file:///covers/7.jpg"
+        val second = importCovers("Дорога")
+
+        assertEquals(0, second.coversFailed)
+        assertEquals(0, second.playlistsRestored)
+        coVerify(exactly = 1) { playlistCovers.restoreCover(byteArrayOf(1), 7) }
+    }
+
+    @Test
+    fun `a cover already here stays`() = runTest {
+        givenStoredPlaylist(PlaylistEntity(id = 7, name = "Дорога", coverUri = "file:///covers/7.jpg"))
+
+        importCovers("Дорога")
+
+        coVerify(exactly = 0) { playlistCovers.restoreCover(any(), any()) }
+    }
+
+    @Test
+    fun `a name two playlists share, here or in the file, gets no cover`() = runTest {
+        givenStoredPlaylist(PlaylistEntity(id = 7, name = "Дорога"))
+        importCovers("Дорога", "Дорога")
+
+        givenStoredPlaylist(PlaylistEntity(id = 7, name = "Дорога"), PlaylistEntity(id = 8, name = "Дорога"))
+        importCovers("Дорога")
+
+        coVerify(exactly = 0) { playlistCovers.restoreCover(any(), any()) }
     }
 
     @Test
@@ -324,6 +401,26 @@ class SettingsBackupRestoreTest {
         assertInstanceOf(ImportResult.Success::class.java, service.importFromStream(json.byteInputStream()))
     }
 
+    private suspend fun export(): ByteArray = ByteArrayOutputStream().also { service.exportToStream(it) }.toByteArray()
+
+    private fun givenStoredPlaylist(vararg stored: PlaylistEntity) {
+        coEvery { playlistDao.getAllPlaylistsList() } returns stored.toList()
+    }
+
+    /** Imports a file whose playlists [names] carry the covers 1, 2 and on. */
+    private suspend fun importCovers(vararg names: String): ImportResult.Success {
+        val stored = playlistDao.getAllPlaylistsList()
+        coEvery { playlistDao.getByName(any()) } answers { stored.firstOrNull { it.name == firstArg<String>() } }
+        val playlists = names.withIndex().joinToString { (index, name) ->
+            val cover = java.util.Base64.getEncoder().encodeToString(byteArrayOf((index + 1).toByte()))
+            """{"name":"$name","cover":"$cover"}"""
+        }
+        val json = """
+            {"version":3,"appId":"dev.loklifay.kitsu","preferences":{},"playlists":[$playlists],"exportTimestamp":0}
+        """.trimIndent()
+        return service.importFromStream(json.byteInputStream()) as ImportResult.Success
+    }
+
     private suspend fun restore(tracksJson: String): ImportResult.Success {
         val json = """
             {"version":2,"appId":"dev.loklifay.kitsu","preferences":{},
@@ -363,6 +460,8 @@ class SettingsBackupRestoreTest {
     init {
         coEvery { playlistDao.getByName(any()) } returns null
         coEvery { playlistDao.insert(any()) } returns 42L
+        every { dataStore.data } returns flowOf(emptyPreferences())
+        coEvery { playlistCovers.coverBytes(any()) } returns null
         coEvery { dataStore.updateData(any()) } coAnswers {
             firstArg<suspend (Preferences) -> Preferences>().invoke(emptyPreferences()).also { written = it }
         }
