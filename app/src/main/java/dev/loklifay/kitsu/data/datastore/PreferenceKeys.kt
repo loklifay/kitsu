@@ -266,6 +266,7 @@ object PreferenceKeys {
     val WIFI_TRANSFER_PIN = stringPreferencesKey("wifi_transfer_pin")
     val WIFI_FULL_ACCESS = booleanPreferencesKey("wifi_full_access")
     val WIFI_FOLDER_EDITS = booleanPreferencesKey("wifi_folder_edits")
+    val WIFI_API = booleanPreferencesKey("wifi_api")
 
     val APP_LANGUAGE = stringPreferencesKey("app_language")
 
@@ -588,6 +589,7 @@ object PreferenceKeys {
         WIFI_TRANSFER_PIN.typed(),
         WIFI_FULL_ACCESS.typed(),
         WIFI_FOLDER_EDITS.typed(),
+        WIFI_API.typed(),
         APP_LANGUAGE.typed(),
     ).associateBy { it.key.name }
 }

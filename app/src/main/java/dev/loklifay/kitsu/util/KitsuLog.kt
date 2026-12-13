@@ -10,7 +10,7 @@ import dev.loklifay.kitsu.domain.model.ErrorSeverity
  */
 object KitsuLog {
 
-    /** Receives anything worth keeping. Debug and info never reach it, see [d] and [i]. */
+    /** Receives anything worth keeping: never debug or [i], but the info of [audit]. */
     fun interface Sink {
         fun write(severity: ErrorSeverity, category: ErrorCategory, tag: String, message: String, error: Throwable?)
     }
@@ -26,6 +26,12 @@ object KitsuLog {
     fun d(tag: String, message: String) = Log.d(tag, message).let {}
 
     fun i(tag: String, message: String) = Log.i(tag, message).let {}
+
+    /** A change made from outside the app, kept on the log screen as info so the user can see who did what. */
+    fun audit(tag: String, message: String) {
+        Log.i(tag, message)
+        sink?.write(ErrorSeverity.INFO, ErrorCategory.API, tag, message, null)
+    }
 
     fun w(tag: String, message: String, error: Throwable? = null, category: ErrorCategory = ErrorCategory.GENERAL) {
         Log.w(tag, message, error)

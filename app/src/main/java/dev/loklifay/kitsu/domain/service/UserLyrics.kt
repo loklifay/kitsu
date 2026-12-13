@@ -1,5 +1,6 @@
 package dev.loklifay.kitsu.domain.service
 
+import dev.loklifay.kitsu.data.local.SQL_BIND_CHUNK
 import dev.loklifay.kitsu.data.local.dao.UserLyricsDao
 import dev.loklifay.kitsu.data.local.entity.UserLyricsEntity
 import dev.loklifay.kitsu.di.IoDispatcher
@@ -29,6 +30,10 @@ class UserLyrics @Inject constructor(
         stored(trackId)?.takeUnless { it.lyrics.isEmpty() && !it.timed }?.let(::linesOf)
 
     suspend fun stored(trackId: Long): UserLyricsEntity? = withContext(ioDispatcher) { dao.find(trackId) }
+
+    suspend fun storedIn(trackIds: Collection<Long>): Map<Long, UserLyricsEntity> = withContext(ioDispatcher) {
+        trackIds.distinct().chunked(SQL_BIND_CHUNK).flatMap { dao.findIn(it) }.associateBy { it.trackId }
+    }
 
     /** Empty [lines] are stored as an empty timed version; an empty untimed row is a blank edit and counts as none. */
     suspend fun save(trackId: Long, lines: List<LyricsLine>) {

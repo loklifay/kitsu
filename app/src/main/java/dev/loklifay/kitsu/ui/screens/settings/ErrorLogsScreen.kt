@@ -539,6 +539,7 @@ private fun categoryLabel(category: String) = stringResource(
         "NETWORK" -> R.string.log_category_network
         "SCANNER" -> R.string.log_category_scanner
         "INTEGRATION" -> R.string.log_category_integration
+        "API" -> R.string.log_category_api
         else -> R.string.log_category_general
     },
 )

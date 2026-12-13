@@ -99,6 +99,7 @@ class WifiTransferService @Inject constructor(
     private val userPreferencesRepository: UserPreferencesRepository,
     private val interruptedWrites: InterruptedWrites,
     private val artwork: WifiArtwork,
+    private val publicApi: WifiPublicApi,
     @param:ApplicationScope private val appScope: CoroutineScope,
 ) {
     private var server: EmbeddedServer<CIOApplicationEngine, CIOApplicationEngine.Configuration>? = null
@@ -116,6 +117,7 @@ class WifiTransferService @Inject constructor(
     private var configuredFullAccess: Boolean = false
     private var configuredPinProtected: Boolean = false
     private var configuredFolderEdits: Boolean = false
+    private var configuredApi: Boolean = false
     private var configuredAddresses: List<NetworkAddress> = emptyList()
 
     private var trimmedPin: String = ""
@@ -135,17 +137,25 @@ class WifiTransferService @Inject constructor(
 
     /**
      * False when there is no LAN address, no free port, or the bind fails; [serverState] then stays
-     * not-running. [folderEdits] (renaming and deleting whole folders) needs full access and a PIN.
+     * not-running. [folderEdits] (renaming and deleting whole folders) needs full access and a PIN. [api] opens
+     * `/api/v1` to bearer tokens made in the app, whatever the PIN and full access say.
      */
     suspend fun startServer(
         port: Int = DEFAULT_PORT,
         fullAccess: Boolean = false,
         pin: String? = null,
         folderEdits: Boolean = false,
-    ): Boolean = lifecycle.withLock { if (server != null) true else start(port, fullAccess, pin, folderEdits) }
+        api: Boolean = false,
+    ): Boolean = lifecycle.withLock { if (server != null) true else start(port, fullAccess, pin, folderEdits, api) }
 
     @Suppress("TooGenericExceptionCaught") // Ktor reports a refused bind as any of a dozen engine types.
-    private suspend fun start(port: Int, fullAccess: Boolean, pin: String?, folderEdits: Boolean): Boolean {
+    private suspend fun start(
+        port: Int,
+        fullAccess: Boolean,
+        pin: String?,
+        folderEdits: Boolean,
+        api: Boolean,
+    ): Boolean {
         val addresses = withContext(Dispatchers.IO) { getAllLocalAddresses() }
         if (addresses.isEmpty()) return false
 
@@ -155,6 +165,7 @@ class WifiTransferService @Inject constructor(
         configuredPinProtected = trimmedPin.isNotEmpty()
         configuredFullAccess = grantsWrites(fullAccess, trimmedPin)
         configuredFolderEdits = folderEdits && configuredFullAccess
+        configuredApi = api
         authToken = UUID.randomUUID().toString()
         csrfToken = UUID.randomUUID().toString()
 
@@ -184,7 +195,7 @@ class WifiTransferService @Inject constructor(
                     finish()
                 }
             }
-            routing { registerRoutes(configuredFullAccess, configuredFolderEdits) }
+            routing { registerRoutes(configuredFullAccess, configuredFolderEdits, configuredApi) }
         }
 
         return try {
@@ -227,10 +238,12 @@ class WifiTransferService @Inject constructor(
         server = null
         addressWatch?.cancel()
         addressWatch = null
+        publicApi.tokens.clear()
+        publicApi.activity.clear()
         _serverState.value = ServerState()
     }
 
-    private fun io.ktor.server.routing.Route.registerRoutes(fullAccess: Boolean, folderEdits: Boolean) {
+    private fun io.ktor.server.routing.Route.registerRoutes(fullAccess: Boolean, folderEdits: Boolean, api: Boolean) {
         registerReadRoutes(fullAccess)
         registerPlaylistReadRoutes(guard, playlists)
         if (fullAccess) {
@@ -240,6 +253,13 @@ class WifiTransferService @Inject constructor(
             registerTrimRoutes(guard, editing)
         }
         if (folderEdits) registerFolderEditRoutes(guard, fileOperations)
+        if (api) registerApiRoutes(publicApi, apiHost)
+    }
+
+    private val apiHost = object : WifiApiHost {
+        override suspend fun sendTrackFile(call: ApplicationCall, trackId: Long?) = call.sendTrackFile(trackId)
+
+        override suspend fun receiveUploads(call: ApplicationCall, folderId: Long?) = call.receiveUploads(folderId)
     }
 
     private val guard = object : WifiCallGuard {
@@ -337,25 +357,7 @@ class WifiTransferService @Inject constructor(
 
         get("/download/{id}") {
             if (!call.ensureAuthed()) return@get
-            val track = call.parameters["id"]?.toLongOrNull()
-                ?.let { withContext(Dispatchers.IO) { trackDao.getTrackById(it) } }
-            val file = track?.let { File(it.filePath) }
-            if (file == null || !file.exists()) {
-                call.respondText("Not found", status = HttpStatusCode.NotFound)
-                return@get
-            }
-            call.response.headers.append(
-                HttpHeaders.ContentDisposition,
-                ContentDisposition.Attachment.withParameter(ContentDisposition.Parameters.FileName, file.name)
-                    .toString(),
-            )
-            call.respondFile(file)
-            // Count a real download only on the initial request, not each Range continuation.
-            if (call.request.headers[HttpHeaders.Range] == null) {
-                downloads.incrementAndGet()
-                bytesServed.addAndGet(file.length())
-                pushState()
-            }
+            call.sendTrackFile(call.parameters["id"]?.toLongOrNull())
         }
 
         get("/api/stream/{id}") {
@@ -401,31 +403,7 @@ class WifiTransferService @Inject constructor(
     private fun io.ktor.server.routing.Route.registerWriteRoutes() {
         post("/api/upload") {
             if (!call.ensureAuthedAndCsrf()) return@post
-            val folderId = call.request.queryParameters["folder"]?.toLongOrNull()
-            val targetDir = withContext(Dispatchers.IO) { fileOperations.resolveUploadFolder(folderId) }
-            val scanRequest = userPreferencesRepository.scannerPreferences.first().toScanRequest()
-            var okCount = 0
-            val failed = mutableListOf<FailedUpload>()
-            call.receiveMultipart(formFieldLimit = WifiFileOperations.MULTIPART_LIMIT).forEachPart { part ->
-                try {
-                    if (part is PartData.FileItem) {
-                        val name = File(part.originalFileName.orEmpty()).name
-                        when (val outcome = fileOperations.saveUploadedPart(part, targetDir)) {
-                            is UploadOutcome.Saved -> {
-                                okCount++
-                                scanUploaded(outcome.path, scanRequest)
-                            }
-
-                            is UploadOutcome.Rejected -> failed += FailedUpload(name, outcome.code)
-                        }
-                    }
-                } finally {
-                    part.release()
-                }
-            }
-            uploads.addAndGet(okCount)
-            pushState()
-            call.respond(UploadResultDto(okCount, failed))
+            call.respond(call.receiveUploads(call.request.queryParameters["folder"]?.toLongOrNull()))
         }
 
         post("/api/upload/check") {
@@ -560,6 +538,55 @@ class WifiTransferService @Inject constructor(
         }
     }
 
+    /** The track's file as an attachment; a download counts once, not on each Range continuation. */
+    private suspend fun ApplicationCall.sendTrackFile(trackId: Long?) {
+        val track = trackId?.let { withContext(Dispatchers.IO) { trackDao.getTrackById(it) } }
+        val file = track?.let { File(it.filePath) }
+        if (file == null || !file.exists()) {
+            respondText("Not found", status = HttpStatusCode.NotFound)
+            return
+        }
+        response.headers.append(
+            HttpHeaders.ContentDisposition,
+            ContentDisposition.Attachment.withParameter(ContentDisposition.Parameters.FileName, file.name)
+                .toString(),
+        )
+        respondFile(file)
+        if (request.headers[HttpHeaders.Range] == null) {
+            downloads.incrementAndGet()
+            bytesServed.addAndGet(file.length())
+            pushState()
+        }
+    }
+
+    /** Saves every file part into [folderId] (the default upload folder when null) and scans each one in. */
+    private suspend fun ApplicationCall.receiveUploads(folderId: Long?): UploadResultDto {
+        val targetDir = withContext(Dispatchers.IO) { fileOperations.resolveUploadFolder(folderId) }
+        val scanRequest = userPreferencesRepository.scannerPreferences.first().toScanRequest()
+        var okCount = 0
+        val failed = mutableListOf<FailedUpload>()
+        receiveMultipart(formFieldLimit = WifiFileOperations.MULTIPART_LIMIT).forEachPart { part ->
+            try {
+                if (part is PartData.FileItem) {
+                    val name = File(part.originalFileName.orEmpty()).name
+                    when (val outcome = fileOperations.saveUploadedPart(part, targetDir)) {
+                        is UploadOutcome.Saved -> {
+                            okCount++
+                            scanUploaded(outcome.path, scanRequest)
+                        }
+
+                        is UploadOutcome.Rejected -> failed += FailedUpload(name, outcome.code)
+                    }
+                }
+            } finally {
+                part.release()
+            }
+        }
+        uploads.addAndGet(okCount)
+        pushState()
+        return UploadResultDto(okCount, failed)
+    }
+
     private suspend fun scanUploaded(path: String, scanRequest: ScanRequest) {
         if (path.isEmpty()) return
         withContext(Dispatchers.IO) {
@@ -664,6 +691,7 @@ class WifiTransferService @Inject constructor(
             port = configuredPort,
             fullAccess = configuredFullAccess,
             pinProtected = configuredPinProtected,
+            apiEnabled = configuredApi,
             startedAtMs = startedAtMs,
             downloads = downloads.get(),
             uploads = uploads.get(),
@@ -946,12 +974,6 @@ private data class StatusDto(
 )
 
 @Serializable
-private data class FailedUpload(val name: String, val reason: String)
-
-@Serializable
-private data class UploadResultDto(val uploaded: Int, val failed: List<FailedUpload>)
-
-@Serializable
 private data class MoveResultDto(val moved: Int)
 
 data class ServerState(
@@ -960,6 +982,7 @@ data class ServerState(
     val port: Int = 0,
     val fullAccess: Boolean = false,
     val pinProtected: Boolean = false,
+    val apiEnabled: Boolean = false,
     val startedAtMs: Long = 0L,
     val downloads: Int = 0,
     val uploads: Int = 0,

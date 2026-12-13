@@ -59,6 +59,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
@@ -78,6 +79,7 @@ import dev.loklifay.kitsu.R
 import dev.loklifay.kitsu.domain.service.NetworkAddress
 import dev.loklifay.kitsu.domain.service.NetworkInterfaceType
 import dev.loklifay.kitsu.ui.components.common.ActionGroup
+import dev.loklifay.kitsu.ui.components.common.ActionRow
 import dev.loklifay.kitsu.ui.components.common.FactPill
 import dev.loklifay.kitsu.ui.components.common.KitsuSecureTextField
 import dev.loklifay.kitsu.ui.components.common.KitsuSwitch
@@ -94,8 +96,8 @@ import dev.loklifay.kitsu.ui.viewmodels.WifiTransferViewModel.Companion.MAX_PIN_
 import dev.loklifay.kitsu.util.KitsuLog
 
 /**
- * Wi-Fi transfer entry on Home. Expanded, it holds the server's prerequisites (full access, PIN)
- * and, once it runs, the addresses with the QR code.
+ * Wi-Fi transfer entry on Home. Expanded, it holds the server's prerequisites (full access, PIN, the public API)
+ * and, once it runs, the addresses with the QR code and the API's tokens.
  */
 @Composable
 fun WifiTransferCard(modifier: Modifier = Modifier, viewModel: WifiTransferViewModel = hiltViewModel()) {
@@ -108,7 +110,11 @@ fun WifiTransferCard(modifier: Modifier = Modifier, viewModel: WifiTransferViewM
 
     val fullAccess by viewModel.fullAccess.collectAsStateWithLifecycle()
     val folderEdits by viewModel.folderEdits.collectAsStateWithLifecycle()
+    val api by viewModel.api.collectAsStateWithLifecycle()
+    val tokens by viewModel.tokens.collectAsStateWithLifecycle()
+    val tokensLastUsed by viewModel.tokensLastUsed.collectAsStateWithLifecycle()
     var expanded by rememberSaveable { mutableStateOf(false) }
+    var tokensOpen by rememberSaveable { mutableStateOf(false) }
     // Opens once the server comes up, so the address and QR code are there without a second tap.
     var wasRunning by remember { mutableStateOf(serverState.isRunning) }
     LaunchedEffect(serverState.isRunning) {
@@ -194,6 +200,8 @@ fun WifiTransferCard(modifier: Modifier = Modifier, viewModel: WifiTransferViewM
                                 port = serverState.port,
                                 qrBitmap = qrBitmap,
                                 fullAccess = serverState.fullAccess,
+                                tokenCount = tokens.size.takeIf { serverState.apiEnabled },
+                                onOpenTokens = { tokensOpen = true },
                             )
                         } else if (addresses.isNotEmpty()) {
                             ServerOptions(
@@ -201,6 +209,8 @@ fun WifiTransferCard(modifier: Modifier = Modifier, viewModel: WifiTransferViewM
                                 onFullAccessChange = viewModel::setFullAccess,
                                 folderEdits = folderEdits,
                                 onFolderEditsChange = viewModel::setFolderEdits,
+                                api = api,
+                                onApiChange = viewModel::setApi,
                                 hasAllFilesAccess = viewModel::hasAllFilesAccess,
                                 pin = viewModel.pin,
                                 onGeneratePin = viewModel::generatePin,
@@ -216,6 +226,18 @@ fun WifiTransferCard(modifier: Modifier = Modifier, viewModel: WifiTransferViewM
 
             ExpandStrip(expanded = expanded, animate = motion != MotionLevel.OFF, onToggle = { expanded = !expanded })
         }
+    }
+
+    val serverUrl = serverState.primaryUrl
+    if (tokensOpen && serverState.apiEnabled && serverUrl != null) {
+        WifiApiTokensSheet(
+            tokens = tokens,
+            lastUsed = tokensLastUsed,
+            serverUrl = serverUrl,
+            onCreate = { name, scopes -> viewModel.createToken(name, scopes) },
+            onRevoke = viewModel::revokeToken,
+            onDismiss = { tokensOpen = false },
+        )
     }
 }
 
@@ -263,6 +285,8 @@ private fun ColumnScope.RunningDetails(
     port: Int,
     qrBitmap: Bitmap?,
     fullAccess: Boolean,
+    tokenCount: Int?,
+    onOpenTokens: () -> Unit,
 ) {
     ActionGroup {
         val usbLabel = stringResource(R.string.wifi_address_usb)
@@ -316,6 +340,30 @@ private fun ColumnScope.RunningDetails(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+    }
+
+    // Null while the server runs without the public API.
+    if (tokenCount != null) {
+        ActionGroup {
+            ActionRow(
+                icon = lucide(Lucide.drawable.lucide_ic_key_round),
+                label = stringResource(R.string.wifi_api_tokens),
+                subtitle = if (tokenCount == 0) {
+                    stringResource(R.string.wifi_api_tokens_none)
+                } else {
+                    pluralStringResource(R.plurals.wifi_api_tokens_active, tokenCount, tokenCount)
+                },
+                onClick = onOpenTokens,
+                trailing = {
+                    Icon(
+                        imageVector = lucide(Lucide.drawable.lucide_ic_chevron_right),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp),
+                    )
+                },
+            )
+        }
     }
 }
 
@@ -446,6 +494,8 @@ private fun ServerOptions(
     onFullAccessChange: (Boolean) -> Unit,
     folderEdits: Boolean,
     onFolderEditsChange: (Boolean) -> Unit,
+    api: Boolean,
+    onApiChange: (Boolean) -> Unit,
     hasAllFilesAccess: () -> Boolean,
     pin: TextFieldState,
     onGeneratePin: () -> Unit,
@@ -495,8 +545,23 @@ private fun ServerOptions(
             }
             if (fullAccess && pinSet) {
                 AllFilesAccessPrompt(hasAllFilesAccess)
-                FolderEditsRow(checked = folderEdits, onCheckedChange = onFolderEditsChange)
+                OptionSwitchRow(
+                    title = stringResource(R.string.wifi_folder_edits_toggle),
+                    description = stringResource(R.string.wifi_folder_edits_desc),
+                    checked = folderEdits,
+                    onCheckedChange = onFolderEditsChange,
+                )
             }
+        }
+
+        // Tokens carry their own rights, so the API needs neither the PIN nor full access.
+        ActionGroup {
+            OptionSwitchRow(
+                title = stringResource(R.string.wifi_api_toggle),
+                description = stringResource(R.string.wifi_api_desc),
+                checked = api,
+                onCheckedChange = onApiChange,
+            )
         }
 
         var pinVisible by rememberSaveable { mutableStateOf(false) }
@@ -548,7 +613,7 @@ private fun ServerOptions(
 }
 
 @Composable
-private fun FolderEditsRow(checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+private fun OptionSwitchRow(title: String, description: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
     val interactions = remember { MutableInteractionSource() }
     Row(
         modifier = Modifier
@@ -565,11 +630,11 @@ private fun FolderEditsRow(checked: Boolean, onCheckedChange: (Boolean) -> Unit)
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = stringResource(R.string.wifi_folder_edits_toggle),
+                text = title,
                 style = MaterialTheme.typography.bodyLarge,
             )
             Text(
-                text = stringResource(R.string.wifi_folder_edits_desc),
+                text = description,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

@@ -50,7 +50,8 @@ Cut a long intro or a hidden track off a file and keep its tags.
 Smart playlists built from rules, plus import and export of M3U, M3U8 and PLS.
 
 <picture><source media="(prefers-color-scheme: dark)" srcset=".github/icons/dark/wifi.svg"><img src=".github/icons/light/wifi.svg" width="18" height="18" align="top" alt=""></picture> **Wi-Fi transfer**<br>
-Upload and manage music from a browser on the same network, PIN-protected.
+Upload and manage music from a browser on the same network, PIN-protected. An optional API lets AI agents and
+scripts fill in lyrics, tags and playlists with tokens you create on the phone.
 
 <picture><source media="(prefers-color-scheme: dark)" srcset=".github/icons/dark/cast.svg"><img src=".github/icons/light/cast.svg" width="18" height="18" align="top" alt=""></picture> **Plays elsewhere too**<br>
 Chromecast, Android Auto, home-screen widgets, quick settings tiles and an always-on display.
@@ -119,7 +120,8 @@ settings stay on the device. The app goes online only to:
 - play the radio stations and links you add.
 
 Wi-Fi transfer and Chromecast serve your files to your own local network only while they run. A settings
-backup never carries the ListenBrainz token or the Wi-Fi PIN.
+backup never carries the ListenBrainz token or the Wi-Fi PIN. API tokens exist only while the server runs and are
+never saved.
 
 ## <picture><source media="(prefers-color-scheme: dark)" srcset=".github/icons/dark/activity.svg"><img src=".github/icons/light/activity.svg" width="24" height="24" align="absmiddle" alt=""></picture>&nbsp;Status
 

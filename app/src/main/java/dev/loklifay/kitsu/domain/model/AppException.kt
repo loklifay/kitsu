@@ -43,6 +43,9 @@ enum class ErrorCategory {
     NETWORK,
     SCANNER,
     INTEGRATION,
+
+    /** What an external client changed through the Wi-Fi server's public API: a record, not a fault. */
+    API,
     GENERAL,
 }
 

@@ -16,6 +16,12 @@ internal data class OkDto(val ok: Boolean = true)
 @Serializable
 internal data class ErrorDto(val code: String)
 
+@Serializable
+internal data class FailedUpload(val name: String, val reason: String)
+
+@Serializable
+internal data class UploadResultDto(val uploaded: Int, val failed: List<FailedUpload>)
+
 /**
  * Errors are returned as codes; the web client owns the wording and the language.
  */
@@ -34,4 +40,16 @@ internal object ApiErrorCode {
     const val APP_FOLDER = "app_folder"
     const val NEEDS_CONSENT = "needs_consent"
     const val NOT_FOUND = "not_found"
+
+    // Answered only by /api/v1.
+    const val UNAUTHORIZED = "unauthorized"
+    const val MISSING_SCOPE = "missing_scope"
+    const val TOO_MANY_ITEMS = "too_many_items"
+    const val BODY_TOO_LARGE = "body_too_large"
+    const val BAD_CURSOR = "bad_cursor"
+    const val UNKNOWN_FIELD = "unknown_field"
+    const val BAD_VALUE = "bad_value"
+    const val NOT_CLEARABLE = "not_clearable"
+    const val EMPTY_TEXT = "empty_text"
+    const val TEXT_TOO_LONG = "text_too_long"
 }

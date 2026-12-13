@@ -844,6 +844,38 @@
     <string name="wifi_full_access_desc">Allow uploading files to device</string>
     <string name="wifi_folder_edits_toggle">Folder renames and deletes</string>
     <string name="wifi_folder_edits_desc">Lets the browser rename and delete whole folders with their files</string>
+    <string name="wifi_api_toggle">API for external clients</string>
+    <string name="wifi_api_desc">AI agents and scripts work with the library using tokens you create on the phone</string>
+    <string name="wifi_api_tokens">API tokens</string>
+    <plurals name="wifi_api_tokens_active">
+        <item quantity="one">%d active token</item>
+        <item quantity="other">%d active tokens</item>
+    </plurals>
+    <string name="wifi_api_tokens_none">No tokens yet</string>
+    <string name="wifi_api_sheet_desc">A token works until the server stops and is never saved. Every change made with one is recorded in the app log.</string>
+    <string name="wifi_api_new_token">New token</string>
+    <string name="wifi_api_token_name">Name</string>
+    <string name="wifi_api_token_default_name">Agent %d</string>
+    <string name="wifi_api_create">Create token</string>
+    <string name="wifi_api_copy_for_ai">Copy for AI</string>
+    <string name="wifi_api_copy_for_ai_text">Kitsu music library API: %1$s/api/v1\nToken: %2$s (send it as the header Authorization: Bearer &lt;token&gt;)\nStart by reading GET %1$s/api/v1/help</string>
+    <string name="wifi_api_copied">Copied: the address, the token and where to start</string>
+    <string name="wifi_api_revoke">Revoke token</string>
+    <string name="wifi_api_token_last_used">Last request %s</string>
+    <string name="wifi_api_token_used_now">Last request just now</string>
+    <string name="wifi_api_token_never_used">No requests yet</string>
+    <string name="wifi_notif_api_lyrics">%1$s is writing lyrics: %2$d of %3$d</string>
+    <string name="wifi_notif_api_tags">%1$s is writing tags: %2$d of %3$d</string>
+    <string name="wifi_api_scope_read">Reading</string>
+    <string name="wifi_api_scope_read_desc">Search, tags, lyrics and downloads; every token has it</string>
+    <string name="wifi_api_scope_lyrics">Lyrics</string>
+    <string name="wifi_api_scope_lyrics_desc">Saves its own lyrics for tracks, and .lrc files on request</string>
+    <string name="wifi_api_scope_tags">Tags</string>
+    <string name="wifi_api_scope_tags_desc">Writes tags into the files</string>
+    <string name="wifi_api_scope_playlists">Playlists and favourites</string>
+    <string name="wifi_api_scope_playlists_desc">Creates playlists, adds and removes tracks, marks favourites</string>
+    <string name="wifi_api_scope_files">Files</string>
+    <string name="wifi_api_scope_files_desc">Uploads, moves and renames files; never deletes</string>
     <string name="wifi_full_access_needs_pin">Needs a PIN: set one below to allow uploads and edits</string>
     <string name="wifi_start_error">Could not start the server — no Wi-Fi/LAN connection or the port is busy.</string>
     <string name="wifi_all_files_desc">Needed to upload into specific folders and move tracks. Without it, uploads go to Music/Kitsu.</string>
@@ -1650,6 +1682,7 @@
     <string name="log_category_network">Network</string>
     <string name="log_category_scanner">Scanner</string>
     <string name="log_category_integration">Integrations</string>
+    <string name="log_category_api">API</string>
     <string name="log_category_general">General</string>
 
     <!-- Duplicates -->

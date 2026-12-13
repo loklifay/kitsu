@@ -35,6 +35,27 @@ class LocalLyrics @Inject constructor(private val fileMutations: FileMutations) 
     }
 
     /**
+     * [sidecar] for many files, keyed by audio path: each folder is listed once instead of once per track.
+     * The exact name wins over another case, as there.
+     */
+    fun sidecars(audioPaths: Collection<String>): Map<String, File> {
+        val found = HashMap<String, File>()
+        for ((dir, paths) in audioPaths.groupBy { File(it).parentFile }) {
+            val lrcNames = dir?.list()
+                ?.filter { File(it).extension.equals("lrc", ignoreCase = true) }
+                ?.groupBy { File(it).nameWithoutExtension.lowercase() }
+                ?: continue
+            for (path in paths) {
+                val baseName = File(path).nameWithoutExtension
+                lrcNames[baseName.lowercase()]?.let { candidates ->
+                    found[path] = File(dir, candidates.firstOrNull { it == "$baseName.lrc" } ?: candidates.first())
+                }
+            }
+        }
+        return found
+    }
+
+    /**
      * Null (logged) when the `.lrc` found by [sidecar] cannot be read: gone since, refused, or too large.
      * A failing source is skipped; the rest of the chain still runs.
      */

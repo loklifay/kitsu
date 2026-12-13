@@ -16,7 +16,10 @@ import dagger.hilt.android.AndroidEntryPoint
 import dev.loklifay.kitsu.MainActivity
 import dev.loklifay.kitsu.R
 import dev.loklifay.kitsu.domain.model.ErrorCategory
+import dev.loklifay.kitsu.domain.service.ApiWriteKind
+import dev.loklifay.kitsu.domain.service.ApiWriteProgress
 import dev.loklifay.kitsu.domain.service.ServerState
+import dev.loklifay.kitsu.domain.service.WifiApiActivity
 import dev.loklifay.kitsu.domain.service.WifiTransferService
 import dev.loklifay.kitsu.util.AppLanguage
 import dev.loklifay.kitsu.util.FileFacts
@@ -27,17 +30,22 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.launch
 
 /**
  * Keeps the process alive while the [WifiTransferService] server runs, with a notification showing
- * transfer statistics and a Stop action, so the library is never served with no visible indicator.
+ * transfer statistics and a Stop action, so the library is never served with no visible indicator. While an API
+ * client writes lyrics or tags in a batch, it also shows who and how far.
  */
 @AndroidEntryPoint
 class WifiTransferForegroundService : Service() {
 
     @Inject lateinit var wifiTransferService: WifiTransferService
+
+    @Inject lateinit var apiActivity: WifiApiActivity
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var observeJob: Job? = null
@@ -58,16 +66,19 @@ class WifiTransferForegroundService : Service() {
         }
 
         createChannel()
-        startForegroundCompat(buildNotification(wifiTransferService.serverState.value))
+        startForegroundCompat(buildNotification(wifiTransferService.serverState.value, apiActivity.writes.value))
 
         if (observeJob == null) {
             observeJob = scope.launch {
-                wifiTransferService.serverState.collectLatest { state ->
+                // A batch moves on with every item; Android drops notification updates that come too fast.
+                val updates = combine(wifiTransferService.serverState, apiActivity.writes, ::Pair).conflate()
+                updates.collect { (state, writes) ->
                     if (!state.isRunning) {
                         stopSelfAndCleanup()
                     } else {
                         getSystemService(NotificationManager::class.java)
-                            ?.notify(NOTIFICATION_ID, buildNotification(state))
+                            ?.notify(NOTIFICATION_ID, buildNotification(state, writes))
+                        delay(UPDATE_INTERVAL_MS)
                     }
                 }
             }
@@ -114,7 +125,7 @@ class WifiTransferForegroundService : Service() {
         ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, type)
     }
 
-    private fun buildNotification(state: ServerState): android.app.Notification {
+    private fun buildNotification(state: ServerState, writes: List<ApiWriteProgress>): android.app.Notification {
         val stopIntent = PendingIntent.getService(
             this,
             0,
@@ -137,11 +148,22 @@ class WifiTransferForegroundService : Service() {
             FileFacts.of(resources).fileSize(state.bytesServed),
         )
 
+        val writeLines = writes.map { write ->
+            val text = when (write.kind) {
+                ApiWriteKind.LYRICS -> R.string.wifi_notif_api_lyrics
+                ApiWriteKind.TAGS -> R.string.wifi_notif_api_tags
+            }
+            getString(text, write.tokenName, write.done, write.total)
+        }
+        val progress = writes.firstOrNull()
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_widget_music_note)
             .setContentTitle(getString(R.string.wifi_notif_title) + lock)
-            .setContentText(url)
-            .setStyle(NotificationCompat.BigTextStyle().bigText("$url\n$statsLine"))
+            .setContentText(writeLines.firstOrNull() ?: url)
+            .setStyle(
+                NotificationCompat.BigTextStyle().bigText((listOf(url, statsLine) + writeLines).joinToString("\n")),
+            )
+            .setProgress(progress?.total ?: 0, progress?.done ?: 0, false)
             .setOngoing(true)
             .setSilent(true)
             .setContentIntent(openIntent)
@@ -169,5 +191,6 @@ class WifiTransferForegroundService : Service() {
         private const val TAG = "WifiTransferService"
         private const val CHANNEL_ID = "wifi_transfer_channel"
         private const val NOTIFICATION_ID = 4201
+        private const val UPDATE_INTERVAL_MS = 500L
     }
 }

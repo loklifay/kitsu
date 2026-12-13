@@ -108,8 +108,8 @@ class ErrorLoggingService @Inject constructor(
             ErrorSeverity.ERROR, ErrorSeverity.FATAL -> Log.e(logTag, message, throwable)
         }
 
-        // DEBUG and INFO live only in Logcat.
-        if (severity == ErrorSeverity.DEBUG || severity == ErrorSeverity.INFO) return
+        // DEBUG stays in Logcat. Of INFO, only KitsuLog.audit reaches here.
+        if (severity == ErrorSeverity.DEBUG) return
 
         scope.launch {
             try {

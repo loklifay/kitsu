@@ -61,4 +61,18 @@ class LocalLyricsTest {
         assertEquals("[00:05.00]Своё", users.readText())
         assertEquals(listOf("song.LRC", "song.mp3"), folder.list()?.sorted())
     }
+
+    @Test
+    fun `the lrc of many tracks is found folder by folder, whatever its case`() {
+        val album = File(folder, "album").apply { mkdirs() }
+        val first = File(album, "01 One.flac").apply { writeText("audio") }
+        val second = File(album, "02 Two.flac").apply { writeText("audio") }
+        val single = File(folder, "single.mp3").apply { writeText("audio") }
+        val firstLrc = File(album, "01 one.LRC").apply { writeText("[00:05.00]Раз") }
+        val singleLrc = File(folder, "single.lrc").apply { writeText("[00:05.00]Один") }
+
+        val found = localLyrics.sidecars(listOf(first.path, second.path, single.path))
+
+        assertEquals(mapOf(first.path to firstLrc, single.path to singleLrc), found)
+    }
 }

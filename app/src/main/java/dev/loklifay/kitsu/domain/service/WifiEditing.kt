@@ -166,6 +166,7 @@ class WifiEditing @Inject constructor(
         album = album.takeIf { it != track.album },
         albumArtist = albumArtist.takeIf { it != track.albumArtist },
         year = year.takeIf { it != track.year },
+        clearYear = clearYear && track.year != null,
         genre = genre.takeIf { it != track.genre },
         trackNumber = trackNumber.takeIf { it != track.trackNumber },
         discNumber = discNumber.takeIf { it != track.discNumber },

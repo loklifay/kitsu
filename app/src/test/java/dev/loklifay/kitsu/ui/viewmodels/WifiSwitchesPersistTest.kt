@@ -19,7 +19,7 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 
-/** Full access and folder edits survive an app restart. */
+/** Full access, folder edits and the public API survive an app restart. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class WifiSwitchesPersistTest {
 
@@ -42,6 +42,8 @@ class WifiSwitchesPersistTest {
     private fun viewModel() = WifiTransferViewModel(
         wifiTransferService = service,
         wifiFileOperations = mockk(relaxed = true),
+        apiTokens = mockk(relaxed = true),
+        apiActivity = mockk(relaxed = true),
         userPreferencesRepository = preferences,
         ioDispatcher = dispatcher,
     )
@@ -51,12 +53,14 @@ class WifiSwitchesPersistTest {
         coEvery { preferences.readPreference(PreferenceKeys.WIFI_TRANSFER_PIN, "") } returns ""
         coEvery { preferences.readPreference(PreferenceKeys.WIFI_FULL_ACCESS, false) } returns true
         coEvery { preferences.readPreference(PreferenceKeys.WIFI_FOLDER_EDITS, false) } returns true
+        coEvery { preferences.readPreference(PreferenceKeys.WIFI_API, false) } returns true
 
         val viewModel = viewModel()
         testScheduler.advanceUntilIdle()
 
         assertTrue(viewModel.fullAccess.value)
         assertTrue(viewModel.folderEdits.value)
+        assertTrue(viewModel.api.value)
     }
 
     @Test
@@ -64,14 +68,17 @@ class WifiSwitchesPersistTest {
         coEvery { preferences.readPreference(PreferenceKeys.WIFI_TRANSFER_PIN, "") } returns ""
         coEvery { preferences.readPreference(PreferenceKeys.WIFI_FULL_ACCESS, false) } returns false
         coEvery { preferences.readPreference(PreferenceKeys.WIFI_FOLDER_EDITS, false) } returns false
+        coEvery { preferences.readPreference(PreferenceKeys.WIFI_API, false) } returns false
         val viewModel = viewModel()
         testScheduler.advanceUntilIdle()
 
         viewModel.setFullAccess(true)
         viewModel.setFolderEdits(true)
+        viewModel.setApi(true)
         testScheduler.advanceUntilIdle()
 
         coVerify { preferences.updatePreference(PreferenceKeys.WIFI_FULL_ACCESS, true) }
         coVerify { preferences.updatePreference(PreferenceKeys.WIFI_FOLDER_EDITS, true) }
+        coVerify { preferences.updatePreference(PreferenceKeys.WIFI_API, true) }
     }
 }

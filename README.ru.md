@@ -50,7 +50,8 @@ Gapless и кроссфейд, а умный режим оставляет ал�
 Умные плейлисты по правилам, импорт и экспорт M3U, M3U8 и PLS.
 
 <picture><source media="(prefers-color-scheme: dark)" srcset=".github/icons/dark/wifi.svg"><img src=".github/icons/light/wifi.svg" width="18" height="18" align="top" alt=""></picture> **Передача по Wi-Fi**<br>
-Загружайте музыку и управляйте ею из браузера в той же сети, вход по PIN-коду.
+Загружайте музыку и управляйте ею из браузера в той же сети, вход по PIN-коду. По желанию — API, через который
+ИИ-агенты и скрипты дополняют тексты, теги и плейлисты по токенам, созданным на телефоне.
 
 <picture><source media="(prefers-color-scheme: dark)" srcset=".github/icons/dark/cast.svg"><img src=".github/icons/light/cast.svg" width="18" height="18" align="top" alt=""></picture> **Играет и не только на телефоне**<br>
 Chromecast, Android Auto, виджеты, плитки быстрых настроек и Always-on Display.
@@ -119,7 +120,8 @@ Release-сборка подписывается из Gradle-свойств `KITS
 - играть добавленные вами радиостанции и ссылки.
 
 Передача по Wi-Fi и Chromecast раздают ваши файлы только в вашей локальной сети и только пока работают.
-Резервная копия настроек никогда не содержит токен ListenBrainz и PIN Wi-Fi.
+Резервная копия настроек никогда не содержит токен ListenBrainz и PIN Wi-Fi. Токены API живут, только пока работает
+сервер, и нигде не сохраняются.
 
 ## <picture><source media="(prefers-color-scheme: dark)" srcset=".github/icons/dark/activity.svg"><img src=".github/icons/light/activity.svg" width="24" height="24" align="absmiddle" alt=""></picture>&nbsp;Статус
 

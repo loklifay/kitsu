@@ -10,8 +10,12 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import dev.loklifay.kitsu.data.datastore.PreferenceKeys
 import dev.loklifay.kitsu.data.datastore.UserPreferencesRepository
 import dev.loklifay.kitsu.di.IoDispatcher
+import dev.loklifay.kitsu.domain.service.ApiScope
+import dev.loklifay.kitsu.domain.service.ApiToken
 import dev.loklifay.kitsu.domain.service.NetworkAddress
 import dev.loklifay.kitsu.domain.service.ServerState
+import dev.loklifay.kitsu.domain.service.WifiApiActivity
+import dev.loklifay.kitsu.domain.service.WifiApiTokens
 import dev.loklifay.kitsu.domain.service.WifiFileOperations
 import dev.loklifay.kitsu.domain.service.WifiTransferService
 import dev.loklifay.kitsu.domain.service.localIPv4AddressChanges
@@ -33,6 +37,8 @@ import kotlinx.coroutines.withContext
 class WifiTransferViewModel @Inject constructor(
     private val wifiTransferService: WifiTransferService,
     private val wifiFileOperations: WifiFileOperations,
+    private val apiTokens: WifiApiTokens,
+    apiActivity: WifiApiActivity,
     private val userPreferencesRepository: UserPreferencesRepository,
     @param:IoDispatcher private val ioDispatcher: CoroutineDispatcher,
 ) : ViewModel() {
@@ -76,6 +82,24 @@ class WifiTransferViewModel @Inject constructor(
         viewModelScope.launch { userPreferencesRepository.updatePreference(PreferenceKeys.WIFI_FOLDER_EDITS, enabled) }
     }
 
+    // The public API for AI agents and scripts; like the switches above, it takes effect on the next start.
+    private val _api = MutableStateFlow(false)
+    val api: StateFlow<Boolean> = _api.asStateFlow()
+
+    fun setApi(enabled: Boolean) {
+        _api.value = enabled
+        viewModelScope.launch { userPreferencesRepository.updatePreference(PreferenceKeys.WIFI_API, enabled) }
+    }
+
+    val tokens: StateFlow<List<ApiToken>> = apiTokens.tokens
+
+    /** When each token last called, by token id. */
+    val tokensLastUsed: StateFlow<Map<String, Long>> = apiActivity.lastUsed
+
+    fun createToken(name: String, scopes: Set<ApiScope>): ApiToken = apiTokens.create(name, scopes)
+
+    fun revokeToken(id: String) = apiTokens.revoke(id)
+
     init {
         // A new primary address (Wi-Fi joined after a start over USB) gets its own code.
         viewModelScope.launch {
@@ -91,6 +115,7 @@ class WifiTransferViewModel @Inject constructor(
             pin.setTextAndPlaceCursorAtEnd(savedPin)
             _fullAccess.value = userPreferencesRepository.readPreference(PreferenceKeys.WIFI_FULL_ACCESS, false)
             _folderEdits.value = userPreferencesRepository.readPreference(PreferenceKeys.WIFI_FOLDER_EDITS, false)
+            _api.value = userPreferencesRepository.readPreference(PreferenceKeys.WIFI_API, false)
         }
     }
 
@@ -111,6 +136,7 @@ class WifiTransferViewModel @Inject constructor(
                 fullAccess = fullAccess,
                 pin = pin,
                 folderEdits = _folderEdits.value,
+                api = _api.value,
             )
             if (!started) {
                 _startError.value = true

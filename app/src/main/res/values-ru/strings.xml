@@ -816,6 +816,40 @@
     <string name="wifi_full_access_desc">Разрешить загрузку файлов на устройство</string>
     <string name="wifi_folder_edits_toggle">Переименование и удаление папок</string>
     <string name="wifi_folder_edits_desc">Разрешить браузеру переименовывать и удалять папки вместе с файлами</string>
+    <string name="wifi_api_toggle">API для внешних клиентов</string>
+    <string name="wifi_api_desc">ИИ-агенты и скрипты работают с библиотекой по токенам, созданным на телефоне</string>
+    <string name="wifi_api_tokens">Токены API</string>
+    <plurals name="wifi_api_tokens_active">
+        <item quantity="one">%d действующий токен</item>
+        <item quantity="few">%d действующих токена</item>
+        <item quantity="many">%d действующих токенов</item>
+        <item quantity="other">%d действующих токена</item>
+    </plurals>
+    <string name="wifi_api_tokens_none">Токенов пока нет</string>
+    <string name="wifi_api_sheet_desc">Токен действует до остановки сервера и нигде не сохраняется. Каждое изменение через него записывается в журнал приложения.</string>
+    <string name="wifi_api_new_token">Новый токен</string>
+    <string name="wifi_api_token_name">Название</string>
+    <string name="wifi_api_token_default_name">Агент %d</string>
+    <string name="wifi_api_create">Создать токен</string>
+    <string name="wifi_api_copy_for_ai">Скопировать для ИИ</string>
+    <string name="wifi_api_copy_for_ai_text">API музыкальной библиотеки Kitsu: %1$s/api/v1\nТокен: %2$s (передавай в заголовке Authorization: Bearer &lt;токен&gt;)\nСначала прочитай GET %1$s/api/v1/help</string>
+    <string name="wifi_api_copied">Скопировано: адрес, токен и с чего начать</string>
+    <string name="wifi_api_revoke">Отозвать токен</string>
+    <string name="wifi_api_token_last_used">Последнее обращение: %s</string>
+    <string name="wifi_api_token_used_now">Последнее обращение: только что</string>
+    <string name="wifi_api_token_never_used">Ещё не обращался</string>
+    <string name="wifi_notif_api_lyrics">%1$s записывает тексты: %2$d из %3$d</string>
+    <string name="wifi_notif_api_tags">%1$s записывает теги: %2$d из %3$d</string>
+    <string name="wifi_api_scope_read">Чтение</string>
+    <string name="wifi_api_scope_read_desc">Поиск, теги, тексты и скачивание; есть у каждого токена</string>
+    <string name="wifi_api_scope_lyrics">Тексты песен</string>
+    <string name="wifi_api_scope_lyrics_desc">Сохраняет свой текст трека, по запросу и .lrc-файл</string>
+    <string name="wifi_api_scope_tags">Теги</string>
+    <string name="wifi_api_scope_tags_desc">Записывает теги в файлы</string>
+    <string name="wifi_api_scope_playlists">Плейлисты и избранное</string>
+    <string name="wifi_api_scope_playlists_desc">Создаёт плейлисты, добавляет и убирает треки, отмечает избранное</string>
+    <string name="wifi_api_scope_files">Файлы</string>
+    <string name="wifi_api_scope_files_desc">Загружает, переносит и переименовывает файлы, но не удаляет</string>
     <string name="wifi_full_access_needs_pin">Только с PIN-кодом: задайте его ниже, чтобы разрешить загрузку и правку</string>
     <string name="wifi_start_error">Не удалось запустить сервер — нет подключения к Wi-Fi/сети или порт занят.</string>
     <string name="wifi_all_files_desc">Нужен для загрузки в конкретные папки и переноса треков. Без него загрузки идут в Music/Kitsu.</string>
@@ -1690,6 +1724,7 @@
     <string name="log_category_network">Сеть</string>
     <string name="log_category_scanner">Сканирование</string>
     <string name="log_category_integration">Интеграции</string>
+    <string name="log_category_api">API</string>
     <string name="log_category_general">Общее</string>
 
     <!-- Duplicates -->

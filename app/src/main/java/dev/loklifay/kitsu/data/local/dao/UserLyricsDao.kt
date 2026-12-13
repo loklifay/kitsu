@@ -12,6 +12,10 @@ interface UserLyricsDao {
     @Query("SELECT * FROM track_lyrics WHERE track_id = :trackId")
     suspend fun find(trackId: Long): UserLyricsEntity?
 
+    /** At most `SQL_BIND_CHUNK` ids per call. */
+    @Query("SELECT * FROM track_lyrics WHERE track_id IN (:trackIds)")
+    suspend fun findIn(trackIds: List<Long>): List<UserLyricsEntity>
+
     /** Selected through `tracks`, so a track deleted meanwhile is not written. */
     @Query(
         """
