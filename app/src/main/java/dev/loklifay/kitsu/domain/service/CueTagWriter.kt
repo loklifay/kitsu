@@ -10,8 +10,10 @@ import dev.loklifay.kitsu.data.datastore.UserPreferencesRepository
 import dev.loklifay.kitsu.data.local.dao.TrackDao
 import dev.loklifay.kitsu.data.local.dao.TrackLoudnessDao
 import dev.loklifay.kitsu.data.local.entity.TrackEntity
+import dev.loklifay.kitsu.data.scanner.cue.CueBinding
 import dev.loklifay.kitsu.data.scanner.cue.CueSheet
 import dev.loklifay.kitsu.data.scanner.cue.CueSheetEdit
+import dev.loklifay.kitsu.data.scanner.cue.CueSheetIndex
 import dev.loklifay.kitsu.data.scanner.cue.CueText
 import dev.loklifay.kitsu.data.scanner.cue.CueTrackEdit
 import dev.loklifay.kitsu.data.scanner.cue.MAX_SHEET_BYTES
@@ -34,6 +36,7 @@ import java.io.File
 import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
@@ -98,7 +101,9 @@ class CueTagWriter @Inject constructor(
             val embedded = sheetPath == image
             val stored = if (embedded) EmbeddedSheet(image) else SheetFile(File(sheetPath))
             val original = stored.read()
-            val edited = original?.let { editedText(it, current, rows, editOf) }
+                ?: return@of CueTagWrite.Stopped(tracks.size, TagEditFailure.FILE_NOT_WRITTEN)
+            if (!stillCuts(sheetPath, current)) return@of CueTagWrite.Stopped(tracks.size, TagEditFailure.CHANGED)
+            val edited = editedText(original, current, rows, editOf)
             val written = when {
                 edited == null -> SheetWrite.Failed
                 edited == original -> SheetWrite.Done
@@ -117,7 +122,24 @@ class CueTagWriter @Inject constructor(
             }
         }
 
-    /** Null when the sheet changed under the library: an edit by number would land on the wrong track. */
+    /**
+     * Whether the sheet still cuts all [tracks] out of its own image at the same place.
+     * Edits address tracks by number, so a changed `FILE` or a renumbering would redirect them.
+     */
+    private fun stillCuts(sheetPath: String, tracks: List<TrackEntity>): Boolean {
+        val sheets = CueSheetIndex()
+        return tracks.groupBy { it.filePath }.all { (image, ofImage) ->
+            val binding = sheets.bindingFor(image)?.takeIf { it.sheetPath == sheetPath }
+            binding != null && ofImage.all { binding.addresses(it) }
+        }
+    }
+
+    /** The edit goes to the first track with the number, which must belong to this image. */
+    private fun CueBinding.addresses(track: TrackEntity): Boolean {
+        val edited = sheet.files.flatMap { it.tracks }.firstOrNull { it.number == track.cueTrack } ?: return false
+        return tracks.any { it === edited } && abs(edited.startUs - track.cueStartUs) < CD_FRAME_US
+    }
+
     private fun editedText(
         original: String,
         tracks: List<TrackEntity>,
@@ -125,9 +147,7 @@ class CueTagWriter @Inject constructor(
         editOf: SheetEditor,
     ): String? {
         val sheet = parseCueSheet(original) ?: return null
-        val numbers = tracks.mapTo(HashSet()) { it.cueTrack }
-        if (!sheet.files.flatMap { it.tracks }.map { it.number }.containsAll(numbers)) return null
-        return editOf(sheet, numbers, rows).applyTo(original)
+        return editOf(sheet, tracks.mapTo(HashSet()) { it.cueTrack }, rows).applyTo(original)
     }
 
     /**
@@ -240,6 +260,9 @@ class CueTagWriter @Inject constructor(
 
     private companion object {
         const val TAG = "CueTagWriter"
+
+        /** The finest `mm:ss:ff` step, 1/75 s. */
+        const val CD_FRAME_US = 13_333L
     }
 }
 

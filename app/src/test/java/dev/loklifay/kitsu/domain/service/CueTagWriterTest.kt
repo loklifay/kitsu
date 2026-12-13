@@ -48,8 +48,10 @@ class CueTagWriterTest {
     private lateinit var database: KitsuDatabase
     private lateinit var musicDir: File
     private lateinit var image: File
+    private lateinit var scanned: MutableList<File>
     private lateinit var sheet: File
     private lateinit var scanner: MediaScannerService
+    private lateinit var fileTagWriter: FileTagWriter
     private lateinit var writer: CueTagWriter
 
     @Before
@@ -62,6 +64,7 @@ class CueTagWriterTest {
             it.mkdirs()
         }
         image = File(musicDir, "image.flac").also { it.writeText("x") }
+        scanned = mutableListOf(image)
         sheet = File(musicDir, "image.cue")
         ShadowMediaMetadataRetriever.addMetadata(
             image.absolutePath,
@@ -82,8 +85,8 @@ class CueTagWriterTest {
         )
         scanner = MediaScannerService(
             mediaStoreScanner = mockk<MediaStoreScanner> {
-                every { estimateTotalCount(any()) } returns 1
-                every { scan(any(), any()) } returns listOf(scannedImage())
+                every { estimateTotalCount(any()) } answers { scanned.size }
+                every { scan(any(), any()) } answers { scanned.map(::scannedImage) }
             },
             fileSystemScanner = FileSystemScanner(),
             artworkCacheService = mockk<ArtworkCacheService> {
@@ -101,12 +104,13 @@ class CueTagWriterTest {
             transactions = RoomTransactionRunner(database),
             fileMutations = FileMutations(),
         )
+        fileTagWriter = FileTagWriter(FileReplacer(context, FileMutations()))
         writer = CueTagWriter(
             context = context,
             trackDao = database.trackDao(),
             loudnessDao = database.trackLoudnessDao(),
             graphWriter = graphWriter,
-            fileTagWriter = mockk(relaxed = true),
+            fileTagWriter = fileTagWriter,
             fileReplacer = FileReplacer(context, FileMutations()),
             fileMutations = FileMutations(),
             mediaScannerService = scanner,
@@ -169,8 +173,83 @@ class CueTagWriterTest {
 
         val written = writer.write(listOf(third), TrackMetadataUpdate(title = "Война"))
 
-        assertEquals(listOf(CueTagWrite.Stopped(1, TagEditFailure.FILE_NOT_WRITTEN)), written)
+        assertEquals(listOf(CueTagWrite.Stopped(1, TagEditFailure.CHANGED)), written)
         assertEquals(shortened.toList(), sheet.readBytes().toList())
+    }
+
+    @Test
+    fun `a sheet that cuts another file since the scan takes neither tags nor gains`() = runTest {
+        givenSheet()
+        val second = trackNumber(2)
+        File(musicDir, "other.flac").writeText("y")
+        val rewritten = sheetText(*TITLES, file = "other.flac").toByteArray(WINDOWS_1251)
+        sheet.writeBytes(rewritten)
+
+        val tags = writer.write(listOf(second), TrackMetadataUpdate(title = "Война"))
+        val gains = writer.writeReplayGain(listOf(second), mapOf(second.id to ReplayGainValues(-2f, 0.5f, null, null)))
+
+        assertEquals(listOf(CueTagWrite.Stopped(1, TagEditFailure.CHANGED)), tags)
+        assertEquals(listOf(CueTagWrite.Stopped(1, TagEditFailure.CHANGED)), gains)
+        assertEquals(rewritten.toList(), sheet.readBytes().toList())
+    }
+
+    @Test
+    fun `a sheet renumbered since the scan is left as it is`() = runTest {
+        givenSheet()
+        val second = trackNumber(2)
+        val renumbered = sheetText(*TITLES).replace("INDEX 01 01:00:00", "INDEX 01 00:30:00").toByteArray(WINDOWS_1251)
+        sheet.writeBytes(renumbered)
+
+        val written = writer.write(listOf(second), TrackMetadataUpdate(title = "Война"))
+
+        assertEquals(listOf(CueTagWrite.Stopped(1, TagEditFailure.CHANGED)), written)
+        assertEquals(renumbered.toList(), sheet.readBytes().toList())
+    }
+
+    @Test
+    fun `a sheet that names the WAV the image was ripped from is still edited`() = runTest {
+        givenSheet(file = "image.wav")
+
+        val written = writer.write(listOf(trackNumber(2)), TrackMetadataUpdate(title = "Мама, мы все тяжело больны"))
+
+        assertEquals(listOf(CueTagWrite.Written(1)), written)
+        assertEquals("Мама, мы все тяжело больны", trackNumber(2).title)
+    }
+
+    @Test
+    fun `an album edit covers every image of one sheet`() = runTest {
+        val second = File(musicDir, "side b.flac").also { it.writeText("y") }
+        ShadowMediaMetadataRetriever.addMetadata(
+            second.absolutePath,
+            MediaMetadataRetriever.METADATA_KEY_DURATION,
+            IMAGE_LENGTH_MS.toString(),
+        )
+        scanned += second
+        val sideB = (4..5).joinToString("") { number ->
+            "  TRACK %02d AUDIO\r\n    INDEX 01 %02d:00:00\r\n".format(number, number - 4)
+        }
+        sheet.writeBytes((sheetText(*TITLES) + "FILE \"side b.flac\" WAVE\r\n" + sideB).toByteArray(WINDOWS_1251))
+        scanner.scanLibrary(ScanRequest())
+        val rows = database.trackDao().getByCueSheet(sheet.absolutePath)
+
+        val written = writer.write(rows, TrackMetadataUpdate(album = "Ночь"))
+
+        assertEquals(5, rows.size)
+        assertEquals(listOf(CueTagWrite.Written(5)), written)
+        assertEquals(List(5) { "Ночь" }, database.trackDao().getByCueSheet(sheet.absolutePath).map { it.album })
+    }
+
+    @Test
+    fun `a sheet inside the image is edited in the image`() = runTest {
+        val fixture = requireNotNull(javaClass.getResourceAsStream("/tagfixtures/silence.flac"))
+        fixture.use { input -> image.outputStream().use(input::copyTo) }
+        fileTagWriter.writeCueSheet(image.absolutePath, null, sheetText(*TITLES))
+        scanner.scanLibrary(ScanRequest())
+
+        val written = writer.write(listOf(trackNumber(2)), TrackMetadataUpdate(title = "Мама, мы все тяжело больны"))
+
+        assertEquals(listOf(CueTagWrite.Written(1)), written)
+        assertEquals("Мама, мы все тяжело больны", trackNumber(2).title)
     }
 
     /** The image's audio is untouched by a sheet edit, so decoding its span again would only cost time. */
@@ -209,8 +288,8 @@ class CueTagWriterTest {
         assertEquals(ReplayGainValues(-2f, 0.5f, -3.25f, 0.9f), read)
     }
 
-    private suspend fun givenSheet(modifiedAt: Long? = null) {
-        sheet.writeBytes(sheetText("Группа крови", "Закрой за мной дверь, я ухожу", "Война").toByteArray(WINDOWS_1251))
+    private suspend fun givenSheet(modifiedAt: Long? = null, file: String = "image.flac") {
+        sheet.writeBytes(sheetText(*TITLES, file = file).toByteArray(WINDOWS_1251))
         modifiedAt?.let(sheet::setLastModified)
         scanner.scanLibrary(ScanRequest())
     }
@@ -218,8 +297,8 @@ class CueTagWriterTest {
     private suspend fun trackNumber(number: Int): TrackEntity =
         requireNotNull(database.trackDao().getByFileAndCueTrack(image.absolutePath, number))
 
-    private fun scannedImage() = ScannedTrackData(
-        title = "image",
+    private fun scannedImage(image: File) = ScannedTrackData(
+        title = image.nameWithoutExtension,
         artist = "Tagged",
         album = "Tagged album",
         duration = IMAGE_LENGTH_MS,
@@ -230,10 +309,10 @@ class CueTagWriterTest {
         dateModified = image.lastModified(),
     )
 
-    private fun sheetText(vararg titles: String): String = buildString {
+    private fun sheetText(vararg titles: String, file: String = "image.flac"): String = buildString {
         append("PERFORMER \"Кино\"\r\n")
         append("TITLE \"Группа крови\"\r\n")
-        append("FILE \"image.flac\" WAVE\r\n")
+        append("FILE \"$file\" WAVE\r\n")
         titles.forEachIndexed { index, title ->
             append("  TRACK %02d AUDIO\r\n".format(index + 1))
             append("    TITLE \"$title\"\r\n")
@@ -244,6 +323,7 @@ class CueTagWriterTest {
     private companion object {
         const val IMAGE_LENGTH_MS = 20 * 60_000L
         const val LONG_AGO = 1_000_000_000L
+        val TITLES = arrayOf("Группа крови", "Закрой за мной дверь, я ухожу", "Война")
         val WINDOWS_1251: Charset = Charset.forName("windows-1251")
     }
 }
