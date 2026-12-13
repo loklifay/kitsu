@@ -10,6 +10,8 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.spyk
+import io.mockk.verify
 import java.io.File
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -121,6 +123,48 @@ class TrackLyricsResolverTest {
     }
 
     @Test
+    fun `a copy on another album without an lrc asks the network, the next one reads the cache`() = runTest {
+        val first = audioFile()
+        File(folder, "song.lrc").writeText("[00:05.00]Своё")
+        val second = File(folder, "second.mp3").apply { writeText("not audio") }
+        val third = File(folder, "third.mp3").apply { writeText("not audio") }
+        val found = LyricsResult(syncedLyrics = "[00:05.00]Найдено", provider = LyricsService.PROVIDER_LRCLIB)
+        coEvery { lyricsService.fetchLyrics(any(), any(), any(), any()) } returns found
+        coEvery { lyricsService.cachedLyrics(any(), any(), any()) } returns found
+
+        val copies = listOf(track(first), track(second).copy(id = 8), track(third).copy(id = 9))
+
+        assertTrue(resolver(saveLrc = true).prefetchCopies(copies))
+        coVerify(exactly = 1) { lyricsService.fetchLyrics(any(), any(), any(), any()) }
+        assertEquals("[00:05.00]Найдено", File(folder, "third.lrc").readText())
+    }
+
+    @Test
+    fun `copies wait for the next pass once the network gave no answer`() = runTest {
+        val first = audioFile()
+        val second = File(folder, "second.mp3").apply { writeText("not audio") }
+        coEvery { lyricsService.fetchLyrics(any(), any(), any(), any()) } returns null
+        coEvery { lyricsService.cachedLyrics(any(), any(), any()) } returns null
+
+        assertFalse(resolver(saveLrc = false).prefetchCopies(listOf(track(first), track(second).copy(id = 8))))
+
+        coVerify(exactly = 1) { lyricsService.fetchLyrics(any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `a missing lrc is looked for once before the network and once under its hold`() = runTest {
+        val audio = audioFile()
+        val localLyrics = spyk(LocalLyrics(FileMutations()))
+        coEvery { lyricsService.fetchLyrics(any(), any(), any(), any()) } returns
+            LyricsResult(syncedLyrics = "[00:05.00]Найдено", provider = LyricsService.PROVIDER_LRCLIB)
+
+        resolver(saveLrc = true, localLyrics).resolve(track(audio))
+
+        verify(exactly = 2) { localLyrics.sidecar(audio.absolutePath) }
+        assertEquals("[00:05.00]Найдено", File(folder, "song.lrc").readText())
+    }
+
+    @Test
     fun `an lrc that cannot be read gives way to the next source`() = runTest {
         val audio = audioFile()
         // Found by name, refused on reading: what a file without read access amounts to.
@@ -180,12 +224,15 @@ class TrackLyricsResolverTest {
         assertFalse(File(folder, "song.lrc").exists())
     }
 
-    private fun kotlinx.coroutines.test.TestScope.resolver(saveLrc: Boolean): TrackLyricsResolver {
+    private fun kotlinx.coroutines.test.TestScope.resolver(
+        saveLrc: Boolean,
+        localLyrics: LocalLyrics = LocalLyrics(FileMutations()),
+    ): TrackLyricsResolver {
         every { preferences.lyricsPreferences } returns flowOf(LyricsPreferences(saveLrcFiles = saveLrc))
         val dispatcher = StandardTestDispatcher(testScheduler)
         return TrackLyricsResolver(
             UserLyrics(userLyricsDao, LyricsParserService(), { NOW_MS }, dispatcher),
-            LocalLyrics(FileMutations()),
+            localLyrics,
             lyricsService,
             LyricsParserService(),
             preferences,

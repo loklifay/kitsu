@@ -27,6 +27,7 @@ import dev.loklifay.kitsu.util.audioMimeTypeOf
 import dev.loklifay.kitsu.util.hasAllFilesAccess
 import dev.loklifay.kitsu.util.insertPending
 import dev.loklifay.kitsu.util.isInsideFolder
+import dev.loklifay.kitsu.util.moveFile
 import dev.loklifay.kitsu.util.pathOfContentUri
 import dev.loklifay.kitsu.util.uniqueFileName
 import io.ktor.http.content.PartData
@@ -71,6 +72,7 @@ class WifiFileOperations @Inject constructor(
     private val trackDeletion: TrackDeletion,
     private val folderMoves: FolderMoves,
     private val relocatedFiles: RelocatedFiles,
+    private val localLyrics: LocalLyrics,
 ) {
 
     /** The Wi-Fi layer's own view of [dev.loklifay.kitsu.util.hasAllFilesAccess]; it holds no Context. */
@@ -248,6 +250,7 @@ class WifiFileOperations @Inject constructor(
             val movable = src.exists() && destDir.isDirectory && !dest.exists()
             if (!movable || !moveFile(src, dest)) return@ofAll false
             if (!relocate(trackId, dest, target.id, undo = { moveFile(dest, src) })) return@ofAll false
+            localLyrics.moveSidecar(src.path, dest.path)
             track.folderId?.let { folderDao.updateTrackCount(it, trackDao.countInFolder(it)) }
             folderDao.updateTrackCount(target.id, trackDao.countInFolder(target.id))
             true
@@ -267,19 +270,6 @@ class WifiFileOperations @Inject constructor(
         if (written > 0) return true
         if (!undo()) KitsuLog.e(TAG, "${dest.name} moved but its row is gone", category = ErrorCategory.DATABASE)
         return false
-    }
-
-    /** Across volumes a move is a copy; a source that will not go leaves no second copy behind. */
-    private fun moveFile(src: File, dest: File): Boolean {
-        if (src.renameTo(dest)) return true
-        return try {
-            src.copyTo(dest)
-            src.delete().also { if (!it) dest.delete() }
-        } catch (e: IOException) {
-            KitsuLog.w(TAG, "Moving ${src.name} failed", e, category = ErrorCategory.FILE_SYSTEM)
-            dest.delete()
-            false
-        }
     }
 
     suspend fun deleteTracks(trackIds: List<Long>): Int = trackDeletion.delete(trackIds).size
@@ -376,7 +366,9 @@ class WifiFileOperations @Inject constructor(
         return fileMutations.ofAll(listOf(src, dest)) {
             val track = trackDao.getTrackById(trackId)?.takeIf { it.filePath == src.path } ?: return@ofAll false
             if (!src.exists() || dest.exists() || !src.renameTo(dest)) return@ofAll false
-            relocate(trackId, dest, track.folderId, undo = { dest.renameTo(src) })
+            if (!relocate(trackId, dest, track.folderId, undo = { dest.renameTo(src) })) return@ofAll false
+            localLyrics.moveSidecar(src.path, dest.path)
+            true
         }.also { renamed -> if (renamed) relocatedFiles.announce(Relocation.Tracks(setOf(trackId))) }
     }
 

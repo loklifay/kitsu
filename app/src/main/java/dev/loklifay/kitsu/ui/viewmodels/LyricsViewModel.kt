@@ -18,8 +18,9 @@ import dev.loklifay.kitsu.domain.model.ErrorCategory
 import dev.loklifay.kitsu.domain.model.PlaybackState
 import dev.loklifay.kitsu.domain.model.Track
 import dev.loklifay.kitsu.domain.model.ownsFile
+import dev.loklifay.kitsu.domain.repository.TrackRepository
 import dev.loklifay.kitsu.domain.service.CachedLyricsVersion
-import dev.loklifay.kitsu.domain.service.LocalLyrics
+import dev.loklifay.kitsu.domain.service.LyricsExport
 import dev.loklifay.kitsu.domain.service.LyricsLine
 import dev.loklifay.kitsu.domain.service.LyricsOrigin
 import dev.loklifay.kitsu.domain.service.LyricsParserService
@@ -28,6 +29,7 @@ import dev.loklifay.kitsu.domain.service.LyricsSearchResult
 import dev.loklifay.kitsu.domain.service.LyricsService
 import dev.loklifay.kitsu.domain.service.LyricsSubmission
 import dev.loklifay.kitsu.domain.service.PublishOutcome
+import dev.loklifay.kitsu.domain.service.RelocatedFiles
 import dev.loklifay.kitsu.domain.service.ResolvedLyrics
 import dev.loklifay.kitsu.domain.service.TrackLyricsResolver
 import dev.loklifay.kitsu.domain.service.UserLyrics
@@ -117,9 +119,11 @@ class LyricsViewModel @Inject constructor(
     private val lyricsParser: LyricsParserService,
     private val lyricsService: LyricsService,
     private val lyricsResolver: TrackLyricsResolver,
-    private val localLyrics: LocalLyrics,
+    private val lyricsExport: LyricsExport,
     private val romanizer: LyricsRomanizer,
     private val userLyrics: UserLyrics,
+    private val relocatedFiles: RelocatedFiles,
+    private val trackRepository: TrackRepository,
     offsets: LyricsOffsetDao,
     private val preferences: UserPreferencesRepository,
     @param:IoDispatcher private val ioDispatcher: CoroutineDispatcher,
@@ -304,6 +308,15 @@ class LyricsViewModel @Inject constructor(
 
                     else -> loadLyricsForTrack(track)
                 }
+            }
+        }
+
+        // A move or rename keeps the id: the shown lines stay, later lookups and writes go to the new path.
+        viewModelScope.launch {
+            relocatedFiles.events.collect { relocation ->
+                val moved = loadedTrack?.takeIf { relocation.covers(it.id, it.filePath) } ?: return@collect
+                val fresh = trackRepository.getByIds(listOf(moved.id)).singleOrNull() ?: return@collect
+                _loadedTrack.update { current -> if (current?.id == fresh.id) fresh else current }
             }
         }
 
@@ -546,23 +559,30 @@ class LyricsViewModel @Inject constructor(
         _editState.update { it.copy(isEditing = false) }
     }
 
-    /** The offset goes into the file's timestamps and is dropped with the user's version, or it would apply twice. */
+    /**
+     * The offset goes into the file's timestamps and is dropped with the user's version, or it would apply twice.
+     * Lines, offset or version changed while the file was written stay as they are now.
+     */
     fun exportLrc() {
         val track = loadedTrack?.takeIf { it.ownsFile }
         val offsetMs = timing.offsetMs.value
-        val lines = _lyricsLines.value.map { it.shiftedEarlier(offsetMs) }
+        val shown = _lyricsLines.value
+        val lines = shown.map { it.shiftedEarlier(offsetMs) }
         val fromUserVersion = _lyricsSource.value == LyricsSource.USER
         viewModelScope.launch {
             val writtenPath = if (track == null || lines.isEmpty()) {
                 null
             } else {
-                withContext(ioDispatcher) { localLyrics.writeSidecar(track.filePath, lyricsParser.generateLrc(lines)) }
+                withContext(ioDispatcher) { lyricsExport.write(track.id, lyricsParser.generateLrc(lines)) }
             }
-            // The write may finish after a skip; the shown lines are touched only if the track is still loaded.
             if (writtenPath != null && track != null) {
-                if (loadedTrack?.id == track.id) _lyricsLines.value = lines
-                timing.setOffsetFor(track.id, 0L)
-                if (fromUserVersion) userLyrics.clear(track.id)
+                // After a skip the shown lines are another track's, and this track's can no longer change here.
+                val loaded = loadedTrack?.id == track.id
+                if (!loaded || _lyricsLines.value == shown) {
+                    if (loaded && timing.offsetMs.value == offsetMs) _lyricsLines.value = lines
+                    timing.clearOffsetIf(track.id, offsetMs)
+                }
+                if (fromUserVersion) userLyrics.clearIfStill(track.id, shown)
             }
             _events.emit(if (writtenPath == null) LyricsEvent.ExportFailed else LyricsEvent.ExportSuccess)
         }

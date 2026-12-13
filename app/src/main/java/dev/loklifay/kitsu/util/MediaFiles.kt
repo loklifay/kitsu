@@ -98,6 +98,24 @@ inline fun writeIfAbsent(target: File, write: (OutputStream) -> Boolean): Boolea
         }
     }
 
+/**
+ * Moves [src] to a free [dest], across volumes as a copy. False leaves [src] in place, no copy behind, and a file
+ * that took [dest] meanwhile untouched.
+ */
+fun moveFile(src: File, dest: File): Boolean {
+    if (src.renameTo(dest)) return true
+    return try {
+        src.copyTo(dest)
+        src.delete().also { if (!it) dest.delete() }
+    } catch (_: kotlin.io.FileAlreadyExistsException) {
+        false
+    } catch (e: IOException) {
+        KitsuLog.w("MediaFiles", "Moving ${src.name} failed", e, category = ErrorCategory.FILE_SYSTEM)
+        dest.delete()
+        false
+    }
+}
+
 @PublishedApi
 internal inline fun writeThroughPartial(
     target: File,

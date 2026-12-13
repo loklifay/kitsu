@@ -32,7 +32,7 @@ class LyricsFetchWorker @AssistedInject constructor(
     private val lyricsService: LyricsService,
     private val resolver: TrackLyricsResolver,
     progress: LibraryPassProgress,
-) : LibraryFetchPassWorker<Track, Unit>(appContext, params, progress) {
+) : LibraryFetchPassWorker<List<Track>, Unit>(appContext, params, progress) {
 
     override val tag = "LyricsFetchWorker"
     override val kind = LibraryPassProgress.Kind.LYRICS
@@ -44,29 +44,12 @@ class LyricsFetchWorker @AssistedInject constructor(
 
     override suspend fun passSettings() = Unit
 
-    /**
-     * Matched in Kotlin: cache keys are folded by `lowercase`, which SQLite's `LOWER` does not reproduce for Cyrillic.
-     * A version on two albums is requested once; a live take is requested separately.
-     */
-    override suspend fun pending(): List<Track> {
-        val answered = lyricsService.answeredVersions()
-        val asked = HashMap<Pair<String, String>, MutableList<Long>>()
-        return trackDao.getVisibleTracksList()
-            .map { it.toDomain() }
-            .filter { track ->
-                val versions = asked.getOrPut(track.lyricsKey) { answered[track.lyricsKey].orEmpty().toMutableList() }
-                val known = pickLyricsVersion(versions, track.duration) { it } != null
-                if (!known) versions += track.duration
-                !known
-            }
-    }
+    override suspend fun pending(): List<List<Track>> =
+        lyricsPassGroups(trackDao.getVisibleTracksList().map { it.toDomain() }, lyricsService.answeredVersions())
 
-    override fun nameOf(item: Track): String = "${item.artist} — ${item.title}"
+    override fun nameOf(item: List<Track>): String = item.first().let { "${it.artist} — ${it.title}" }
 
-    override suspend fun fetch(item: Track, settings: Unit): Boolean = resolver.prefetch(item)
-
-    private val Track.lyricsKey: Pair<String, String>
-        get() = lyricsCacheKey(title) to lyricsCacheKey(artist)
+    override suspend fun fetch(item: List<Track>, settings: Unit): Boolean = resolver.prefetchCopies(item)
 
     companion object {
         private const val WORKER_TAG = "lyrics_fetch_worker"
@@ -85,4 +68,24 @@ class LyricsFetchWorker @AssistedInject constructor(
             WorkManager.getInstance(context).cancelUniqueWork(WORKER_TAG)
         }
     }
+}
+
+/**
+ * The tracks the cache has no answer for, one per song version: a version on two albums is requested once.
+ * Matched in Kotlin: cache keys fold with `lowercase`, which SQLite's `LOWER` does not reproduce for Cyrillic.
+ */
+internal fun lyricsPassGroups(
+    tracks: List<Track>,
+    answered: Map<Pair<String, String>, List<Long>>,
+): List<List<Track>> {
+    val groups = ArrayList<MutableList<Track>>()
+    val bySong = HashMap<Pair<String, String>, MutableList<MutableList<Track>>>()
+    for (track in tracks) {
+        val key = lyricsCacheKey(track.title) to lyricsCacheKey(track.artist)
+        if (pickLyricsVersion(answered[key].orEmpty(), track.duration) { it } != null) continue
+        val versions = bySong.getOrPut(key) { ArrayList() }
+        val copies = pickLyricsVersion(versions, track.duration) { it.first().duration }
+        if (copies != null) copies += track else versions += mutableListOf(track).also(groups::add)
+    }
+    return groups
 }

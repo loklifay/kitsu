@@ -4,6 +4,7 @@ import dev.loklifay.kitsu.domain.model.ErrorCategory
 import dev.loklifay.kitsu.domain.service.replace.FileMutations
 import dev.loklifay.kitsu.domain.service.tags.AudioTags
 import dev.loklifay.kitsu.util.KitsuLog
+import dev.loklifay.kitsu.util.moveFile
 import dev.loklifay.kitsu.util.readCapped
 import dev.loklifay.kitsu.util.writeAtomically
 import dev.loklifay.kitsu.util.writeIfAbsent
@@ -68,11 +69,41 @@ class LocalLyrics @Inject constructor(private val fileMutations: FileMutations) 
             canonical.takeIf { sidecar(audioPath) == null && writeIfAbsent(it) { out -> out.writeLrc(lrc) } }
         }
 
+    /**
+     * Carries the `.lrc` of a moved or renamed track to its new base name; one of any case already there is kept.
+     * The caller holds both audio files; a sidecar that cannot follow stays where it was.
+     */
+    suspend fun moveSidecar(fromAudioPath: String, toAudioPath: String) {
+        val target = canonicalSidecar(toAudioPath)
+        fileMutations.ofAll(listOf(canonicalSidecar(fromAudioPath), target)) {
+            val source = sidecar(fromAudioPath) ?: return@ofAll
+            val existing = sidecar(toAudioPath)
+            when {
+                existing == source -> Unit
+
+                existing != null -> KitsuLog.w(
+                    TAG,
+                    "${source.path} stays: ${existing.name} is already there",
+                    category = ErrorCategory.FILE_SYSTEM,
+                )
+
+                !moveSidecarFile(source, target) ->
+                    KitsuLog.w(TAG, "${source.path} did not follow its track", category = ErrorCategory.FILE_SYSTEM)
+            }
+        }
+    }
+
+    private fun moveSidecarFile(source: File, target: File): Boolean = try {
+        moveFile(source, target)
+    } catch (e: SecurityException) {
+        KitsuLog.w(TAG, "Moving ${source.path} was refused", e, ErrorCategory.FILE_SYSTEM)
+        false
+    }
+
     /** Held on the lower-case name, so writers serialise whatever case the existing `.lrc` has. */
     @Suppress("TooGenericExceptionCaught") // scoped storage refuses most track folders
     private suspend fun withSidecarHold(audioPath: String, write: (canonical: File) -> File?): String? {
-        val audioFile = File(audioPath)
-        val canonical = File(audioFile.parentFile, "${audioFile.nameWithoutExtension}.lrc")
+        val canonical = canonicalSidecar(audioPath)
         return fileMutations.of(canonical) {
             try {
                 write(canonical)?.absolutePath
@@ -81,6 +112,11 @@ class LocalLyrics @Inject constructor(private val fileMutations: FileMutations) 
                 null
             }
         }
+    }
+
+    private fun canonicalSidecar(audioPath: String): File {
+        val audioFile = File(audioPath)
+        return File(audioFile.parentFile, "${audioFile.nameWithoutExtension}.lrc")
     }
 
     private fun OutputStream.writeLrc(lrc: String): Boolean {

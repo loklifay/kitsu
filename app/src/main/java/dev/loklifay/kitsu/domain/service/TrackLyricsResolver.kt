@@ -43,8 +43,22 @@ class TrackLyricsResolver @Inject constructor(
      * True when the track has lyrics afterwards; asks the network only when the file carries none it
      * can use: an empty or untimed `.lrc` counts as none, as it does when the screen reads it.
      */
-    suspend fun prefetch(track: Track): Boolean = withContext(ioDispatcher) {
-        if (own(track) != null || local(track) != null) true else online(track) != null
+    suspend fun prefetch(track: Track): Boolean = prefetchCopies(listOf(track))
+
+    /**
+     * [prefetch] for one song on several albums, true when every copy has lyrics afterwards. Only the first copy
+     * without text of its own asks the network; the rest take its answer from the cache, or wait for the next pass.
+     */
+    suspend fun prefetchCopies(copies: List<Track>): Boolean = withContext(ioDispatcher) {
+        var asked = false
+        var found = true
+        for (copy in copies) {
+            if (own(copy) != null || local(copy) != null) continue
+            val answer = if (asked) cachedAnswer(copy) else online(copy)
+            asked = true
+            if (answer == null) found = false
+        }
+        found
     }
 
     /**
@@ -94,6 +108,13 @@ class TrackLyricsResolver @Inject constructor(
             album = track.album,
             durationMs = track.duration,
         ) ?: return null
+        return answered(track, result)
+    }
+
+    private suspend fun cachedAnswer(track: Track): ResolvedLyrics? =
+        lyricsService.cachedLyrics(track.title, track.artist, track.duration)?.let { answered(track, it) }
+
+    private suspend fun answered(track: Track, result: LyricsResult): ResolvedLyrics {
         val synced = result.syncedLyrics?.let(parser::parseLrc).orEmpty()
         val lines = synced.ifEmpty { result.plainLyrics?.let(parser::parsePlainText).orEmpty() }
         val savedPath = result.syncedLyrics
@@ -102,10 +123,9 @@ class TrackLyricsResolver @Inject constructor(
         return ResolvedLyrics(lines, LyricsOrigin.ONLINE, savedPath)
     }
 
-    /** An `.lrc` the user put there, even one without timestamps, is theirs and is never overwritten. */
-    private suspend fun savesLrcBeside(track: Track): Boolean = track.isLocalFile &&
-        preferences.lyricsPreferences.first().saveLrcFiles &&
-        localLyrics.sidecar(track.filePath) == null
+    /** The setting covers only the `.lrc` Kitsu writes; one already beside the file, even untimed, is kept. */
+    private suspend fun savesLrcBeside(track: Track): Boolean =
+        track.isLocalFile && preferences.lyricsPreferences.first().saveLrcFiles
 
     /**
      * A stream or an opened document has no folder to look in or write to, and a cue track has no file

@@ -1,7 +1,6 @@
 package dev.loklifay.kitsu.ui.viewmodels
 
 import dev.loklifay.kitsu.data.local.dao.LyricsOffsetDao
-import dev.loklifay.kitsu.data.local.entity.LyricsOffsetEntity
 import dev.loklifay.kitsu.domain.service.LyricsLine
 import dev.loklifay.kitsu.domain.service.isTimed
 import dev.loklifay.kitsu.domain.service.retimed
@@ -45,12 +44,20 @@ class LyricsTiming(
     val held: StateFlow<HeldLine?> = _held.asStateFlow()
 
     /** One writer, so offsets reach the database in the order they were set. */
-    private val offsetWrites = Channel<LyricsOffsetEntity>(Channel.UNLIMITED)
+    private val offsetWrites = Channel<OffsetWrite>(Channel.UNLIMITED)
 
     init {
         scope.launch(ioDispatcher) {
             for (write in offsetWrites) {
-                if (write.offsetMs == 0L) offsets.clear(write.trackId) else offsets.save(write.trackId, write.offsetMs)
+                when (write) {
+                    is OffsetWrite.Set -> if (write.offsetMs == 0L) {
+                        offsets.clear(write.trackId)
+                    } else {
+                        offsets.save(write.trackId, write.offsetMs)
+                    }
+
+                    is OffsetWrite.ClearIf -> offsets.clearIf(write.trackId, write.offsetMs)
+                }
             }
         }
     }
@@ -75,7 +82,14 @@ class LyricsTiming(
     /** For a change that finishes after a skip: [trackId] keeps it, and the shown clock only if it is still loaded. */
     fun setOffsetFor(trackId: Long, offsetMs: Long) {
         if (trackId() == trackId) _offsetMs.value = offsetMs
-        offsetWrites.trySend(LyricsOffsetEntity(trackId, offsetMs))
+        offsetWrites.trySend(OffsetWrite.Set(trackId, offsetMs))
+    }
+
+    /** Drops [trackId]'s offset only while it is still [offsetMs]: one set since stays. */
+    fun clearOffsetIf(trackId: Long, offsetMs: Long) {
+        if (offsetMs == 0L) return
+        if (trackId() == trackId && _offsetMs.value == offsetMs) _offsetMs.value = 0L
+        offsetWrites.trySend(OffsetWrite.ClearIf(trackId, offsetMs))
     }
 
     fun nudgeOffset(deltaMs: Long) = setOffset(_offsetMs.value + deltaMs)
@@ -126,4 +140,9 @@ class LyricsTiming(
         commit(moved)
         _held.update { it?.copy(line = moved[held.index]) }
     }
+}
+
+private sealed interface OffsetWrite {
+    data class Set(val trackId: Long, val offsetMs: Long) : OffsetWrite
+    data class ClearIf(val trackId: Long, val offsetMs: Long) : OffsetWrite
 }

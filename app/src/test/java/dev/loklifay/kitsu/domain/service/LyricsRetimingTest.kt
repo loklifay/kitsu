@@ -1,6 +1,7 @@
 package dev.loklifay.kitsu.domain.service
 
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
 
 /** Moving lines never reorders them; a trim carries lines with the audio and drops those whose start was cut. */
@@ -12,8 +13,26 @@ class LyricsRetimingTest {
     @Test
     fun `a line moved alone stays between its neighbours`() {
         assertEquals(listOf(10_000L, 25_000L, 30_000L), lines.retimed(1, 25_000, fromHere = false).times())
-        assertEquals(listOf(10_000L, 30_000L, 30_000L), lines.retimed(1, 45_000, fromHere = false).times())
-        assertEquals(listOf(10_000L, 10_000L, 30_000L), lines.retimed(1, 2_000, fromHere = false).times())
+        assertEquals(listOf(10_000L, 29_999L, 30_000L), lines.retimed(1, 45_000, fromHere = false).times())
+        assertEquals(listOf(10_000L, 10_010L, 30_000L), lines.retimed(1, 2_000, fromHere = false).times())
+    }
+
+    @Test
+    fun `a line moved up to its neighbour stays a line of its own once saved`() {
+        val moved = lines.retimed(1, 45_000, fromHere = false)
+
+        val readBack = parser.parseLrc(parser.generateLrc(moved))
+
+        assertEquals(listOf("Раз", "Два слова", "Три"), readBack.map { it.text })
+        assertEquals(listOf(29_990L, 30_990L), readBack[1].words?.map { it.timestampMs })
+        assertNull(readBack[1].translation)
+    }
+
+    @Test
+    fun `a line with no room between its neighbours stays where it was`() {
+        val close = parser.parseLrc("[00:10.00]Раз\n[00:10.005]Два\n[00:10.01]Три")
+
+        assertEquals(close, close.retimed(1, 20_000, fromHere = false))
     }
 
     @Test
@@ -26,7 +45,7 @@ class LyricsRetimingTest {
 
     @Test
     fun `the rest cannot be pulled past the line before`() {
-        assertEquals(listOf(10_000L, 10_000L, 20_000L), lines.retimed(1, 0, fromHere = true).times())
+        assertEquals(listOf(10_000L, 10_010L, 20_010L), lines.retimed(1, 0, fromHere = true).times())
     }
 
     @Test
@@ -59,7 +78,7 @@ class LyricsRetimingTest {
 
         assertEquals(listOf(10_000L, 35_000L, 45_000L), tapped.syncedUpTo(1, lines).times())
         val earlier = lines.toMutableList().apply { this[2] = this[2].movedBy(-25_000) }
-        assertEquals(listOf(10_000L, 20_000L, 20_000L), earlier.syncedUpTo(2, lines).times())
+        assertEquals(listOf(10_000L, 20_000L, 20_010L), earlier.syncedUpTo(2, lines).times())
     }
 
     private fun mapThroughCuts(ms: Long): Long? = when {

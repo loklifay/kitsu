@@ -11,14 +11,15 @@ fun LyricsLine.movedBy(deltaMs: Long): LyricsLine = if (deltaMs == 0L) {
 }
 
 /**
- * The line at [index] moved to [atMs], never past its neighbours; [fromHere] takes every later line along
- * by the same amount.
+ * The line at [index] moved to [atMs], never onto or past its neighbours as LRC stores them; it stays put when
+ * there is no room. [fromHere] takes every later line along by the same amount.
  */
 fun List<LyricsLine>.retimed(index: Int, atMs: Long, fromHere: Boolean): List<LyricsLine> {
     val line = getOrNull(index) ?: return this
-    val floor = getOrNull(index - 1)?.timestampMs ?: 0L
-    val ceiling = if (fromHere) Long.MAX_VALUE else getOrNull(index + 1)?.timestampMs ?: Long.MAX_VALUE
-    val deltaMs = atMs.coerceIn(floor, ceiling) - line.timestampMs
+    val floor = getOrNull(index - 1)?.timestampMs?.let(::earliestAfter) ?: 0L
+    val ceiling = if (fromHere) Long.MAX_VALUE else getOrNull(index + 1)?.timestampMs?.let(::latestBefore)
+    if (ceiling != null && ceiling < floor) return this
+    val deltaMs = atMs.coerceIn(floor, ceiling ?: Long.MAX_VALUE) - line.timestampMs
     return mapIndexed { i, other ->
         when {
             i == index -> other.movedBy(deltaMs)
@@ -49,7 +50,7 @@ fun List<LyricsLine>.carriedThrough(offsetMs: Long, mapAudioMs: (Long) -> Long?)
 
 /**
  * A tap sync ended at [lastTapped]: later lines follow it by the same amount,
- * and no line starts before the one above it.
+ * and every line starts after the one above it as LRC stores them.
  */
 fun List<LyricsLine>.syncedUpTo(lastTapped: Int, original: List<LyricsLine>): List<LyricsLine> {
     val deltaMs = (getOrNull(lastTapped)?.timestampMs ?: return this) - original[lastTapped].timestampMs
@@ -57,7 +58,13 @@ fun List<LyricsLine>.syncedUpTo(lastTapped: Int, original: List<LyricsLine>): Li
     return mapIndexed { index, line ->
         val placed = if (index > lastTapped) original[index].movedBy(deltaMs) else line
         val kept = if (placed.timestampMs < floorMs) placed.movedBy(floorMs - placed.timestampMs) else placed
-        floorMs = kept.timestampMs
+        floorMs = earliestAfter(kept.timestampMs)
         kept
     }
 }
+
+/** Lines at zero stay apart when read back, so only a timed line takes up its hundredth. */
+private fun earliestAfter(timestampMs: Long): Long =
+    if (timestampMs == 0L) 0L else timestampMs - timestampMs % LRC_STEP_MS + LRC_STEP_MS
+
+private fun latestBefore(timestampMs: Long): Long = timestampMs - timestampMs % LRC_STEP_MS - 1

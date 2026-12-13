@@ -27,6 +27,10 @@ interface UserLyricsDao {
     @Query("DELETE FROM track_lyrics WHERE track_id = :trackId")
     suspend fun clear(trackId: Long)
 
+    /** The number of rows deleted: none once another version has been saved over [lyrics]. */
+    @Query("DELETE FROM track_lyrics WHERE track_id = :trackId AND lyrics = :lyrics AND timed = :timed")
+    suspend fun clearIf(trackId: Long, lyrics: String, timed: Boolean): Int
+
     @Query("SELECT * FROM track_lyrics")
     suspend fun getAll(): List<UserLyricsEntity>
 

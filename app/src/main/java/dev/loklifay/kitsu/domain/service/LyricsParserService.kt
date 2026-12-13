@@ -90,7 +90,7 @@ class LyricsParserService @Inject constructor() {
         "%02d:%02d.%02d",
         timestampMs / MS_PER_MINUTE,
         (timestampMs % MS_PER_MINUTE) / MS_PER_SECOND,
-        (timestampMs % MS_PER_SECOND) / MS_PER_CENTISECOND,
+        (timestampMs % MS_PER_SECOND) / LRC_STEP_MS,
     )
 
     /** The text the editor shows: each translation line follows its line behind [TRANSLATION_MARK]. */
@@ -175,7 +175,9 @@ data class LyricsWord(val timestampMs: Long, val text: String)
 
 private const val MS_PER_MINUTE = 60_000L
 private const val MS_PER_SECOND = 1_000L
-private const val MS_PER_CENTISECOND = 10L
+
+/** LRC keeps hundredths, so two lines closer than this read back as one line and its translation. */
+internal const val LRC_STEP_MS = 10L
 
 /** Marks a translation line in the editor: `= Translation` under the line it translates. */
 const val TRANSLATION_MARK = "="

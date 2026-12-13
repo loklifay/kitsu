@@ -8,14 +8,18 @@ import dev.loklifay.kitsu.data.local.dao.UserLyricsDao
 import dev.loklifay.kitsu.data.local.entity.UserLyricsEntity
 import dev.loklifay.kitsu.domain.model.PlaybackState
 import dev.loklifay.kitsu.domain.model.Track
+import dev.loklifay.kitsu.domain.repository.TrackRepository
 import dev.loklifay.kitsu.domain.service.CachedLyricsVersion
 import dev.loklifay.kitsu.domain.service.LocalLyrics
+import dev.loklifay.kitsu.domain.service.LyricsExport
 import dev.loklifay.kitsu.domain.service.LyricsParserService
 import dev.loklifay.kitsu.domain.service.LyricsResult
 import dev.loklifay.kitsu.domain.service.LyricsRomanizer
 import dev.loklifay.kitsu.domain.service.LyricsSearchResult
 import dev.loklifay.kitsu.domain.service.LyricsService
 import dev.loklifay.kitsu.domain.service.PickedLyrics
+import dev.loklifay.kitsu.domain.service.RelocatedFiles
+import dev.loklifay.kitsu.domain.service.Relocation
 import dev.loklifay.kitsu.domain.service.TrackLyricsResolver
 import dev.loklifay.kitsu.domain.service.UserLyrics
 import dev.loklifay.kitsu.service.LivePosition
@@ -68,6 +72,7 @@ class LyricsUserOffsetTest {
         every { readSidecar(any()) } answers { firstArg<File>().readText() }
         every { embedded(any()) } returns null
     }
+    private val lyricsExport = mockk<LyricsExport>()
     private val parser = LyricsParserService()
     private val lyricsService = mockk<LyricsService>(relaxed = true) {
         coEvery { fetchLyrics(any(), any(), any(), any()) } returns LyricsResult(
@@ -84,11 +89,19 @@ class LyricsUserOffsetTest {
             stored[firstArg()] = UserLyricsEntity(firstArg(), secondArg(), thirdArg(), arg(3))
         }
         coEvery { clear(any()) } answers { stored.remove(firstArg<Long>()) }
+        coEvery { clearIf(any(), any(), any()) } answers {
+            val row = stored[firstArg()]?.takeIf { it.lyrics == secondArg<String>() && it.timed == thirdArg<Boolean>() }
+            if (row == null) 0 else 1.also { stored.remove(row.trackId) }
+        }
         coEvery { touch(any(), any()) } answers {
             stored.computeIfPresent(firstArg()) { _, row -> row.copy(savedAt = secondArg()) }
         }
     }
     private val userLyrics = UserLyrics(userLyricsDao, parser, { 0L }, dispatcher)
+    private val relocatedFiles = RelocatedFiles()
+    private val trackRepository = mockk<TrackRepository> {
+        coEvery { getByIds(listOf(TRACK.id)) } returns listOf(RENAMED_TRACK)
+    }
 
     @BeforeEach
     fun setUp() {
@@ -414,6 +427,34 @@ class LyricsUserOffsetTest {
     }
 
     @Test
+    fun `a renamed track keeps its lines and goes on under its new path`() = runTest(dispatcher) {
+        val viewModel = loaded(storedOffsetMs = 1_500)
+
+        relocatedFiles.announce(Relocation.Tracks(setOf(TRACK.id)))
+        testScheduler.advanceUntilIdle()
+
+        assertEquals(RENAMED_TRACK, viewModel.shownTrack.value)
+        assertEquals("Первая", viewModel.lyricsLines.value.first().text)
+        assertEquals(LyricsSource.ONLINE, viewModel.lyricsSource.value)
+        assertEquals(1_500L, viewModel.timing.offsetMs.value)
+        coVerify(exactly = 1) { lyricsService.fetchLyrics(any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `an open editor keeps its draft while its track moves to a new path`() = runTest(dispatcher) {
+        val viewModel = loaded(storedOffsetMs = null)
+        viewModel.openEditor(LyricsEditorMode.EDIT)
+        viewModel.editText = "Новое"
+
+        relocatedFiles.announce(Relocation.Tracks(setOf(TRACK.id)))
+        testScheduler.advanceUntilIdle()
+
+        assertEquals(RENAMED_TRACK, viewModel.shownTrack.value)
+        assertTrue(viewModel.editState.value.isEditing)
+        assertEquals("Новое", viewModel.editText)
+    }
+
+    @Test
     fun `a tap seeks to where the line plays with the offset`() = runTest(dispatcher) {
         val viewModel = loaded(storedOffsetMs = 1_500)
 
@@ -425,7 +466,7 @@ class LyricsUserOffsetTest {
     @Test
     fun `an export takes the offset into the file and keeps none on top`() = runTest(dispatcher) {
         val written = slot<String>()
-        coEvery { localLyrics.writeSidecar(TRACK.filePath, capture(written)) } returns "/music/1.lrc"
+        coEvery { lyricsExport.write(TRACK.id, capture(written)) } returns "/music/1.lrc"
         val viewModel = loaded(storedOffsetMs = 1_500)
 
         viewModel.exportLrc()
@@ -434,13 +475,67 @@ class LyricsUserOffsetTest {
         assertTrue(written.captured.startsWith("[00:08.50] Первая\n[00:08.50] First\n[00:18.50] Вторая"))
         assertEquals(0L, viewModel.timing.offsetMs.value)
         assertEquals(8_500L, viewModel.lyricsLines.value.first().timestampMs)
-        coVerify { offsets.clear(TRACK.id) }
+        coVerify { offsets.clearIf(TRACK.id, 1_500) }
+    }
+
+    @Test
+    fun `an export that could not be written keeps the user's version and the offset`() = runTest(dispatcher) {
+        coEvery { lyricsExport.write(TRACK.id, any()) } returns null
+        val viewModel = loaded(storedOffsetMs = 1_500)
+        viewModel.timing.hold(1)
+        viewModel.timing.retimeHeld(RetimeScope.ONLY_LINE)
+        testScheduler.advanceUntilIdle()
+
+        viewModel.exportLrc()
+        testScheduler.advanceUntilIdle()
+
+        assertEquals(viewModel.lyricsLines.value, userLyrics.lines(TRACK.id))
+        assertEquals(1_500L, viewModel.timing.offsetMs.value)
+    }
+
+    @Test
+    fun `a version saved while the export is written stays the track's own`() = runTest(dispatcher) {
+        val written = CompletableDeferred<String?>()
+        coEvery { lyricsExport.write(TRACK.id, any()) } coAnswers { written.await() }
+        val viewModel = loaded(storedOffsetMs = null)
+        viewModel.timing.hold(1)
+        viewModel.timing.retimeHeld(RetimeScope.ONLY_LINE)
+        testScheduler.advanceUntilIdle()
+
+        viewModel.exportLrc()
+        testScheduler.advanceUntilIdle()
+        viewModel.timing.hold(2)
+        viewModel.timing.nudgeHeld(100)
+        testScheduler.advanceUntilIdle()
+        written.complete("/music/1.lrc")
+        testScheduler.advanceUntilIdle()
+
+        assertEquals(30_100L, viewModel.lyricsLines.value[2].timestampMs)
+        assertEquals(viewModel.lyricsLines.value, userLyrics.lines(TRACK.id))
+        assertEquals(LyricsSource.USER, viewModel.lyricsSource.value)
+    }
+
+    @Test
+    fun `an offset set while the export is written stays, and so do the lines it applies to`() = runTest(dispatcher) {
+        val written = CompletableDeferred<String?>()
+        coEvery { lyricsExport.write(TRACK.id, any()) } coAnswers { written.await() }
+        val viewModel = loaded(storedOffsetMs = 1_500)
+
+        viewModel.exportLrc()
+        testScheduler.advanceUntilIdle()
+        viewModel.timing.nudgeOffset(100)
+        written.complete("/music/1.lrc")
+        testScheduler.advanceUntilIdle()
+
+        assertEquals(1_600L, viewModel.timing.offsetMs.value)
+        assertEquals(10_000L, viewModel.lyricsLines.value.first().timestampMs)
+        coVerify(exactly = 0) { offsets.clear(TRACK.id) }
     }
 
     @Test
     fun `an export finishing after a skip leaves the next track's lines and offset alone`() = runTest(dispatcher) {
         // The skip lands while the file is being written.
-        coEvery { localLyrics.writeSidecar(TRACK.filePath, any()) } answers {
+        coEvery { lyricsExport.write(TRACK.id, any()) } answers {
             playback.value = PlaybackState(currentTrack = NEXT_TRACK)
             "/music/1.lrc"
         }
@@ -452,7 +547,8 @@ class LyricsUserOffsetTest {
 
         assertEquals(700L, viewModel.timing.offsetMs.value)
         assertEquals(10_000L, viewModel.lyricsLines.value.first().timestampMs)
-        coVerify { offsets.clear(TRACK.id) }
+        coVerify { offsets.clearIf(TRACK.id, 1_500) }
+        coVerify(exactly = 0) { offsets.clearIf(NEXT_TRACK.id, any()) }
         coVerify(exactly = 0) { offsets.clear(NEXT_TRACK.id) }
     }
 
@@ -467,9 +563,11 @@ class LyricsUserOffsetTest {
             lyricsParser = parser,
             lyricsService = lyricsService,
             lyricsResolver = resolver,
-            localLyrics = localLyrics,
+            lyricsExport = lyricsExport,
             romanizer = LyricsRomanizer(null),
             userLyrics = userLyrics,
+            relocatedFiles = relocatedFiles,
+            trackRepository = trackRepository,
             offsets = offsets,
             preferences = mockk(relaxed = true),
             ioDispatcher = dispatcher,
@@ -503,6 +601,7 @@ class LyricsUserOffsetTest {
             fileName = "1.mp3",
             fileSize = 1024,
         )
+        val RENAMED_TRACK = TRACK.copy(filePath = "/music/Renamed.mp3", fileName = "Renamed.mp3")
         val NEXT_TRACK = TRACK.copy(id = 2, filePath = "/music/2.mp3", fileName = "2.mp3")
         val OTHER_TRACK = TRACK.copy(id = 3, filePath = "/music/3.mp3", fileName = "3.mp3")
     }

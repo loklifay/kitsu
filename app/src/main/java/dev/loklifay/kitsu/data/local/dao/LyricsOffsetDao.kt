@@ -29,6 +29,9 @@ interface LyricsOffsetDao {
     @Query("DELETE FROM lyrics_offsets WHERE track_id = :trackId")
     suspend fun clear(trackId: Long)
 
+    @Query("DELETE FROM lyrics_offsets WHERE track_id = :trackId AND offset_ms = :offsetMs")
+    suspend fun clearIf(trackId: Long, offsetMs: Long)
+
     @Query("SELECT * FROM lyrics_offsets")
     suspend fun getAll(): List<LyricsOffsetEntity>
 

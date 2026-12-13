@@ -62,6 +62,15 @@ class UserLyrics @Inject constructor(
         _changes.emit(UserLyricsChange(trackId))
     }
 
+    /** Drops the track's version only while it still holds [lines]: one saved since stays. */
+    suspend fun clearIfStill(trackId: Long, lines: List<LyricsLine>) {
+        val cleared = withContext(ioDispatcher) {
+            val stored = dao.find(trackId)?.takeIf { linesOf(it) == lines } ?: return@withContext 0
+            dao.clearIf(trackId, stored.lyrics, stored.timed)
+        }
+        if (cleared > 0) _changes.emit(UserLyricsChange(trackId))
+    }
+
     /** For rows a backup import wrote straight to the tables, once its transaction has committed. */
     suspend fun announce(restoredTrackIds: Collection<Long>) {
         restoredTrackIds.forEach { _changes.emit(UserLyricsChange(it, restored = true)) }

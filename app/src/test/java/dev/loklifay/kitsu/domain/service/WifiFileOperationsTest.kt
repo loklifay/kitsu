@@ -59,6 +59,7 @@ class WifiFileOperationsTest {
         trackDeletion = mockk(relaxed = true),
         folderMoves = mockk(relaxed = true),
         relocatedFiles = relocatedFiles,
+        localLyrics = LocalLyrics(fileMutations),
     )
 
     private lateinit var storageRoot: File
@@ -208,6 +209,73 @@ class WifiFileOperationsTest {
 
         assertTrue(source.exists())
         assertFalse(File(musicDir, "Nightcall (Live).mp3").exists())
+    }
+
+    @Test
+    fun `a rename takes the track's lrc along whatever its case`() = runTest {
+        val source = File(musicDir, "nightcall.mp3").also { it.writeText("incoming") }
+        File(musicDir, "Nightcall.LRC").writeText("[00:05.00]Своё")
+        coEvery { trackDao.getTrackById(TRACK_ID) } returns trackRow(source)
+
+        assertTrue(fileOperations.renameTrack(TRACK_ID, "Nightcall (Live)"))
+
+        assertEquals(listOf("Nightcall (Live).lrc", "Nightcall (Live).mp3"), musicDir.list()?.sorted())
+        assertEquals("[00:05.00]Своё", File(musicDir, "Nightcall (Live).lrc").readText())
+    }
+
+    @Test
+    fun `a move takes the track's lrc into the target folder`() = runTest {
+        val source = File(musicDir, "nightcall.mp3").also { it.writeText("incoming") }
+        File(musicDir, "nightcall.lrc").writeText("[00:05.00]Своё")
+        val targetDir = File(storageRoot, "Albums").also { it.mkdirs() }
+        coEvery { trackDao.getTrackById(TRACK_ID) } returns trackRow(source)
+
+        fileOperations.moveTracks(listOf(TRACK_ID), folderRow(targetDir, TARGET_FOLDER_ID))
+
+        assertEquals(emptyList<String>(), musicDir.list()?.toList())
+        assertEquals(listOf("nightcall.lrc", "nightcall.mp3"), targetDir.list()?.sorted())
+        assertEquals("[00:05.00]Своё", File(targetDir, "nightcall.lrc").readText())
+    }
+
+    @Test
+    fun `an lrc already under the new name is kept and the track's own stays behind`() = runTest {
+        val source = File(musicDir, "nightcall.mp3").also { it.writeText("incoming") }
+        val own = File(musicDir, "nightcall.lrc").also { it.writeText("[00:05.00]Своё") }
+        val theirs = File(musicDir, "NIGHTCALL (LIVE).lrc").also { it.writeText("[00:06.00]Чужое") }
+        coEvery { trackDao.getTrackById(TRACK_ID) } returns trackRow(source)
+
+        assertTrue(fileOperations.renameTrack(TRACK_ID, "Nightcall (Live)"))
+
+        assertEquals("[00:05.00]Своё", own.readText())
+        assertEquals("[00:06.00]Чужое", theirs.readText())
+        assertEquals(
+            listOf("NIGHTCALL (LIVE).lrc", "Nightcall (Live).mp3", "nightcall.lrc"),
+            musicDir.list()?.sorted(),
+        )
+    }
+
+    @Test
+    fun `a move put back because its row is gone leaves the lrc where it was`() = runTest {
+        val source = File(musicDir, "nightcall.mp3").also { it.writeText("incoming") }
+        val lrc = File(musicDir, "nightcall.lrc").also { it.writeText("[00:05.00]Своё") }
+        val targetDir = File(storageRoot, "Albums").also { it.mkdirs() }
+        coEvery { trackDao.getTrackById(TRACK_ID) } returns trackRow(source)
+        coEvery { trackDao.moveFile(any(), any(), any()) } returns 0
+
+        fileOperations.moveTracks(listOf(TRACK_ID), folderRow(targetDir, TARGET_FOLDER_ID))
+
+        assertTrue(lrc.exists())
+        assertEquals(emptyList<String>(), targetDir.list()?.toList())
+    }
+
+    @Test
+    fun `a rename of a track with no lrc leaves only the audio`() = runTest {
+        val source = File(musicDir, "nightcall.mp3").also { it.writeText("incoming") }
+        coEvery { trackDao.getTrackById(TRACK_ID) } returns trackRow(source)
+
+        assertTrue(fileOperations.renameTrack(TRACK_ID, "Nightcall (Live)"))
+
+        assertEquals(listOf("Nightcall (Live).mp3"), musicDir.list()?.toList())
     }
 
     @Test
