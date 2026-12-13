@@ -2,10 +2,6 @@ package dev.loklifay.kitsu.domain.service.trim
 
 import java.io.File
 import java.io.OutputStream
-import java.io.RandomAccessFile
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
-import java.nio.channels.FileChannel
 
 /**
  * Cuts PCM or float WAV to the sample. Every chunk but `data` (`fmt `, `LIST` tags, an `id3 `
@@ -17,29 +13,30 @@ internal object WavCutter : LosslessCutter {
 
     private class WavLayout(val chunks: List<Chunk>, val audio: Chunk, val sampleRate: Long, val blockAlign: Int)
 
-    override fun cut(source: File, target: File, plan: TrimPlan) {
-        RandomAccessFile(source, "r").use { file ->
-            val data = file.channel.map(FileChannel.MapMode.READ_ONLY, 0, file.length()).order(ByteOrder.LITTLE_ENDIAN)
-            val layout = layout(data)
-            val ranges = keptRanges(plan, layout)
-            val keptFrames = ranges.sumOf { it.last - it.first + 1 }
-            if (keptFrames == 0L) throw NothingLeftToKeepException()
-            target.outputStream().buffered().use { out -> write(out, data, layout, ranges, keptFrames) }
-        }
+    override fun cut(source: File, target: File, plan: TrimPlan) = SourceBytes.mapped(source) { data ->
+        target.outputStream().buffered().use { out -> cut(data, out, plan) }
     }
 
-    private fun layout(data: ByteBuffer): WavLayout {
+    fun cut(data: SourceBytes, out: OutputStream, plan: TrimPlan) {
+        val layout = layout(data)
+        val ranges = keptRanges(plan, layout)
+        val keptFrames = ranges.sumOf { it.last - it.first + 1 }
+        if (keptFrames == 0L) throw NothingLeftToKeepException()
+        write(out, data, layout, ranges, keptFrames)
+    }
+
+    private fun layout(data: SourceBytes): WavLayout {
         val chunks = chunks(data)
         val format = chunks.firstOrNull { it.id == "fmt " }
         val audio = chunks.firstOrNull { it.id == "data" }
         if (format == null || audio == null) throw UnsupportedTrimException("No fmt or data chunk")
-        val formatTag = data.getShort(format.dataOffset).toInt() and SHORT_MASK
+        val formatTag = data.u16le(format.dataOffset)
         if (formatTag !in SUPPORTED_FORMATS) throw UnsupportedTrimException("WAV format $formatTag")
         return WavLayout(
             chunks = chunks,
             audio = audio,
-            sampleRate = data.getInt(format.dataOffset + SAMPLE_RATE_AT).toLong(),
-            blockAlign = data.getShort(format.dataOffset + BLOCK_ALIGN_AT).toInt() and SHORT_MASK,
+            sampleRate = data.u32le(format.dataOffset + SAMPLE_RATE_AT),
+            blockAlign = data.u16le(format.dataOffset + BLOCK_ALIGN_AT),
         )
     }
 
@@ -58,7 +55,7 @@ internal object WavCutter : LosslessCutter {
 
     private fun write(
         out: OutputStream,
-        data: ByteBuffer,
+        data: SourceBytes,
         layout: WavLayout,
         ranges: List<LongRange>,
         keptFrames: Long,
@@ -75,28 +72,28 @@ internal object WavCutter : LosslessCutter {
                 out.write(header("data", dataSize))
                 for (range in ranges) {
                     val from = layout.audio.dataOffset + (range.first * layout.blockAlign).toInt()
-                    out.write(data.bytes(from, ((range.last - range.first + 1) * layout.blockAlign).toInt()))
+                    data.writeTo(out, from, ((range.last - range.first + 1) * layout.blockAlign).toInt())
                 }
                 if (dataSize % 2 == 1L) out.write(0)
             } else {
-                val payload = data.bytes(chunk.dataOffset, chunk.size)
-                if (chunk.id == "fact" && chunk.size >= Int.SIZE_BYTES) payload.putU32le(0, keptFrames)
                 out.write(header(chunk.id, chunk.size.toLong()))
-                out.write(payload)
+                val counted = if (chunk.id == "fact" && chunk.size >= Int.SIZE_BYTES) Int.SIZE_BYTES else 0
+                if (counted > 0) out.write(ByteArray(counted).also { it.putU32le(0, keptFrames) })
+                data.writeTo(out, chunk.dataOffset + counted, chunk.size - counted)
                 if (chunk.size % 2 == 1) out.write(0)
             }
         }
     }
 
-    private fun chunks(data: ByteBuffer): List<Chunk> {
-        val limit = data.limit()
-        val riff = limit >= RIFF_HEADER && data.ascii(0) == "RIFF" && data.ascii(RIFF_FORM_TYPE_AT) == "WAVE"
+    private fun chunks(data: SourceBytes): List<Chunk> {
+        val limit = data.size
+        val riff = limit >= RIFF_HEADER && data.startsWith("RIFF") && data.startsWith("WAVE", RIFF_FORM_TYPE_AT)
         if (!riff) throw UnsupportedTrimException("Not a RIFF WAVE file")
         val chunks = ArrayList<Chunk>()
         var position = RIFF_HEADER
         while (position + CHUNK_HEADER <= limit) {
             val id = data.ascii(position)
-            val declared = data.getInt(position + Int.SIZE_BYTES).toLong() and UINT_MASK
+            val declared = data.u32le(position + Int.SIZE_BYTES)
             // A streamed or oversized file leaves the data size wrong; the bytes present are what counts.
             val size = declared.coerceAtMost((limit - position - CHUNK_HEADER).toLong()).toInt()
             chunks += Chunk(id, position + CHUNK_HEADER, size)
@@ -108,11 +105,11 @@ internal object WavCutter : LosslessCutter {
     private fun header(id: String, size: Long): ByteArray =
         id.toByteArray(Charsets.US_ASCII) + ByteArray(Int.SIZE_BYTES).also { it.putU32le(0, size) }
 
-    private fun ByteBuffer.ascii(at: Int): String = String(bytes(at, Int.SIZE_BYTES), Charsets.US_ASCII)
+    private fun SourceBytes.ascii(at: Int): String = String(copyOfRange(at, at + Int.SIZE_BYTES), Charsets.US_ASCII)
 
-    private fun ByteBuffer.bytes(at: Int, length: Int): ByteArray = ByteArray(length).also { target ->
-        duplicate().apply { position(at) }.get(target)
-    }
+    private fun SourceBytes.u16le(at: Int): Int = u8(at) or (u8(at + 1) shl Byte.SIZE_BITS)
+
+    private fun SourceBytes.u32le(at: Int): Long = copyOfRange(at, at + Int.SIZE_BYTES).u32le(0)
 
     private const val RIFF_HEADER = 12
     private const val RIFF_FORM_TYPE_AT = 8
@@ -120,8 +117,6 @@ internal object WavCutter : LosslessCutter {
     private const val CHUNK_HEADER = 8
     private const val SAMPLE_RATE_AT = 4
     private const val BLOCK_ALIGN_AT = 12
-    private const val SHORT_MASK = 0xFFFF
-    private const val UINT_MASK = 0xFFFFFFFFL
 
     /** PCM, IEEE float and the extensible header, whose sub-format is one of those two in practice. */
     private val SUPPORTED_FORMATS = setOf(1, 3, 0xFFFE)

@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import dev.loklifay.kitsu.data.local.entity.UserLyricsEntity
 
 @Dao
@@ -24,6 +25,21 @@ interface UserLyricsDao {
     """,
     )
     suspend fun save(trackId: Long, lyrics: String, timed: Boolean, savedAt: Long)
+
+    /** [save] while the stored text, or its absence, is still [expected]; false otherwise. */
+    @Transaction
+    suspend fun saveIf(
+        trackId: Long,
+        expected: UserLyricsEntity?,
+        lyrics: String,
+        timed: Boolean,
+        savedAt: Long,
+    ): Boolean {
+        val current = find(trackId)
+        if (current?.lyrics != expected?.lyrics || current?.timed != expected?.timed) return false
+        save(trackId, lyrics, timed, savedAt)
+        return true
+    }
 
     @Query("UPDATE track_lyrics SET saved_at = :savedAt WHERE track_id = :trackId")
     suspend fun touch(trackId: Long, savedAt: Long)

@@ -28,15 +28,7 @@ internal object FlacCutter : LosslessCutter {
         RandomAccessFile(source, "r").use { file ->
             val data = file.channel.map(FileChannel.MapMode.READ_ONLY, 0, file.length())
             val layout = parse(data)
-            val starts = LongArray(layout.frames.size)
-            val durations = LongArray(layout.frames.size)
-            var samples = 0L
-            layout.frames.forEachIndexed { index, frame ->
-                starts[index] = samples * MICROS_PER_SECOND / layout.sampleRate
-                durations[index] = frame.blockSize * MICROS_PER_SECOND / layout.sampleRate
-                samples += frame.blockSize
-            }
-            val kept = keptFrames(starts, durations, plan).map { layout.frames[it] }
+            val kept = layout.frames.keptBy(plan, { it.blockSize }, { layout.sampleRate })
             if (kept.isEmpty()) throw NothingLeftToKeepException()
 
             target.outputStream().buffered().use { out ->
@@ -78,6 +70,7 @@ internal object FlacCutter : LosslessCutter {
         return blocks to position
     }
 
+    /** Every frame up to the end of the file. A damaged frame hides all after it, so the file is refused. */
     private fun frames(data: ByteBuffer, from: Int): List<FlacFrame> {
         val frames = ArrayList<FlacFrame>()
         var next = frameAt(data, from)
@@ -85,7 +78,10 @@ internal object FlacCutter : LosslessCutter {
             frames += next
             next = frameAt(data, next.offset + next.size)
         }
-        if (frames.isEmpty()) throw UnsupportedTrimException("No FLAC frames")
+        val end = frames.lastOrNull()?.let { it.offset + it.size } ?: throw UnsupportedTrimException("No FLAC frames")
+        if (end != data.limit() && !endsInId3v1(data, end)) {
+            throw UnsupportedTrimException("Unreadable FLAC frame at byte $end of ${data.limit()}")
+        }
         return frames
     }
 
@@ -97,19 +93,25 @@ internal object FlacCutter : LosslessCutter {
     }
 
     /**
-     * Where the frame starting at [start] ends: the next valid frame header whose preceding two bytes
-     * are the CRC-16 of everything since [start], or the end of the stream if its tail checks out.
+     * The next valid frame header preceded by the CRC-16 of everything since [start], or the end of the stream.
+     * Zero padding after a frame keeps its CRC at 0, so the frame ends before it.
      */
     private fun frameEnd(data: ByteBuffer, start: Int, headerSize: Int): Int? {
         val limit = data.limit()
         var crc = 0
         var index = start
+        var zerosFrom: Int? = null
         // The CRC runs two bytes behind the scan: at a candidate boundary it covers the frame minus its footer.
         while (index + 2 <= limit) {
             val candidate = index + 2
-            val longEnough = candidate - start > headerSize + 2
-            if (longEnough && crc == data.u16(index) && isBoundary(data, candidate)) return candidate
-            crc = FlacCodec.crc16Step(crc, data.get(index).toInt() and BYTE_MASK)
+            val byte = data.get(index).toInt() and BYTE_MASK
+            if (byte != 0 && zerosFrom != null && index >= zerosFrom) zerosFrom = null
+            if (candidate - start > headerSize + 2 && crc == data.u16(index)) {
+                // A footer ending in 0 also matches one byte early, so only zeros over the whole footer are padding.
+                if (isBoundary(data, candidate)) return zerosFrom?.takeIf { it <= index } ?: candidate
+                zerosFrom = zerosFrom ?: candidate
+            }
+            crc = FlacCodec.crc16Step(crc, byte)
             index++
         }
         return null

@@ -34,6 +34,7 @@ class TrimmedLyricsTest {
         coEvery { save(any(), any(), any(), any()) } answers {
             stored[firstArg()] = UserLyricsEntity(firstArg(), secondArg(), thirdArg(), arg(3))
         }
+        coEvery { saveIf(any(), any(), any(), any(), any()) } coAnswers { callOriginal() }
         coEvery { clear(any()) } answers { stored.remove(firstArg<Long>()) }
     }
     private var durationMs = 60_000L
@@ -55,6 +56,7 @@ class TrimmedLyricsTest {
 
     /** The first 5 s cut away. */
     private val plan = TrimPlan.of(sourceDurationUs = 60_000_000, startUs = 5_000_000, endUs = 60_000_000)
+    private val tailCut = TrimPlan.edges(sourceDurationUs = 60_000_000, headUs = 0, tailUs = 5_000_000)
 
     @Test
     fun `synced lyrics follow the audio as the track's own version`() = runTest {
@@ -109,18 +111,82 @@ class TrimmedLyricsTest {
     }
 
     @Test
-    fun `untimed lyrics have nothing to follow`() = runTest {
-        coEvery { resolver.resolveOffline(any()) } returns
-            ResolvedLyrics(parser.parsePlainText("Раз\nДва"), LyricsOrigin.ONLINE)
+    fun `cached lyrics whose times did not move still become the track's own, and undo takes them away`() = runTest {
+        resolving("[00:10.00]Раз\n[00:20.00]Два")
+        val trimmed = trimmedLyrics()
 
-        assertNull(trimmedLyrics().capture(TRACK_ID))
+        val moved = requireNotNull(trimmed.carried(tailCut))
+
+        assertEquals("[00:10.00] Раз\n[00:20.00] Два\n", stored[TRACK_ID]?.lyrics)
+        trimmed.undo(moved)
+        testScheduler.advanceUntilIdle()
         assertNull(stored[TRACK_ID])
     }
 
-    private suspend fun TrimmedLyrics.carried(): MovedLyrics? = capture(TRACK_ID)?.let { follow(it, plan) }
+    @Test
+    fun `lyrics the trimmed file still has are not copied when their times did not move`() = runTest {
+        listOf(LyricsOrigin.LOCAL_FILE, LyricsOrigin.EMBEDDED, LyricsOrigin.USER).forEach { origin ->
+            resolving("[00:10.00]Раз", origin)
 
-    private fun resolving(lrc: String) {
-        coEvery { resolver.resolveOffline(any()) } returns ResolvedLyrics(parser.parseLrc(lrc), LyricsOrigin.ONLINE)
+            assertNull(trimmedLyrics().carried(tailCut), origin.name)
+            assertNull(stored[TRACK_ID], origin.name)
+        }
+    }
+
+    @Test
+    fun `lyrics saved or cleared while the file was being cut are left as they are`() = runTest {
+        val old = UserLyricsEntity(TRACK_ID, "[00:10.00] Раз\n", timed = true, savedAt = 7L)
+        val newer = UserLyricsEntity(TRACK_ID, "[00:12.00] Два\n", timed = true, savedAt = 8L)
+        resolving("[00:10.00]Раз")
+        listOf(null to newer, old to newer, old to null).forEach { (captured, current) ->
+            stored.replace(captured)
+            val trimmed = trimmedLyrics()
+            val before = requireNotNull(trimmed.capture(TRACK_ID))
+            stored.replace(current)
+
+            assertNull(trimmed.follow(before, plan))
+            assertEquals(current, stored[TRACK_ID])
+        }
+    }
+
+    @Test
+    fun `untimed cached lyrics become the track's own whole, and undo takes them away`() = runTest {
+        resolvingPlain("Раз\nДва", LyricsOrigin.ONLINE)
+        val trimmed = trimmedLyrics()
+
+        val moved = requireNotNull(trimmed.carried())
+
+        assertEquals(UserLyricsEntity(TRACK_ID, "Раз\nДва", timed = false, savedAt = 0L), stored[TRACK_ID])
+        trimmed.undo(moved)
+        testScheduler.advanceUntilIdle()
+        assertNull(stored[TRACK_ID])
+    }
+
+    @Test
+    fun `untimed lyrics the trimmed file still has, and an instrumental answer, are not copied`() = runTest {
+        resolvingPlain("", LyricsOrigin.ONLINE)
+        assertNull(trimmedLyrics().carried())
+        listOf(LyricsOrigin.EMBEDDED, LyricsOrigin.USER).forEach { origin ->
+            resolvingPlain("Раз\nДва", origin)
+
+            assertNull(trimmedLyrics().carried(), origin.name)
+        }
+        assertNull(stored[TRACK_ID])
+    }
+
+    private suspend fun TrimmedLyrics.carried(through: TrimPlan = plan): MovedLyrics? =
+        capture(TRACK_ID)?.let { follow(it, through) }
+
+    private fun MutableMap<Long, UserLyricsEntity>.replace(version: UserLyricsEntity?) {
+        if (version == null) remove(TRACK_ID) else put(TRACK_ID, version)
+    }
+
+    private fun resolving(lrc: String, origin: LyricsOrigin = LyricsOrigin.ONLINE) {
+        coEvery { resolver.resolveOffline(any()) } returns ResolvedLyrics(parser.parseLrc(lrc), origin)
+    }
+
+    private fun resolvingPlain(text: String, origin: LyricsOrigin) {
+        coEvery { resolver.resolveOffline(any()) } returns ResolvedLyrics(parser.parsePlainText(text), origin)
     }
 
     private fun TestScope.trimmedLyrics() = TrimmedLyrics(

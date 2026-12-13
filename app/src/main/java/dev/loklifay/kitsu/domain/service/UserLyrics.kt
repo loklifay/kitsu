@@ -38,11 +38,20 @@ class UserLyrics @Inject constructor(
     /** Empty [lines] are stored as an empty timed version; an empty untimed row is a blank edit and counts as none. */
     suspend fun save(trackId: Long, lines: List<LyricsLine>) {
         withContext(ioDispatcher) {
-            val timed = lines.isEmpty() || lines.isTimed()
-            val text = if (timed) parser.generateLrc(lines) else parser.editableText(lines)
-            dao.save(trackId, text, timed, clock.nowMs())
+            val timed = lines.storedTimed()
+            dao.save(trackId, textOf(lines, timed), timed, clock.nowMs())
         }
         _changes.emit(UserLyricsChange(trackId))
+    }
+
+    /** [save] only while the track's own version is still [expected]. */
+    suspend fun saveIfStill(trackId: Long, expected: UserLyricsEntity?, lines: List<LyricsLine>): Boolean {
+        val saved = withContext(ioDispatcher) {
+            val timed = lines.storedTimed()
+            dao.saveIf(trackId, expected, textOf(lines, timed), timed, clock.nowMs())
+        }
+        if (saved) _changes.emit(UserLyricsChange(trackId))
+        return saved
     }
 
     /** The user chose their version over what came after it: it counts as saved now. */
@@ -80,6 +89,11 @@ class UserLyrics @Inject constructor(
     suspend fun announce(restoredTrackIds: Collection<Long>) {
         restoredTrackIds.forEach { _changes.emit(UserLyricsChange(it, restored = true)) }
     }
+
+    private fun List<LyricsLine>.storedTimed(): Boolean = isEmpty() || isTimed()
+
+    private fun textOf(lines: List<LyricsLine>, timed: Boolean): String =
+        if (timed) parser.generateLrc(lines) else parser.editableText(lines)
 
     private fun linesOf(stored: UserLyricsEntity): List<LyricsLine> =
         if (stored.timed) parser.parseLrc(stored.lyrics) else parser.parseEditedText(stored.lyrics)

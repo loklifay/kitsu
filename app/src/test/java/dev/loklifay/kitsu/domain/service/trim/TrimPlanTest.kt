@@ -65,6 +65,19 @@ class TrimPlanTest {
     }
 
     @Test
+    fun `a stretch keeps its end at a join and at the end of the output, and shrinks to what is left of it`() {
+        val plan = TrimPlan.of(100, 10, 90, cuts = listOf(40L..60L))
+
+        assertEquals(10L..30L, plan.mapSpan(20, 40))
+        assertEquals(40L..60L, plan.mapSpan(70, 90))
+        assertEquals(20L..40L, plan.mapSpan(30, 70))
+        assertEquals(20L..30L, plan.mapSpan(30, 50))
+        assertEquals(30L..35L, plan.mapSpan(50, 65))
+        assertNull(plan.mapSpan(45, 60))
+        assertEquals(0L..190L, TrimPlan.edges(100, headUs = 10, tailUs = 0).mapSpan(5, 200))
+    }
+
+    @Test
     fun `a split saves every kept span as a piece of its own`() {
         val pieces = TrimPlan.of(100, 10, 100, cuts = listOf(40L..45L, 70L..71L)).pieces()
 

@@ -306,7 +306,7 @@ class FileTagWriterTest {
     @Test
     fun `tags and the cover travel into a file of another container`() = runTest {
         val source = fixture("mp3")
-        writer.write(source.path, null, FULL_UPDATE, COVER)
+        writer.write(source.path, null, FULL_UPDATE.copy(musicBrainz = MUSIC_BRAINZ), COVER)
         val target = fixture("m4a")
 
         assertTrue(writer.copyTags(source, target))
@@ -316,6 +316,7 @@ class FileTagWriterTest {
         assertEquals("Various Artists", tag.getFirst(FieldKey.ALBUM_ARTIST))
         assertArrayEquals(COVER, tag.firstArtwork.binaryData)
         assertEquals(EXTENDED, ExtendedTagKeys.read(tag).tags)
+        assertEquals(MUSIC_BRAINZ, ExtendedTagKeys.read(tag).musicBrainz)
     }
 
     /** The data of every audio page, checksums verified, with the sequence numbers counted through. */
@@ -388,6 +389,16 @@ class FileTagWriterTest {
             albumSort = "Outrun",
             albumArtistSort = "Artists, Various",
             composerSort = "Belorgey, Vincent",
+        )
+
+        val MUSIC_BRAINZ = MusicBrainzIds(
+            recordingId = "b1c2f6d9-1f6d-4b6a-9b0c-6a1e8c1d4e7f",
+            releaseTrackId = "2c4e6a8b-1d3f-4a5c-8b7d-9e0f1a2b3c4d",
+            releaseId = "0f3c1a9e-5d2b-4c8a-8e7f-2b9d6c4a1e3b",
+            releaseGroupId = "7d6c5b4a-3e2f-4a1b-9c8d-7e6f5a4b3c2d",
+            artistIds = listOf("4e1a2b3c-6d7e-4f80-9a1b-2c3d4e5f6a7b", "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d"),
+            albumArtistIds = listOf("5f6e7d8c-9b0a-4c1d-8e2f-3a4b5c6d7e8f"),
+            workIds = listOf("6a7b8c9d-0e1f-4a2b-9c3d-4e5f6a7b8c9d"),
         )
 
         const val CUE_SHEET = "FILE \"image.flac\" WAVE\r\n" +

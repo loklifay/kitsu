@@ -22,15 +22,7 @@ internal object Mp3Cutter : LosslessCutter {
 
     override fun cut(source: File, target: File, plan: TrimPlan) = SourceBytes.mapped(source) { bytes ->
         val layout = parse(bytes)
-        val starts = LongArray(layout.frames.size)
-        val durations = LongArray(layout.frames.size)
-        var clock = 0L
-        layout.frames.forEachIndexed { index, frame ->
-            starts[index] = clock
-            durations[index] = frame.samples * MICROS_PER_SECOND / frame.sampleRate
-            clock += durations[index]
-        }
-        val kept = keptFrames(starts, durations, plan).map { layout.frames[it] }
+        val kept = layout.frames.keptBy(plan, { it.samples }, { it.sampleRate })
         if (kept.isEmpty()) throw NothingLeftToKeepException()
 
         target.outputStream().buffered().use { out ->

@@ -36,6 +36,23 @@ class TrimPlan private constructor(val spans: List<KeptSpan>) {
         return null
     }
 
+    /** What is left of [startUs]..[endUs] in the output, or null when all of it is cut away. */
+    fun mapSpan(startUs: Long, endUs: Long): LongRange? {
+        var before = 0L
+        var first: Long? = null
+        var last = 0L
+        for (span in spans) {
+            val from = maxOf(startUs, span.startUs)
+            val to = minOf(endUs, span.endUs)
+            if (from < to) {
+                if (first == null) first = before + (from - span.startUs)
+                last = before + (to - span.startUs)
+            }
+            before += span.durationUs
+        }
+        return first?.let { it..last }
+    }
+
     companion object {
         /** Keeps [startUs]..[endUs] of a source [sourceDurationUs] long, minus [cuts], all clamped to the source. */
         fun of(sourceDurationUs: Long, startUs: Long, endUs: Long, cuts: List<LongRange> = emptyList()): TrimPlan {

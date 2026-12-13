@@ -3,13 +3,13 @@ package dev.loklifay.kitsu.domain.service
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import dev.loklifay.kitsu.domain.model.ErrorCategory
-import dev.loklifay.kitsu.domain.model.ExtendedTag
 import dev.loklifay.kitsu.domain.model.ReplayGainValues
 import dev.loklifay.kitsu.domain.service.replace.FileReplacer
 import dev.loklifay.kitsu.domain.service.tags.AudioTags
 import dev.loklifay.kitsu.domain.service.tags.ExtendedTagKeys
 import dev.loklifay.kitsu.domain.service.tags.ExtendedTagKeys.putExtended
 import dev.loklifay.kitsu.domain.service.tags.ExtendedTagKeys.putMusicBrainz
+import dev.loklifay.kitsu.domain.service.tags.FileExtendedTags
 import dev.loklifay.kitsu.domain.service.tags.ReplayGainTagKeys.putReplayGain
 import dev.loklifay.kitsu.util.KitsuLog
 import java.io.File
@@ -96,8 +96,8 @@ class FileTagWriter @Inject constructor(private val fileReplacer: FileReplacer) 
     }
 
     /**
-     * Carries the common tags and front cover of [source] over to [target], a trim written without them.
-     * A source jaudiotagger cannot read falls back to the platform's retriever. False when nothing was written.
+     * Carries the tags Kitsu keeps and the front cover of [source] over to [target].
+     * False unless [target] reads back with the extended tags and MusicBrainz ids of [source].
      */
     @Suppress("TooGenericExceptionCaught") // same boundary as [rewrite]
     suspend fun copyTags(source: File, target: File): Boolean = withContext(Dispatchers.IO) {
@@ -105,20 +105,32 @@ class FileTagWriter @Inject constructor(private val fileReplacer: FileReplacer) 
             val fields = readFields(source)
             AudioTags.edit(target) { tag ->
                 fields.values.forEach { (key, value) -> tag.put(key, value) }
-                fields.extended.forEach { (field, value) -> tag.putExtended(field, value) }
+                fields.extended?.let { extended ->
+                    extended.tags.toMap().forEach { (field, value) -> tag.putExtended(field, value) }
+                    tag.putMusicBrainz(extended.musicBrainz)
+                }
                 fields.artwork?.let { tag.putArtwork(it.first, it.second) }
             }
-            true
+            fields.extended == null || holdsExtended(target, fields.extended)
         } catch (e: Exception) {
             KitsuLog.w(TAG, "Failed to copy tags into ${target.name}", e, category = ErrorCategory.FILE_SYSTEM)
             false
         }
     }
 
+    private fun holdsExtended(target: File, expected: FileExtendedTags): Boolean {
+        val written = AudioTags.read(target)?.let(ExtendedTagKeys::read)
+        val complete = written?.tags == expected.tags && written.musicBrainz == expected.musicBrainz
+        if (!complete) {
+            KitsuLog.w(TAG, "${target.name} did not take every tag", category = ErrorCategory.FILE_SYSTEM)
+        }
+        return complete
+    }
+
     private class CopiedFields(
         val values: List<Pair<FieldKey, String>>,
         val artwork: Pair<ByteArray, String>?,
-        val extended: Map<ExtendedTag, String> = emptyMap(),
+        val extended: FileExtendedTags? = null,
     )
 
     @Suppress("TooGenericExceptionCaught") // jaudiotagger's checked exceptions all mean "use the retriever"
@@ -132,7 +144,7 @@ class FileTagWriter @Inject constructor(private val fileReplacer: FileReplacer) 
             artwork = artwork?.binaryData?.let { bytes ->
                 bytes to (artwork.mimeType?.takeIf { it.isNotBlank() } ?: JPEG_MIME_TYPE)
             },
-            extended = ExtendedTagKeys.read(tag).tags.toMap(),
+            extended = ExtendedTagKeys.read(tag),
         )
     } catch (e: Exception) {
         KitsuLog.i(TAG, "Reading ${source.name} through the platform: ${e.message}")

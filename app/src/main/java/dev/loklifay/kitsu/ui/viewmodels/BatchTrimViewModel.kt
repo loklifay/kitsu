@@ -73,6 +73,7 @@ class BatchTrimViewModel @Inject constructor(
     private var sampleJob: Job? = null
 
     fun load(trackIds: List<Long>) {
+        started = false
         viewModelScope.launch {
             val byId = trackRepository.getByIds(trackIds).associateBy { it.id }
             _tracks.value = trackIds.mapNotNull(byId::get).filter { it.ownsFile }
@@ -108,13 +109,20 @@ class BatchTrimViewModel @Inject constructor(
     private val _events = MutableSharedFlow<BatchTrimEvent>(extraBufferCapacity = 1)
     val events: SharedFlow<BatchTrimEvent> = _events.asSharedFlow()
 
-    /** A refusal of any consent batch starts nothing. */
+    private val submission = SingleSubmission()
+    val submitting: StateFlow<Boolean> = submission.busy
+
+    /** Holds until the next [load], as the sheet stays on screen for a moment after the start. */
+    private var started = false
+
+    /** A refused consent starts nothing. One opening of the sheet starts at most one batch. */
     fun start(trackIds: List<Long>, headMs: Long, tailMs: Long, mode: TrimMode) {
+        if (started) return
         preview.stop()
-        viewModelScope.launch {
+        submission.launchIn(viewModelScope) {
             val uris = if (mode == TrimMode.REPLACE) urisNeedingConsent(trackIds) else emptyList()
-            if (uris.isNotEmpty() && consent.ask(ConsentKind.WRITE, uris).refused) return@launch
-            val started = TrimWorker.enqueue(context, trackIds, headMs, tailMs, mode)
+            if (uris.isNotEmpty() && consent.ask(ConsentKind.WRITE, uris).refused) return@launchIn
+            started = TrimWorker.enqueue(context, trackIds, headMs, tailMs, mode)
             _events.emit(if (started) BatchTrimEvent.Started else BatchTrimEvent.NotStarted)
         }
     }

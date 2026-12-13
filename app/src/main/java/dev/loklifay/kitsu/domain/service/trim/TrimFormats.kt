@@ -93,14 +93,18 @@ internal class SourceBytes(private val buffer: ByteBuffer) {
 }
 
 /**
- * The frames a trim keeps, by index: a frame goes in when its middle falls inside a kept span, so a
- * cut lands on the nearest frame boundary. [starts] and [durations] are in microseconds.
+ * Frames whose middle falls inside a kept span, so a cut lands on the nearest frame boundary.
+ * Time comes from sample totals, as rounding each frame accumulates drift.
  */
-internal fun keptFrames(starts: LongArray, durations: LongArray, plan: TrimPlan): List<Int> {
-    val kept = ArrayList<Int>(starts.size)
+internal fun <T> List<T>.keptBy(plan: TrimPlan, samples: (T) -> Int, sampleRate: (T) -> Int): List<T> {
+    val kept = ArrayList<T>(size)
+    val samplesByRate = HashMap<Int, Long>()
     var spanIndex = 0
-    for (frame in starts.indices) {
-        val middle = starts[frame] + durations[frame] / 2
+    for (frame in this) {
+        val rate = sampleRate(frame)
+        val startUs = samplesByRate.entries.sumOf { (at, count) -> count * MICROS_PER_SECOND / at }
+        val middle = startUs + samples(frame) * MICROS_PER_SECOND / 2 / rate
+        samplesByRate.merge(rate, samples(frame).toLong(), Long::plus)
         while (spanIndex < plan.spans.size && plan.spans[spanIndex].endUs <= middle) spanIndex++
         if (spanIndex == plan.spans.size) break
         if (middle >= plan.spans[spanIndex].startUs) kept += frame

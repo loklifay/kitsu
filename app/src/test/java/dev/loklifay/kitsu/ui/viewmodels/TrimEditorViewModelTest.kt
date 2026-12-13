@@ -84,6 +84,57 @@ class TrimEditorViewModelTest {
         coVerify(exactly = 0) { audioTrimmer.trim(any(), any(), any(), any(), any(), any()) }
     }
 
+    @Test
+    fun `a cut left outside the kept range can still be moved, and the length counts only what is kept`() =
+        runTest(dispatcher) {
+            val viewModel = viewModel()
+            viewModel.open(TRACK.copy(duration = 60_000))
+            viewModel.addCut()
+
+            viewModel.commit(TrimHandle.Start, 40_000)
+            viewModel.nudge(TrimHandle.CutStart(0), 100)
+            viewModel.nudge(TrimHandle.CutEnd(0), -100)
+
+            assertEquals(listOf(27_600L..32_400L), viewModel.state.value.cuts)
+            assertEquals(20_000L, viewModel.state.value.keptMs)
+            assertEquals(1, viewModel.state.value.pieces)
+
+            repeat(3) { viewModel.undo() }
+            viewModel.commit(TrimHandle.End, 20_000)
+            viewModel.nudge(TrimHandle.CutEnd(0), -100)
+            viewModel.nudge(TrimHandle.CutStart(0), 100)
+
+            assertEquals(listOf(27_600L..32_400L), viewModel.state.value.cuts)
+            assertEquals(20_000L, viewModel.state.value.keptMs)
+
+            repeat(3) { viewModel.undo() }
+            assertEquals(listOf(27_500L..32_500L), viewModel.state.value.cuts)
+            assertEquals(55_000L, viewModel.state.value.keptMs)
+        }
+
+    @Test
+    fun `overlapping cuts are counted once, and cuts over everything keep nothing`() {
+        val whole = TrimEditorState(durationMs = 60_000, endMs = 60_000)
+
+        val overlapping = whole.copy(cuts = listOf(10_000L..20_000L, 15_000L..25_000L))
+        assertEquals(45_000L, overlapping.keptMs)
+        assertEquals(2, overlapping.pieces)
+        assertEquals(0L, whole.copy(cuts = listOf(0L..60_000L)).keptMs)
+    }
+
+    @Test
+    fun `a share names the track and the version the editor opened`() = runTest(dispatcher) {
+        val viewModel = viewModel()
+        viewModel.open(TRACK)
+        support.getValue(TRACK.filePath).complete(TrimSupport(lossless = true, version = VERSION))
+        testScheduler.advanceUntilIdle()
+
+        viewModel.share()
+        testScheduler.advanceUntilIdle()
+
+        coVerify(exactly = 1) { audioTrimmer.renderForSharing(TRACK.id, TRACK.filePath, any(), VERSION) }
+    }
+
     private fun viewModel() = TrimEditorViewModel(
         context = mockk(relaxed = true),
         audioTrimmer = audioTrimmer,

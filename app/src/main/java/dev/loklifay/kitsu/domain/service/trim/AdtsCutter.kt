@@ -21,15 +21,7 @@ internal object AdtsCutter : LosslessCutter {
             position += frame.size
         }
         if (frames.isEmpty()) throw UnsupportedTrimException("No ADTS frames")
-        val starts = LongArray(frames.size)
-        val durations = LongArray(frames.size)
-        var clock = 0L
-        frames.forEachIndexed { index, frame ->
-            starts[index] = clock
-            durations[index] = frame.samples * MICROS_PER_SECOND / frame.sampleRate
-            clock += durations[index]
-        }
-        val kept = keptFrames(starts, durations, plan).map { frames[it] }
+        val kept = frames.keptBy(plan, { it.samples }, { it.sampleRate })
         if (kept.isEmpty()) throw NothingLeftToKeepException()
 
         target.outputStream().buffered().use { out ->

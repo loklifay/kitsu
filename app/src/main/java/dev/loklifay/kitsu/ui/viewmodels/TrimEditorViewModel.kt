@@ -52,7 +52,7 @@ data class TrimEditorState(
     val durationMs: Long = 0,
     val startMs: Long = 0,
     val endMs: Long = 0,
-    /** Pieces removed from inside the kept range, in milliseconds. */
+    /** Pieces to remove, in milliseconds; they may overlap or lie outside the kept range. */
     val cuts: List<LongRange> = emptyList(),
     val selected: TrimHandle = TrimHandle.Start,
     val waveform: List<Float>? = null,
@@ -61,7 +61,7 @@ data class TrimEditorState(
     val saving: Boolean = false,
     val sharing: Boolean = false,
     val canUndo: Boolean = false,
-    /** The file as the editor opened it; a save is refused once it differs. */
+    /** The file version the editor opened; a save or a share is refused once it differs. */
     val sourceVersion: FileVersion? = null,
 ) {
     val busy: Boolean get() = saving || sharing
@@ -72,23 +72,28 @@ data class TrimEditorState(
     /** Anything moved away from the whole file: what leaving without saving would lose. */
     val edited: Boolean get() = startMs > 0 || endMs < durationMs || cuts.isNotEmpty()
 
-    /** How many files a split would write: the stretches left between the cuts. */
-    val pieces: Int get() = cuts.count { it.first > startMs && it.last < endMs } + 1
+    val plan: TrimPlan get() = TrimPlan.ofMillis(durationMs, startMs, endMs, cuts)
 
-    val keptMs: Long get() = (endMs - startMs) - cuts.sumOf { (it.last - it.first).coerceAtLeast(0) }
+    /** How many files a split would write: the stretches left between the cuts. */
+    val pieces: Int get() = plan.spans.size
+
+    val keptMs: Long get() = keptLengthsUs().sum() / TrimPlan.MICROS_PER_MILLI
 
     /** How many of the files a save writes the library would refuse, being shorter than [libraryMinMs]. */
     fun filesShorterThan(libraryMinMs: Long): Int {
         if (libraryMinMs <= 0 || !edited) return 0
-        val sourceUs = durationMs * TrimPlan.MICROS_PER_MILLI
         val minUs = libraryMinMs * TrimPlan.MICROS_PER_MILLI
-        val lengths = TrimPlan.ofMillis(durationMs, startMs, endMs, cuts).spans
-            .map { it.endUs.coerceAtMost(sourceUs) - it.startUs }
+        val lengths = keptLengthsUs()
         return when {
             mode == TrimMode.SPLIT -> lengths.count { it < minUs }
             lengths.sum() < minUs -> 1
             else -> 0
         }
+    }
+
+    private fun keptLengthsUs(): List<Long> {
+        val sourceUs = durationMs * TrimPlan.MICROS_PER_MILLI
+        return plan.spans.map { it.endUs.coerceAtMost(sourceUs) - it.startUs }
     }
 }
 
@@ -232,7 +237,10 @@ class TrimEditorViewModel @Inject constructor(
 
     fun select(handle: TrimHandle) = _state.update { it.copy(selected = handle) }
 
-    /** Moves [handle] to [positionMs], held inside its neighbours so the range never turns inside out. */
+    /**
+     * Moves [handle] to [positionMs], clamped between its neighbours.
+     * A cut edge outside the kept range can move up to its current place.
+     */
     private fun move(handle: TrimHandle, positionMs: Long) {
         _state.update { state ->
             val clamped = positionMs.coerceIn(0, state.durationMs)
@@ -242,11 +250,11 @@ class TrimEditorViewModel @Inject constructor(
                 TrimHandle.End -> state.copy(endMs = clamped.coerceAtLeast(state.startMs + MIN_KEPT_MS))
 
                 is TrimHandle.CutStart -> state.withCut(handle.index) { cut ->
-                    clamped.coerceIn(state.startMs, cut.last - MIN_KEPT_MS)..cut.last
+                    clamped.coerceIn(minOf(state.startMs, cut.first), cut.last - MIN_KEPT_MS)..cut.last
                 }
 
                 is TrimHandle.CutEnd -> state.withCut(handle.index) { cut ->
-                    cut.first..clamped.coerceIn(cut.first + MIN_KEPT_MS, state.endMs)
+                    cut.first..clamped.coerceIn(cut.first + MIN_KEPT_MS, maxOf(state.endMs, cut.last))
                 }
             }.copy(selected = handle)
         }
@@ -308,7 +316,7 @@ class TrimEditorViewModel @Inject constructor(
         viewModelScope.launch {
             val peaks = _detailedPeaks.value ?: state.waveform?.toFloatArray()
             val trim = suspend {
-                audioTrimmer.trim(track.id, track.filePath, planOf(state), state.mode, peaks, state.sourceVersion)
+                audioTrimmer.trim(track.id, track.filePath, state.plan, state.mode, peaks, state.sourceVersion)
             }
             val result = when (val first = trim()) {
                 is TrimResult.NeedsConsent ->
@@ -343,7 +351,8 @@ class TrimEditorViewModel @Inject constructor(
         preview.stop()
         _state.update { it.copy(sharing = true) }
         viewModelScope.launch {
-            val event = when (val result = audioTrimmer.renderForSharing(track.filePath, planOf(state))) {
+            val result = audioTrimmer.renderForSharing(track.id, track.filePath, state.plan, state.sourceVersion)
+            val event = when (result) {
                 is TrimResult.Done -> TrimEditorEvent.ReadyToShare(result.outputPath)
                 is TrimResult.Failed -> TrimEditorEvent.Failed(result.reason)
                 is TrimResult.NeedsConsent -> null
@@ -352,9 +361,6 @@ class TrimEditorViewModel @Inject constructor(
             event?.let { _events.emit(it) }
         }
     }
-
-    private fun planOf(state: TrimEditorState): TrimPlan =
-        TrimPlan.ofMillis(state.durationMs, state.startMs, state.endMs, state.cuts)
 
     /** Frees the preview player and the fine waveform. */
     fun close() {

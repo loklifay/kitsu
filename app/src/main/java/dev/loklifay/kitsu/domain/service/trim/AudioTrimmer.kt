@@ -191,11 +191,20 @@ class AudioTrimmer @Inject constructor(
         }
     }
 
-    /** The trimmed audio as a cache file for sharing; each render has its own folder, swept after [SHARED_KEEP_MS]. */
-    suspend fun renderForSharing(filePath: String, plan: TrimPlan): TrimResult = withContext(Dispatchers.IO) {
+    /**
+     * The trimmed audio as a cache file, refused like [trim] when [filePath] is not the [opened] file.
+     * Each render has its own folder, removed after [SHARED_KEEP_MS].
+     */
+    suspend fun renderForSharing(
+        trackId: Long,
+        filePath: String,
+        plan: TrimPlan,
+        opened: FileVersion? = null,
+    ): TrimResult = withContext(Dispatchers.IO) {
         val source = File(filePath)
         if (!source.isFile) return@withContext TrimResult.Failed(TrimFailure.NOT_FOUND)
         if (plan.isEmpty) return@withContext TrimResult.Failed(TrimFailure.NOTHING_LEFT)
+        changed(trackId, filePath, opened)?.let { return@withContext it }
         val engine = engineFor(source)
         val folder = newShareFolder(File(context.cacheDir, SHARED_DIR), SHARED_KEEP_MS)
         val suffix = context.getString(R.string.trim_copy_suffix)
@@ -349,18 +358,8 @@ class AudioTrimmer @Inject constructor(
         database.withTransaction {
             trackStatsDao.clearSavedPosition(trackId)
             bookmarkDao.getForTrack(trackId).forEach { bookmark ->
-                val start = plan.mapPosition(bookmark.positionMs * MICROS_PER_MILLI)
-                if (start == null) {
-                    bookmarkDao.delete(bookmark)
-                } else {
-                    val end = bookmark.endPositionMs?.let { plan.mapPosition(it * MICROS_PER_MILLI) }
-                    bookmarkDao.update(
-                        bookmark.copy(
-                            positionMs = start / MICROS_PER_MILLI,
-                            endPositionMs = end?.div(MICROS_PER_MILLI),
-                        ),
-                    )
-                }
+                val carried = bookmark.carriedThrough(plan)
+                if (carried == null) bookmarkDao.delete(bookmark) else bookmarkDao.update(carried)
             }
         }
         return lyrics?.let { trimmedLyrics.follow(it, plan) }

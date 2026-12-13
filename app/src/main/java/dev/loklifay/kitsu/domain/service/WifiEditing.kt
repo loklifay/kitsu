@@ -131,7 +131,8 @@ class WifiEditing @Inject constructor(
     suspend fun renderTrim(trackId: Long, spec: WebTrimSpec): Result<File> {
         val track = withContext(Dispatchers.IO) { fileTrack(trackId) }
             ?: return Result.failure(NoSuchElementException("track $trackId"))
-        return when (val result = audioTrimmer.renderForSharing(track.filePath, spec.planFor(track.duration))) {
+        val plan = spec.planFor(track.duration)
+        return when (val result = audioTrimmer.renderForSharing(track.id, track.filePath, plan)) {
             is TrimResult.Done -> Result.success(File(result.outputPath))
 
             is TrimResult.NeedsConsent, is TrimResult.Failed ->

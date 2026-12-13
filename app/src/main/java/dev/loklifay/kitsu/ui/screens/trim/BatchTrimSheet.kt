@@ -82,6 +82,7 @@ fun BatchTrimSheet(
     val sample by viewModel.sample.collectAsStateWithLifecycle()
     val tracks by viewModel.tracks.collectAsStateWithLifecycle()
     val libraryMinMs by viewModel.libraryMinMs.collectAsStateWithLifecycle()
+    val submitting by viewModel.submitting.collectAsStateWithLifecycle()
     val previewing by viewModel.preview.playing.collectAsStateWithLifecycle()
     val playhead = viewModel.preview.positionMs.collectAsStateWithLifecycle()
     val askNotifications = rememberNotificationPermission()
@@ -210,7 +211,8 @@ fun BatchTrimSheet(
                 Spacer(modifier = Modifier.height(4.dp))
                 Button(
                     onClick = { askNotifications { viewModel.start(trackIds, headMs, tailMs, mode) } },
-                    enabled = (headSteps > 0 || tailSteps > 0) && tooShort < tracks.size.coerceAtLeast(1),
+                    enabled = !submitting && (headSteps > 0 || tailSteps > 0) &&
+                        tooShort < tracks.size.coerceAtLeast(1),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(52.dp),
