@@ -291,8 +291,13 @@ class LibraryStateBackup @Inject constructor(
         val rows = queue.tracks.mapIndexed { index, track ->
             localIds.getOrNull(track)?.let { it to queue.places.getOrNull(index) }
         }
-        val current = CarriedQueue.of(rows, queue.currentIndex)
         val lists = queue.sourceLists.map { it.localIds(localIds) }
+        val anchors = queue.lostListAnchors(kept = rows.map { it != null }, lists = lists).associateBy { it.rowIndex }
+        val current = CarriedQueue.of(
+            rows.mapIndexed { index, row -> anchors[index]?.let { it.trackId to it.place } ?: row },
+            queue.currentIndex,
+        )
+        val windows = anchors.values.associate { it.place.list to it.window }
         val identity = QueueIdentity(
             name = queue.name,
             tracks = current.entries.map { it.first },
@@ -302,7 +307,8 @@ class LibraryStateBackup @Inject constructor(
         val queueId = queues.create(queue.name, queue.icon)
         val generations = queue.sourceLists.map { Random.nextLong() }
         queue.sourceLists.forEachIndexed { index, list ->
-            restoreSourceList(queueId, generations[index], list, lists[index])
+            val window = windows[index] ?: SourceWindow(list.remaining, list.earlier)
+            restoreSourceList(queueId, generations[index], list, lists[index], window)
         }
         queues.saveRows(
             queueId,
@@ -311,7 +317,8 @@ class LibraryStateBackup @Inject constructor(
                 QueueRow(trackId, place?.position?.takeIf { generation != null }, generation)
             },
         )
-        queues.saveState(queueId, current.index, if (current.keptCurrent) queue.positionMs else 0)
+        val sameTrack = current.keptCurrent && queue.currentIndex !in anchors
+        queues.saveState(queueId, current.index, if (sameTrack) queue.positionMs else 0)
         val source = queue.source?.let { portableSources.resolve(it) }
             ?: portableSources.fromLegacy(queue.playbackSource)
         queues.saveSource(queueId, source)
@@ -324,13 +331,14 @@ class LibraryStateBackup @Inject constructor(
         generation: Long,
         list: SourceListExport,
         trackIds: LongArray,
+        window: SourceWindow,
     ) = queueSources.putStoredSourceList(
         queueId,
         StoredSourceList(
             generation = generation,
             trackIds = trackIds,
             seed = list.seed,
-            window = SourceWindow(list.remaining, list.earlier),
+            window = window,
             source = portableSources.resolve(list.source),
         ),
     )
