@@ -92,17 +92,17 @@ class LibraryMenusViewModel @Inject constructor(
 
     suspend fun trackIdsUnder(folderId: Long): LongArray = folderRepository.trackIdsUnder(folderId)
 
-    fun withTracks(subject: MenuSubject, block: (List<Track>) -> Unit) {
+    fun withTracks(subject: MenuSubject, onEmpty: () -> Unit, block: (List<Track>) -> Unit) {
         viewModelScope.launch {
             val tracks = tracksOf(subject)
-            if (tracks.isNotEmpty()) block(tracks)
+            if (tracks.isEmpty()) onEmpty() else block(tracks)
         }
     }
 
-    fun withIds(subject: MenuSubject, block: (List<Long>) -> Unit) {
+    fun withIds(subject: MenuSubject, onEmpty: () -> Unit, block: (List<Long>) -> Unit) {
         viewModelScope.launch {
             val ids = idsOf(subject)
-            if (ids.isNotEmpty()) block(ids.asList())
+            if (ids.isEmpty()) onEmpty() else block(ids.asList())
         }
     }
 

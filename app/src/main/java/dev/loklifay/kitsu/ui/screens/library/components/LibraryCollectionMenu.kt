@@ -19,7 +19,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.composables.icons.lucide.R as Lucide
 import dev.loklifay.kitsu.R
-import dev.loklifay.kitsu.domain.model.Track
 import dev.loklifay.kitsu.ui.components.common.CollectionContextMenu
 import dev.loklifay.kitsu.ui.components.common.CollectionMenuIcon
 import dev.loklifay.kitsu.ui.components.common.ToastManager
@@ -50,26 +49,28 @@ fun LibraryCollectionMenu(
     val collectionActions = rememberCollectionActions()
     val trimmer = LocalTrackTrimmer.current
     val tagWriting = LocalLoudnessTagWriting.current
-    var pickerTracks by remember { mutableStateOf<List<Track>?>(null) }
+    var pickerIds by remember { mutableStateOf<List<Long>?>(null) }
     // The shared menu closes itself after "add to playlist"; the picker it leads to must outlive that.
     var awaitingPicker by remember { mutableStateOf(false) }
+    val noTracks = stringResource(R.string.collection_no_tracks)
+    val showNoTracks = { ToastManager.show(noTracks) }
 
-    val picking = pickerTracks
+    val picking = pickerIds
     if (picking != null) {
         val playlists by playlistViewModel.userPlaylists.collectAsStateWithLifecycle()
         val added = stringResource(R.string.added_to_playlist)
         PlaylistPickerSheet(
             playlists = playlists,
             trackCount = picking.size,
-            trackIds = picking.map(Track::id),
+            trackIds = picking,
             onDismiss = onDismiss,
             onPlaylistSelect = { playlistId ->
-                playlistViewModel.addTracksToPlaylist(playlistId, picking.map(Track::id))
+                playlistViewModel.addTracksToPlaylist(playlistId, picking)
                 ToastManager.show(added, ToastType.SUCCESS)
                 onDismiss()
             },
             onCreateNew = { name ->
-                playlistViewModel.createPlaylistWithTracks(name, picking.map(Track::id))
+                playlistViewModel.createPlaylistWithTracks(name, picking)
                 ToastManager.show(added, ToastType.SUCCESS)
                 onDismiss()
             },
@@ -92,7 +93,13 @@ fun LibraryCollectionMenu(
         artwork = { SubjectArtwork(subject) },
         onAddToPlaylist = {
             awaitingPicker = true
-            viewModel.withTracks(subject) { pickerTracks = it }
+            viewModel.withIds(
+                subject,
+                onEmpty = {
+                    showNoTracks()
+                    onDismiss()
+                },
+            ) { pickerIds = it }
         },
         onGoToArtist = if (album != null && onGoToArtist != null) {
             { viewModel.withAlbumArtist(album, onGoToArtist) }
@@ -100,9 +107,9 @@ fun LibraryCollectionMenu(
             null
         },
         onTrimAll = trimmer?.let { trim ->
-            { viewModel.withTracks(subject) { tracks -> trim.trimMany(tracks) } }
+            { viewModel.withTracks(subject, showNoTracks, trim::trimMany) }
         },
-        onWriteLoudness = tagWriting?.let { writing -> { viewModel.withIds(subject, writing::write) } },
+        onWriteLoudness = tagWriting?.let { writing -> { viewModel.withIds(subject, showNoTracks, writing::write) } },
         extraActions = extraActions,
     )
 }

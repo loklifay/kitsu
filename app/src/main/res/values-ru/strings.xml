@@ -1417,6 +1417,7 @@
     <string name="state_expanded">Развёрнуто</string>
     <string name="state_collapsed">Свёрнуто</string>
     <string name="added_to_playlist">Добавлено в плейлист</string>
+    <string name="collection_no_tracks">Нет треков</string>
     <string name="artist_not_found">Исполнитель не найден</string>
     <string name="go_to_artist_choose">Перейти к артисту</string>
     <string name="stats_listening_activity">Активность прослушивания (7 дней)</string>

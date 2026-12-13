@@ -83,7 +83,7 @@ class PlaylistImportViewModel @Inject constructor(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptyList())
 
-    val playlists: StateFlow<List<Playlist>> = playlistRepository.getAllPlaylists()
+    val playlists: StateFlow<List<Playlist>> = playlistRepository.getUserPlaylists()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptyList())
 
     private var loadedUri: Uri? = null

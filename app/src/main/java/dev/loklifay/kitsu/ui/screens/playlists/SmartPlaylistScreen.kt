@@ -69,9 +69,8 @@ fun SmartPlaylistScreen(
     val playbackSource = PlaybackSource.smartPlaylist(playlistId)
     val ruleGroup = playlist?.smartRules ?: SmartPlaylistRuleGroup()
 
-    LaunchedEffect(playlist) {
-        if (playlist?.isSmart == true) playlistViewModel.refreshSmartPlaylist(playlistId)
-    }
+    // Keyed on the id alone: the stored result rewrites the playlist's own counts, and a random rule would loop.
+    LaunchedEffect(playlistId) { playlistViewModel.refreshSmartPlaylist(playlistId) }
 
     var menuPlaylist by remember { mutableStateOf<Playlist?>(null) }
     val listState = rememberLazyListState()

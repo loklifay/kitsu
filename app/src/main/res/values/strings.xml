@@ -1354,6 +1354,7 @@
         <item quantity="other">%d tracks hidden</item>
     </plurals>
     <string name="added_to_playlist">Added to playlist</string>
+    <string name="collection_no_tracks">No tracks</string>
     <string name="artist_not_found">Artist not found</string>
     <string name="go_to_artist_choose">Go to artist</string>
 

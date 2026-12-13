@@ -151,8 +151,11 @@ class PlaylistRepositoryImpl @Inject constructor(
     }
 
     // One transaction from the position read to the count: two quick adds would take the same slot.
+    // A smart playlist's rows are its rules' result, which the next refresh would overwrite.
     override suspend fun addTracksToPlaylist(playlistId: Long, trackIds: List<Long>): List<Long> =
         transactions.inTransaction {
+            val target = playlistDao.getByIdOnce(playlistId)
+            if (target == null || target.isSmart) return@inTransaction emptyList()
             val maxPos = playlistDao.getMaxPosition(playlistId) ?: -1
             insertAt(playlistId, trackIds, firstPosition = maxPos + 1).also { playlistDao.refreshCounts(playlistId) }
         }
@@ -178,8 +181,7 @@ class PlaylistRepositoryImpl @Inject constructor(
         transactions.inTransaction {
             // Deleted for good while its undo toast was up: nothing left to put the entries into.
             if (playlistDao.getByIdOnce(playlistId) == null) return@inTransaction
-            val inLibrary = removed.map { it.trackId }.distinct().chunked(SQL_BIND_CHUNK)
-                .flatMapTo(HashSet()) { playlistDao.existingTrackIds(it) }
+            val inLibrary = existingOf(removed.map { it.trackId })
             val back = removed.filter { it.trackId in inLibrary }.sortedBy { it.position }
             if (back.isEmpty()) return@inTransaction
             // A stable sort over both, the restored ones first among equals: each goes back before
@@ -276,16 +278,18 @@ class PlaylistRepositoryImpl @Inject constructor(
             val current = playlistDao.getByIdOnce(playlist.id) ?: return@inTransaction null
             if (current.smartRules != rules) return@inTransaction playlistDao.getTrackIdsForPlaylist(playlist.id)
             storeSmartResult(playlist.id, tracks)
-            tracks
         }
     }
 
     /**
      * Stored so counts and row readers (Android Auto, the queue) see real content; an unchanged
-     * result is skipped, since a rewrite re-emits every open playlist screen. Runs inside a transaction.
+     * result is skipped, since a rewrite re-emits every open playlist screen. Runs inside a transaction
+     * and returns what it stored: tracks deleted since the rules were evaluated are dropped.
      */
-    private suspend fun storeSmartResult(playlistId: Long, trackIds: List<Long>) {
-        if (trackIds == playlistDao.getTrackIdsForPlaylist(playlistId)) return
+    private suspend fun storeSmartResult(playlistId: Long, evaluated: List<Long>): List<Long> {
+        val inLibrary = existingOf(evaluated)
+        val trackIds = evaluated.filter { it in inLibrary }
+        if (trackIds == playlistDao.getTrackIdsForPlaylist(playlistId)) return trackIds
 
         playlistDao.replaceTracks(
             playlistId,
@@ -295,12 +299,12 @@ class PlaylistRepositoryImpl @Inject constructor(
         )
         // updated_at stays: a refresh runs on every launch and scan and must not re-sort the playlist list.
         playlistDao.refreshCountsQuietly(playlistId)
+        return trackIds
     }
 
     // Ids that are not rows (a stream, an externally opened file, a deleted track) are dropped before the foreign key.
     private suspend fun insertAt(playlistId: Long, trackIds: List<Long>, firstPosition: Int): List<Long> {
-        val inLibrary = trackIds.distinct().chunked(SQL_BIND_CHUNK)
-            .flatMapTo(HashSet()) { playlistDao.existingTrackIds(it) }
+        val inLibrary = existingOf(trackIds)
         val adding = trackIds.filter { it in inLibrary }
         if (adding.isEmpty()) return emptyList()
         return playlistDao.addTracksToPlaylist(
@@ -309,6 +313,10 @@ class PlaylistRepositoryImpl @Inject constructor(
             },
         )
     }
+
+    /** The ids that are still rows; read inside the writing transaction, so the foreign key holds. */
+    private suspend fun existingOf(trackIds: Collection<Long>): Set<Long> =
+        trackIds.distinct().chunked(SQL_BIND_CHUNK).flatMapTo(HashSet()) { playlistDao.existingTrackIds(it) }
 
     override suspend fun evaluateSmartPlaylist(ruleGroup: SmartPlaylistRuleGroup): List<Track> {
         val query = smartQuery(ruleGroup, columns = "tracks.*")

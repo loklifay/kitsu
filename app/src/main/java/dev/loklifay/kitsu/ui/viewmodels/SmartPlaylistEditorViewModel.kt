@@ -96,7 +96,7 @@ class SmartPlaylistEditorViewModel @Inject constructor(
                     _rulesUnreadable.value = playlist.hasUnreadableRules
                 }
             }
-            loadedDraft.value = SmartDraft(_name.value.trim(), _icon.value.key, _ruleGroup.value)
+            loadedDraft.value = currentDraft()
             _loaded.value = true
         }
     }
@@ -131,25 +131,32 @@ class SmartPlaylistEditorViewModel @Inject constructor(
         hapticService.selection()
     }
 
-    private val saving = SingleSubmission()
+    private val submission = SingleSubmission()
+    val saving: StateFlow<Boolean> = submission.busy
 
+    /** A new playlist once its first save created it, so a later save updates that one. */
+    private var createdId = 0L
+
+    /** Writes the draft as it was at the tap; edits made while it is written keep the editor open. */
     fun save(playlistId: Long, onSaved: (Long) -> Unit) {
         if (_rulesUnreadable.value) return
-        saving.launchIn(viewModelScope) {
-            val name = _name.value.trim()
-            val group = _ruleGroup.value
-            val id = if (playlistId > 0) {
-                playlistRepository.updatePlaylistInfo(playlistId, name, null)
-                playlistRepository.updateSmartPlaylistRules(playlistId, group)
-                playlistId
+        val draft = currentDraft()
+        submission.launchIn(viewModelScope) {
+            val existing = if (playlistId > 0) playlistId else createdId
+            val id = if (existing > 0) {
+                playlistRepository.updatePlaylistInfo(existing, draft.name, null)
+                playlistRepository.updateSmartPlaylistRules(existing, draft.rules)
+                existing
             } else {
-                playlistRepository.createSmartPlaylist(name, group)
+                playlistRepository.createSmartPlaylist(draft.name, draft.rules).also { createdId = it }
             }
-            playlistRepository.setIcon(id, _icon.value.key)
-            loadedDraft.value = SmartDraft(name, _icon.value.key, group)
-            onSaved(id)
+            playlistRepository.setIcon(id, draft.icon)
+            loadedDraft.value = draft
+            if (currentDraft() == draft) onSaved(id)
         }
     }
+
+    private fun currentDraft() = SmartDraft(_name.value.trim(), _icon.value.key, _ruleGroup.value)
 
     private companion object {
         const val PREVIEW_DEBOUNCE_MS = 300L

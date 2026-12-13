@@ -80,6 +80,7 @@ fun SmartPlaylistEditorScreen(
     val preview by viewModel.preview.collectAsStateWithLifecycle()
     val genres by viewModel.genreSuggestions.collectAsStateWithLifecycle()
     val hasChanges by viewModel.hasChanges.collectAsStateWithLifecycle()
+    val saving by viewModel.saving.collectAsStateWithLifecycle()
 
     val canSave = !rulesUnreadable && name.isNotBlank() && ruleGroup.tree.children.isNotEmpty()
     val save = { viewModel.save(playlistId, onSave) }
@@ -115,7 +116,7 @@ fun SmartPlaylistEditorScreen(
                     }
                 },
                 actions = {
-                    TextButton(onClick = save, enabled = canSave) {
+                    TextButton(onClick = save, enabled = canSave && !saving) {
                         Text(stringResource(R.string.action_save))
                     }
                 },

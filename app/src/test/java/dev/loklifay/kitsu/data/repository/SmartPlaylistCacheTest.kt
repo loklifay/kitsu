@@ -5,6 +5,7 @@ import dev.loklifay.kitsu.data.local.ImmediateTransactions
 import dev.loklifay.kitsu.data.local.dao.PlaylistDao
 import dev.loklifay.kitsu.data.local.entity.PlaylistEntity
 import dev.loklifay.kitsu.data.local.entity.PlaylistTrackEntity
+import dev.loklifay.kitsu.domain.model.SmartPlaylistRuleGroup
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
@@ -17,7 +18,9 @@ import org.junit.jupiter.api.Test
 /** The DAO's raw query is stubbed; [SmartPlaylistQueryTest] covers what the rules' SQL selects. */
 class SmartPlaylistCacheTest {
 
-    private val dao = mockk<PlaylistDao>(relaxed = true)
+    private val dao = mockk<PlaylistDao>(relaxed = true) {
+        coEvery { existingTrackIds(any()) } answers { firstArg() }
+    }
     private val repository = PlaylistRepositoryImpl(dao, ImmediateTransactions, mockk(relaxed = true))
 
     private val rockRules = """
@@ -41,6 +44,34 @@ class SmartPlaylistCacheTest {
         assertEquals(listOf(12L, 10L), entries.captured.map { it.trackId })
         assertEquals(listOf(0, 1), entries.captured.map { it.position })
         assertEquals(listOf(12L, 10L), result)
+    }
+
+    @Test
+    fun `a track deleted after the rules were evaluated is left out of the stored result`() = runTest {
+        coEvery { dao.getByIdOnce(1) } returns smartPlaylist(1, rockRules)
+        coEvery { dao.querySmartIds(any()) } returns listOf(12L, 10L, 11L)
+        coEvery { dao.existingTrackIds(any()) } returns listOf(12L, 11L)
+        val entries = slot<List<PlaylistTrackEntity>>()
+
+        val result = repository.refreshSmartPlaylist(1)
+
+        coVerify { dao.replaceTracks(1, capture(entries)) }
+        assertEquals(listOf(12L, 11L), entries.captured.map { it.trackId })
+        assertEquals(listOf(0, 1), entries.captured.map { it.position })
+        assertEquals(listOf(12L, 11L), result)
+    }
+
+    @Test
+    fun `a new smart playlist stores only the evaluated tracks that are still in the library`() = runTest {
+        coEvery { dao.insert(any()) } returns 5L
+        coEvery { dao.querySmartIds(any()) } returns listOf(12L, 10L)
+        coEvery { dao.existingTrackIds(any()) } returns listOf(10L)
+        val entries = slot<List<PlaylistTrackEntity>>()
+
+        repository.createSmartPlaylist("Rock", SmartPlaylistRuleGroup())
+
+        coVerify { dao.replaceTracks(5, capture(entries)) }
+        assertEquals(listOf(10L), entries.captured.map { it.trackId })
     }
 
     @Test
