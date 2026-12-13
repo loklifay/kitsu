@@ -1,54 +1,31 @@
 package dev.loklifay.kitsu.ui.viewmodels
 
 import androidx.media3.common.MediaItem
-import dev.loklifay.kitsu.data.datastore.LyricsPreferences
-import dev.loklifay.kitsu.data.datastore.UserPreferencesRepository
-import dev.loklifay.kitsu.data.local.dao.LyricsOffsetDao
-import dev.loklifay.kitsu.data.local.dao.UserLyricsDao
 import dev.loklifay.kitsu.data.local.entity.UserLyricsEntity
 import dev.loklifay.kitsu.domain.model.PlaybackState
 import dev.loklifay.kitsu.domain.model.Track
-import dev.loklifay.kitsu.domain.repository.TrackRepository
 import dev.loklifay.kitsu.domain.service.CachedLyricsVersion
-import dev.loklifay.kitsu.domain.service.LocalLyrics
-import dev.loklifay.kitsu.domain.service.LyricsExport
-import dev.loklifay.kitsu.domain.service.LyricsParserService
 import dev.loklifay.kitsu.domain.service.LyricsResult
-import dev.loklifay.kitsu.domain.service.LyricsRomanizer
 import dev.loklifay.kitsu.domain.service.LyricsSearchResult
-import dev.loklifay.kitsu.domain.service.LyricsService
 import dev.loklifay.kitsu.domain.service.PickedLyrics
-import dev.loklifay.kitsu.domain.service.RelocatedFiles
 import dev.loklifay.kitsu.domain.service.Relocation
-import dev.loklifay.kitsu.domain.service.TrackLyricsResolver
-import dev.loklifay.kitsu.domain.service.UserLyrics
 import dev.loklifay.kitsu.service.LivePosition
-import dev.loklifay.kitsu.service.PlaybackManager
 import dev.loklifay.kitsu.service.QueueEntry
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
-import io.mockk.mockk
 import io.mockk.slot
 import io.mockk.verify
 import java.io.File
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.test.setMain
-import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
-import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 
 /**
@@ -56,65 +33,7 @@ import org.junit.jupiter.api.Test
  * `.lrc` bakes it in. A moved line becomes the track's own version, removed by undo.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
-class LyricsUserOffsetTest {
-
-    private val dispatcher = StandardTestDispatcher()
-    private val position = MutableStateFlow(POSITION_MS)
-    private val playback = MutableStateFlow(PlaybackState(currentTrack = TRACK))
-    private val playbackManager = mockk<PlaybackManager>(relaxed = true) {
-        every { playbackState } returns playback
-        every { positionMs } returns position
-        every { livePosition() } returns LivePosition(mediaId = "1", positionMs = POSITION_MS, isPlaying = true)
-    }
-    private val offsets = mockk<LyricsOffsetDao>(relaxed = true)
-    private val localLyrics = mockk<LocalLyrics> {
-        every { sidecar(any()) } returns null
-        every { readSidecar(any()) } answers { firstArg<File>().readText() }
-        every { embedded(any()) } returns null
-    }
-    private val lyricsExport = mockk<LyricsExport>()
-    private val parser = LyricsParserService()
-    private val lyricsService = mockk<LyricsService>(relaxed = true) {
-        coEvery { fetchLyrics(any(), any(), any(), any()) } returns LyricsResult(
-            syncedLyrics = "[00:10.00]Первая\n[00:10.00]First\n[00:20.00]Вторая\n[00:30.00]Третья",
-            provider = "lrclib",
-        )
-    }
-
-    /** `track_lyrics` as a map, so what the view model stores is what the resolver reads back. */
-    private val stored = mutableMapOf<Long, UserLyricsEntity>()
-    private val userLyricsDao = mockk<UserLyricsDao> {
-        coEvery { find(any()) } answers { stored[firstArg()] }
-        coEvery { save(any(), any(), any(), any()) } answers {
-            stored[firstArg()] = UserLyricsEntity(firstArg(), secondArg(), thirdArg(), arg(3))
-        }
-        coEvery { replace(any(), any(), any(), any()) } answers {
-            stored[firstArg()] = UserLyricsEntity(firstArg(), secondArg(), thirdArg(), arg(3))
-        }
-        coEvery { clear(any()) } answers { stored.remove(firstArg<Long>()) }
-        coEvery { clearIf(any(), any(), any()) } answers {
-            val row = stored[firstArg()]?.takeIf { it.lyrics == secondArg<String>() && it.timed == thirdArg<Boolean>() }
-            if (row == null) 0 else 1.also { stored.remove(row.trackId) }
-        }
-        coEvery { touch(any(), any()) } answers {
-            stored.computeIfPresent(firstArg()) { _, row -> row.copy(savedAt = secondArg()) }
-        }
-    }
-    private val userLyrics = UserLyrics(userLyricsDao, parser, { 0L }, dispatcher)
-    private val relocatedFiles = RelocatedFiles()
-    private val trackRepository = mockk<TrackRepository> {
-        coEvery { getByIds(listOf(TRACK.id)) } returns listOf(RENAMED_TRACK)
-    }
-
-    @BeforeEach
-    fun setUp() {
-        Dispatchers.setMain(dispatcher)
-    }
-
-    @AfterEach
-    fun tearDown() {
-        Dispatchers.resetMain()
-    }
+class LyricsUserOffsetTest : LyricsViewModelFixture() {
 
     @Test
     fun `holding a line and taking the whole text sets the offset by it`() = runTest(dispatcher) {
@@ -507,7 +426,7 @@ class LyricsUserOffsetTest {
         viewModel.exportLrc()
         testScheduler.advanceUntilIdle()
 
-        assertEquals(viewModel.lyricsLines.value, userLyrics.lines(TRACK.id))
+        assertTrue(userLyrics.holds(stored.getValue(TRACK.id), viewModel.lyricsLines.value))
         assertEquals(1_500L, viewModel.timing.offsetMs.value)
     }
 
@@ -529,7 +448,7 @@ class LyricsUserOffsetTest {
         testScheduler.advanceUntilIdle()
 
         assertEquals(30_100L, viewModel.lyricsLines.value[2].timestampMs)
-        assertEquals(viewModel.lyricsLines.value, userLyrics.lines(TRACK.id))
+        assertTrue(userLyrics.holds(stored.getValue(TRACK.id), viewModel.lyricsLines.value))
         assertEquals(LyricsSource.USER, viewModel.lyricsSource.value)
     }
 
@@ -570,33 +489,6 @@ class LyricsUserOffsetTest {
         coVerify(exactly = 0) { offsets.clear(NEXT_TRACK.id) }
     }
 
-    private fun TestScope.loaded(storedOffsetMs: Long?): LyricsViewModel {
-        coEvery { offsets.offsetOf(TRACK.id) } returns storedOffsetMs
-        val preferences = mockk<UserPreferencesRepository> {
-            every { lyricsPreferences } returns flowOf(LyricsPreferences())
-        }
-        val resolver = TrackLyricsResolver(userLyrics, localLyrics, lyricsService, parser, preferences, dispatcher)
-        val viewModel = LyricsViewModel(
-            playbackManager = playbackManager,
-            lyricsParser = parser,
-            lyricsService = lyricsService,
-            lyricsResolver = resolver,
-            lyricsExport = lyricsExport,
-            romanizer = LyricsRomanizer(null),
-            userLyrics = userLyrics,
-            relocatedFiles = relocatedFiles,
-            trackRepository = trackRepository,
-            offsets = offsets,
-            preferences = mockk(relaxed = true),
-            ioDispatcher = dispatcher,
-        )
-        // The view model only looks lyrics up, and follows the position, while somebody reads them.
-        backgroundScope.launch { viewModel.lyricsLines.collect {} }
-        backgroundScope.launch { viewModel.currentLineIndex.collect {} }
-        testScheduler.advanceUntilIdle()
-        return viewModel
-    }
-
     private fun queueOf(vararg tracks: Track): List<QueueEntry> = tracks.mapIndexed { index, track ->
         QueueEntry(MediaItem.Builder().setMediaId(track.id.toString()).build(), index)
     }
@@ -606,21 +498,5 @@ class LyricsUserOffsetTest {
         every { playbackManager.livePosition() } returns
             LivePosition(mediaId = track.id.toString(), positionMs = POSITION_MS, isPlaying = true)
         testScheduler.advanceUntilIdle()
-    }
-
-    private companion object {
-        const val POSITION_MS = 41_000L
-        val TRACK = Track(
-            id = 1,
-            title = "Track",
-            artist = "Artist",
-            duration = 180_000,
-            filePath = "/music/1.mp3",
-            fileName = "1.mp3",
-            fileSize = 1024,
-        )
-        val RENAMED_TRACK = TRACK.copy(filePath = "/music/Renamed.mp3", fileName = "Renamed.mp3")
-        val NEXT_TRACK = TRACK.copy(id = 2, filePath = "/music/2.mp3", fileName = "2.mp3")
-        val OTHER_TRACK = TRACK.copy(id = 3, filePath = "/music/3.mp3", fileName = "3.mp3")
     }
 }

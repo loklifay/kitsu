@@ -33,6 +33,7 @@ class TrimmedLyricsTest {
         coEvery { find(any()) } answers { stored[firstArg()] }
         coEvery { save(any(), any(), any(), any()) } answers {
             stored[firstArg()] = UserLyricsEntity(firstArg(), secondArg(), thirdArg(), arg(3))
+            true
         }
         coEvery { saveIf(any(), any(), any(), any(), any()) } coAnswers { callOriginal() }
         coEvery { clear(any()) } answers { stored.remove(firstArg<Long>()) }

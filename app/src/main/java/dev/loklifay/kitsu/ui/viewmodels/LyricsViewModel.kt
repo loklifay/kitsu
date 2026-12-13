@@ -17,6 +17,7 @@ import dev.loklifay.kitsu.di.IoDispatcher
 import dev.loklifay.kitsu.domain.model.ErrorCategory
 import dev.loklifay.kitsu.domain.model.PlaybackState
 import dev.loklifay.kitsu.domain.model.Track
+import dev.loklifay.kitsu.domain.model.isLibraryTrack
 import dev.loklifay.kitsu.domain.model.ownsFile
 import dev.loklifay.kitsu.domain.repository.TrackRepository
 import dev.loklifay.kitsu.domain.service.CachedLyricsVersion
@@ -42,19 +43,23 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
@@ -172,6 +177,10 @@ class LyricsViewModel @Inject constructor(
     private val _isPublishing = MutableStateFlow(false)
     val isPublishing: StateFlow<Boolean> = _isPublishing.asStateFlow()
 
+    /** The user's own version needs a library row; a stream or an opened file has none. */
+    private val _canEdit = MutableStateFlow(false)
+    val canEdit: StateFlow<Boolean> = _canEdit.asStateFlow()
+
     /** An `.lrc` goes beside the audio file, which a cue track shares with the rest of its image. */
     private val _canExportLrc = MutableStateFlow(false)
     val canExportLrc: StateFlow<Boolean> = _canExportLrc.asStateFlow()
@@ -241,6 +250,7 @@ class LyricsViewModel @Inject constructor(
     private var reloadPending = false
     private var lyricsJob: Job? = null
     private var searchJob: Job? = null
+    private val ownWrites = OwnLyricsWrites()
 
     /** The offset and the lines moved one by one; see [LyricsTiming]. */
     val timing = LyricsTiming(
@@ -280,16 +290,19 @@ class LyricsViewModel @Inject constructor(
     init {
         // Changes of the loaded track's own version by other writers: a trim, an undo, an import, the Wi-Fi API.
         viewModelScope.launch {
-            userLyrics.changes.collect { change ->
+            // Buffered: a full `changes` would block the write this waits for.
+            val changes = userLyrics.changes.filter { loadedTrack?.id == it.trackId }.buffer(Channel.UNLIMITED)
+            changes.collect { change ->
                 val trackId = change.trackId
-                if (loadedTrack?.id != trackId) return@collect
-                val stored = userLyrics.lines(trackId)
+                val stored = ownWrites.readSettled { userLyrics.stored(trackId) }
                 // The read suspends; a skip during it loads another track.
                 val track = loadedTrack?.takeIf { it.id == trackId } ?: return@collect
-                val outdated = if (stored != null) {
-                    stored != _lyricsLines.value || _lyricsSource.value != LyricsSource.USER
+                val own = userLyrics.read(stored)
+                val shownIsOwn = _lyricsSource.value == LyricsSource.USER
+                val outdated = if (stored != null && own != null) {
+                    !shownIsOwn || !userLyrics.holds(stored, _lyricsLines.value)
                 } else {
-                    _lyricsSource.value == LyricsSource.USER
+                    shownIsOwn
                 }
                 when {
                     !outdated && !change.withOffset -> Unit
@@ -299,9 +312,8 @@ class LyricsViewModel @Inject constructor(
 
                     !outdated -> timing.load(trackId)
 
-                    stored != null -> {
-                        _lyricsLines.value = stored
-                        _lyricsSource.value = LyricsSource.USER
+                    own != null -> {
+                        replaceText(own, LyricsSource.USER)
                         _newerLrc.value = false
                         if (change.withOffset) timing.load(trackId)
                     }
@@ -424,11 +436,14 @@ class LyricsViewModel @Inject constructor(
             try {
                 val before = _lyricsLines.value
                 val found = lyricsResolver.refreshOnline(track)?.takeIf { it.lines.isNotEmpty() }
-                found?.let(::show)
-                // An explicit online refresh replaces the user's version; the offset was set against the old text.
-                if (found != null && found.lines != before) {
-                    userLyrics.clear(track.id)
-                    timing.setOffset(0L)
+                if (found == null) return@launchLyricsWork
+                ownWrites.run {
+                    show(found)
+                    // An online refresh replaces the user's version, and the offset was set against the old text.
+                    if (found.lines != before) {
+                        userLyrics.clear(track.id)
+                        timing.setOffset(0L)
+                    }
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -467,11 +482,7 @@ class LyricsViewModel @Inject constructor(
 
     /** The opening lines of a result, stripped of timestamps, for its preview. */
     fun previewLines(result: LyricsSearchResult): List<String> {
-        val lines = when {
-            result.syncedLyrics != null -> lyricsParser.parseLrc(result.syncedLyrics)
-            result.plainLyrics != null -> lyricsParser.parsePlainText(result.plainLyrics)
-            else -> emptyList()
-        }
+        val lines = lyricsParser.linesOf(result.syncedLyrics, result.plainLyrics)
         return lines.map { it.text }.filter { it.isNotBlank() }.take(PREVIEW_LINES)
     }
 
@@ -488,9 +499,12 @@ class LyricsViewModel @Inject constructor(
                     result = result,
                 )
                 val before = snapshot().copy(cache = picked.replaced)
-                applyOnlineResult(picked.result.syncedLyrics, picked.result.plainLyrics)
-                userLyrics.clear(track.id)
-                timing.setOffset(0L)
+                val lines = lyricsParser.linesOf(picked.result.syncedLyrics, picked.result.plainLyrics)
+                ownWrites.run {
+                    replaceText(lines, if (lines.isEmpty()) LyricsSource.NONE else LyricsSource.ONLINE)
+                    userLyrics.clear(track.id)
+                    timing.setOffset(0L)
+                }
                 _searchResults.value = emptyList()
                 _editState.update { it.copy(isSearchOpen = false) }
                 _events.emit(LyricsEvent.Undoable(LyricsChange.Applied, before))
@@ -508,19 +522,15 @@ class LyricsViewModel @Inject constructor(
      */
     fun restore(snapshot: LyricsSnapshot) {
         val trackId = snapshot.trackId.takeIf { it > 0 } ?: return
-        if (loadedTrack?.id == trackId) {
-            _lyricsLines.value = snapshot.lines
-            _lyricsSource.value = snapshot.source
-            _canPublish.value = snapshot.canPublish
-            _currentLineIndex.value = -1
-        }
+        if (loadedTrack?.id == trackId) replaceText(snapshot.lines, snapshot.source, snapshot.canPublish)
         timing.setOffsetFor(trackId, snapshot.offsetMs)
-        viewModelScope.launch {
+        writeOwn {
             snapshot.cache?.let { lyricsService.restoreVersion(it) }
             if (snapshot.source == LyricsSource.USER) {
                 userLyrics.save(trackId, snapshot.lines)
             } else {
                 userLyrics.clear(trackId)
+                true
             }
         }
     }
@@ -532,7 +542,7 @@ class LyricsViewModel @Inject constructor(
         val before = snapshot()
         _newerLrc.value = false
         viewModelScope.launch {
-            userLyrics.clear(trackId)
+            ownWrites.run { userLyrics.clear(trackId) }
             _events.emit(LyricsEvent.Undoable(LyricsChange.Reverted, before))
         }
     }
@@ -544,19 +554,24 @@ class LyricsViewModel @Inject constructor(
         viewModelScope.launch { userLyrics.keep(trackId) }
     }
 
-    /** Empty text drops the user's own version, so the track falls back to its `.lrc`, tags or LRCLIB. */
+    /**
+     * Empty text drops the user's own version, so the track falls back to its `.lrc`, tags or LRCLIB.
+     * The editor stays open when the track has left the library.
+     */
     fun saveEditedLyrics() {
-        _canPublish.value = false
+        val trackId = loadedTrack?.id?.takeIf { _editState.value.isEditing } ?: return
         val lines = lyricsParser.parseEditedText(editText)
-        if (lines.isEmpty()) {
-            loadedTrack?.id?.let { trackId -> viewModelScope.launch { userLyrics.clear(trackId) } }
-        } else {
-            commitUserLines(lines)
-            timing.setOffset(0L)
+        writeOwn {
+            if (lines.isEmpty()) {
+                userLyrics.clear(trackId)
+            } else {
+                if (!userLyrics.save(trackId, lines)) return@writeOwn false
+                if (loadedTrack?.id == trackId) replaceText(lines, LyricsSource.USER)
+                timing.setOffsetFor(trackId, 0L)
+            }
+            closeEditor()
+            true
         }
-        editText = ""
-        originalEditText = ""
-        _editState.update { it.copy(isEditing = false) }
     }
 
     /**
@@ -579,10 +594,12 @@ class LyricsViewModel @Inject constructor(
                 // After a skip the shown lines are another track's, and this track's can no longer change here.
                 val loaded = loadedTrack?.id == track.id
                 if (!loaded || _lyricsLines.value == shown) {
-                    if (loaded && timing.offsetMs.value == offsetMs) _lyricsLines.value = lines
+                    if (loaded && offsetMs != 0L && timing.offsetMs.value == offsetMs) {
+                        replaceText(lines, _lyricsSource.value, _canPublish.value)
+                    }
                     timing.clearOffsetIf(track.id, offsetMs)
                 }
-                if (fromUserVersion) userLyrics.clearIfStill(track.id, shown)
+                if (fromUserVersion) ownWrites.run { userLyrics.clearIfStill(track.id, shown) }
             }
             _events.emit(if (writtenPath == null) LyricsEvent.ExportFailed else LyricsEvent.ExportSuccess)
         }
@@ -653,14 +670,12 @@ class LyricsViewModel @Inject constructor(
     @Suppress("TooGenericExceptionCaught") // an unreadable file or provider leaves the screen empty
     private fun loadLyricsForTrack(track: Track?) {
         _loadedTrack.value = track
-        _canExportLrc.value = track?.ownsFile == true
+        _canEdit.value = track?.isLibraryTrack == true
+        _canExportLrc.value = track != null && track.isLibraryTrack && track.ownsFile
         hasLoaded = true
         reloadPending = false
-        _lyricsLines.value = emptyList()
-        _currentLineIndex.value = -1
+        replaceText(emptyList(), LyricsSource.NONE)
         timing.forget()
-        _lyricsSource.value = LyricsSource.NONE
-        _canPublish.value = false
         _newerLrc.value = false
         if (track == null || track.filePath.isEmpty()) {
             lyricsJob?.cancel()
@@ -682,28 +697,24 @@ class LyricsViewModel @Inject constructor(
     }
 
     private fun show(resolved: ResolvedLyrics) {
-        _lyricsLines.value = resolved.lines
         // An answer with no lines (LRCLIB knows the track but holds no text) is not a source to name.
-        _lyricsSource.value = when {
+        val source = when {
             resolved.origin == LyricsOrigin.USER -> LyricsSource.USER
             resolved.lines.isEmpty() -> LyricsSource.NONE
             resolved.origin == LyricsOrigin.LOCAL_FILE -> LyricsSource.LOCAL_FILE
             resolved.origin == LyricsOrigin.EMBEDDED -> LyricsSource.EMBEDDED
             else -> LyricsSource.ONLINE
         }
-        _currentLineIndex.value = -1
+        replaceText(resolved.lines, source)
     }
 
-    private fun applyOnlineResult(syncedLyrics: String?, plainLyrics: String?) {
-        val lines = when {
-            syncedLyrics != null -> lyricsParser.parseLrc(syncedLyrics)
-            plainLyrics != null -> lyricsParser.parsePlainText(plainLyrics)
-            else -> emptyList()
-        }
+    /** Replaces the shown text and drops what was held or timed for publishing. */
+    private fun replaceText(lines: List<LyricsLine>, source: LyricsSource, canPublish: Boolean = false) {
+        _canPublish.value = canPublish
+        timing.release()
+        if (lines != _lyricsLines.value) _currentLineIndex.value = -1
         _lyricsLines.value = lines
-        _lyricsSource.value = if (lines.isEmpty()) LyricsSource.NONE else LyricsSource.ONLINE
-        _currentLineIndex.value = -1
-        _canPublish.value = false
+        _lyricsSource.value = source
     }
 
     /** Whether the position belongs to the loaded track, which an open editor keeps after a skip. */
@@ -726,8 +737,21 @@ class LyricsViewModel @Inject constructor(
         _lyricsLines.value = lines
         _lyricsSource.value = LyricsSource.USER
         val trackId = loadedTrack?.id ?: return
-        viewModelScope.launch { userLyrics.save(trackId, lines) }
+        writeOwn { userLyrics.save(trackId, lines) }
     }
+
+    /** Undispatched, so the write counts as under way as soon as the shown lines change. */
+    private fun writeOwn(write: suspend () -> Boolean) {
+        viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            if (!ownWrites.run(write)) _events.emit(LyricsEvent.NotSaved)
+        }
+    }
+}
+
+private fun LyricsParserService.linesOf(syncedLyrics: String?, plainLyrics: String?): List<LyricsLine> = when {
+    syncedLyrics != null -> parseLrc(syncedLyrics)
+    plainLyrics != null -> parsePlainText(plainLyrics)
+    else -> emptyList()
 }
 
 private fun sameQueuePlace(old: PlaybackState, new: PlaybackState): Boolean =
@@ -759,6 +783,9 @@ sealed interface LyricsChange {
 sealed interface LyricsEvent {
     data object ExportSuccess : LyricsEvent
     data object ExportFailed : LyricsEvent
+
+    /** The track has left the library. */
+    data object NotSaved : LyricsEvent
     data class Published(val outcome: PublishOutcome) : LyricsEvent
     data class Undoable(val change: LyricsChange, val before: LyricsSnapshot) : LyricsEvent
 }

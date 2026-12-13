@@ -115,7 +115,7 @@ class LyricsTiming(
      * offset, or by moving the line, alone or with everything after it.
      */
     fun retimeHeld(scope: RetimeScope) {
-        val held = _held.value ?: return
+        val held = heldInPlace() ?: return
         _held.value = null
         val before = snapshot()
         val change = when (scope) {
@@ -135,10 +135,18 @@ class LyricsTiming(
 
     /** Moves the held line alone by [deltaMs] and keeps it held, for steps by ear. */
     fun nudgeHeld(deltaMs: Long) {
-        val held = _held.value ?: return
+        val held = heldInPlace() ?: return
         val moved = lines.value.retimed(held.index, held.line.timestampMs + deltaMs, fromHere = false)
         commit(moved)
         _held.update { it?.copy(line = moved[held.index]) }
+    }
+
+    /** The held line while it is still in place in the text; null after the text changed. */
+    private fun heldInPlace(): HeldLine? {
+        val held = _held.value ?: return null
+        if (lines.value.getOrNull(held.index) == held.line) return held
+        release()
+        return null
     }
 }
 

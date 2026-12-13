@@ -7,15 +7,21 @@ import dev.loklifay.kitsu.data.local.KitsuDatabase
 import dev.loklifay.kitsu.data.local.entity.TrackEntity
 import java.io.File
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
+@OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
 class UserLyricsReplaceTest {
 
@@ -61,6 +67,25 @@ class UserLyricsReplaceTest {
         assertEquals(2_000L, database.lyricsOffsetDao().offsetOf(TRACK_ID))
     }
 
+    @Test
+    fun `a track that is not in the library saves nothing and announces nothing`() = runTest {
+        val lines = parser.parseLrc("[00:10.00] Строка")
+        val changes = mutableListOf<UserLyricsChange>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { userLyrics.changes.collect { changes += it } }
+        assertTrue(userLyrics.save(TRACK_ID, lines))
+        val previous = userLyrics.stored(TRACK_ID)
+        database.trackDao().deleteByIds(listOf(TRACK_ID))
+
+        for (id in listOf(TRACK_ID, OPENED_FILE_ID)) {
+            assertFalse(userLyrics.save(id, lines))
+            assertFalse(userLyrics.replace(id, lines))
+            assertFalse(userLyrics.saveIfStill(id, expected = null, lines))
+            userLyrics.restore(id, previous)
+            assertNull(userLyrics.stored(id))
+        }
+        assertEquals(listOf(UserLyricsChange(TRACK_ID)), changes)
+    }
+
     private fun track(id: Long) = TrackEntity(
         id = id,
         title = "Song $id",
@@ -74,6 +99,7 @@ class UserLyricsReplaceTest {
     private companion object {
         const val TRACK_ID = 1L
         const val OTHER_ID = 2L
+        const val OPENED_FILE_ID = -5L
         const val NOW_MS = 10_000L
     }
 }

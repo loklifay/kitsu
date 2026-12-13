@@ -1595,6 +1595,7 @@
     <string name="lyrics_export_lrc">Экспорт LRC</string>
     <string name="lyrics_export_success">Текст сохранён рядом с треком</string>
     <string name="lyrics_export_failed">Не удалось сохранить файл .lrc</string>
+    <string name="lyrics_not_saved">Трека больше нет в медиатеке, текст не сохранён</string>
     <string name="lyrics_publish">Опубликовать в LRCLIB</string>
     <string name="lyrics_publish_title">Опубликовать в LRCLIB?</string>
     <string name="lyrics_publish_message">Название, артист, альбом, длительность и синхронизированный текст уйдут в открытую базу LRCLIB, откуда их сможет взять любой. Перед отправкой телефон несколько секунд решает задачу защиты LRCLIB от спама.</string>

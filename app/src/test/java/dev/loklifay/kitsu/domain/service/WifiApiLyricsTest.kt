@@ -40,6 +40,7 @@ class WifiApiLyricsTest {
         coEvery { findIn(any()) } answers { firstArg<List<Long>>().mapNotNull { stored[it] } }
         coEvery { replace(any(), any(), any(), any()) } answers {
             stored[arg(0)] = UserLyricsEntity(arg(0), arg(1), arg(2), arg(3))
+            true
         }
         coEvery { clear(any()) } answers { stored.remove(firstArg<Long>()) }
     }
@@ -111,6 +112,17 @@ class WifiApiLyricsTest {
         assertEquals(listOf(ApiLyricsOutcome.Saved(LyricsState.SYNCED, "song.lrc")), outcome)
         assertTrue(stored.getValue(1).timed)
         assertTrue(File(folder, "song.lrc").readText().contains("Вторая"))
+    }
+
+    @Test
+    fun `a track deleted just before its text is stored is refused`() = runTest {
+        track(1, "song.mp3")
+        coEvery { userLyricsDao.replace(any(), any(), any(), any()) } returns false
+
+        val outcome = lyrics().write(listOf(ApiLyricsWrite(1, "[00:12.30] Первая")), saveLrc = true)
+
+        assertEquals(listOf(ApiLyricsOutcome.Refused(ApiErrorCode.NOT_FOUND)), outcome)
+        assertFalse(File(folder, "song.lrc").exists())
     }
 
     @Test

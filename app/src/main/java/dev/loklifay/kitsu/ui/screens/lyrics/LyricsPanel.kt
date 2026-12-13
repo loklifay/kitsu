@@ -84,6 +84,7 @@ fun LyricsPanel(
     val source by lyricsViewModel.lyricsSource.collectAsStateWithLifecycle()
     val display by lyricsViewModel.display.collectAsStateWithLifecycle()
     val canPublish by lyricsViewModel.canPublish.collectAsStateWithLifecycle()
+    val canEdit by lyricsViewModel.canEdit.collectAsStateWithLifecycle()
     val canExport by lyricsViewModel.canExportLrc.collectAsStateWithLifecycle()
     val isPublishing by lyricsViewModel.isPublishing.collectAsStateWithLifecycle()
     val shown by lyricsViewModel.shownLyrics.collectAsStateWithLifecycle()
@@ -97,6 +98,11 @@ fun LyricsPanel(
     val timed = remember(lines) { lines.isTimed() }
     // Until the derived lines catch up with a new text, the plain ones stand in for them.
     val shownLines = shown.lines.takeIf { shown.source === lines } ?: lines
+
+    // The dialog belongs to one text and closes with it.
+    LaunchedEffect(canPublish) {
+        if (!canPublish) showPublishDialog = false
+    }
 
     LyricsEvents(
         events = lyricsViewModel.events,
@@ -175,7 +181,7 @@ fun LyricsPanel(
                 lines.isEmpty() -> PanelEmptyState(
                     onSearchOnline = lyricsViewModel::searchOnline,
                     onPick = { edit(LyricsEditorMode.SEARCH) },
-                    onType = { edit(LyricsEditorMode.EDIT) },
+                    onType = { edit(LyricsEditorMode.EDIT) }.takeIf { canEdit },
                 )
 
                 else -> SyncedLyricsDisplay(
@@ -196,6 +202,7 @@ fun LyricsPanel(
     if (showMenu) {
         LyricsMenu(
             hasLines = lines.isNotEmpty(),
+            canEdit = canEdit,
             ownVersion = source == LyricsSource.USER,
             canExport = canExport,
             canPublish = canPublish,
@@ -238,6 +245,7 @@ fun LyricsPanel(
     heldLine?.let { held ->
         LyricsLineSheet(
             held = held,
+            canEdit = canEdit,
             onRetime = lyricsViewModel.timing::retimeHeld,
             onNudge = lyricsViewModel.timing::nudgeHeld,
             onDismiss = lyricsViewModel.timing::release,
@@ -280,6 +288,9 @@ internal fun LyricsEvents(events: Flow<LyricsEvent>, onUndo: (LyricsSnapshot) ->
                 LyricsEvent.ExportFailed ->
                     ToastManager.show(resources.getString(R.string.lyrics_export_failed), ToastType.ERROR)
 
+                LyricsEvent.NotSaved ->
+                    ToastManager.show(resources.getString(R.string.lyrics_not_saved), ToastType.ERROR)
+
                 is LyricsEvent.Undoable -> ToastManager.undoable(
                     message = when (val change = event.change) {
                         LyricsChange.Applied -> resources.getString(R.string.lyrics_applied)
@@ -314,7 +325,7 @@ internal fun LyricsEvents(events: Flow<LyricsEvent>, onUndo: (LyricsSnapshot) ->
 }
 
 @Composable
-private fun PanelEmptyState(onSearchOnline: () -> Unit, onPick: () -> Unit, onType: () -> Unit) {
+private fun PanelEmptyState(onSearchOnline: () -> Unit, onPick: () -> Unit, onType: (() -> Unit)?) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -350,12 +361,14 @@ private fun PanelEmptyState(onSearchOnline: () -> Unit, onPick: () -> Unit, onTy
                 icon = Lucide.drawable.lucide_ic_search,
                 primary = false,
             )
-            EmptyStateAction(
-                label = stringResource(R.string.lyrics_enter_manually),
-                onClick = onType,
-                icon = Lucide.drawable.lucide_ic_keyboard,
-                primary = false,
-            )
+            if (onType != null) {
+                EmptyStateAction(
+                    label = stringResource(R.string.lyrics_enter_manually),
+                    onClick = onType,
+                    icon = Lucide.drawable.lucide_ic_keyboard,
+                    primary = false,
+                )
+            }
         }
     }
 }
@@ -368,6 +381,7 @@ private data class LyricsExtras(val hasTranslation: Boolean, val canRomanize: Bo
 @Composable
 private fun LyricsMenu(
     hasLines: Boolean,
+    canEdit: Boolean,
     ownVersion: Boolean,
     canExport: Boolean,
     canPublish: Boolean,
@@ -471,26 +485,28 @@ private fun LyricsMenu(
                 onClick = { onAction(LyricsMenuAction.PICK) },
             )
         }
-        ActionGroup {
-            ActionRow(
-                lucide(Lucide.drawable.lucide_ic_pencil),
-                stringResource(R.string.lyrics_edit),
-                onClick = { onAction(LyricsMenuAction.EDIT) },
-            )
-            if (hasLines) {
+        if (canEdit) {
+            ActionGroup {
                 ActionRow(
-                    lucide(Lucide.drawable.lucide_ic_timer),
-                    stringResource(R.string.lyrics_sync),
-                    onClick = { onAction(LyricsMenuAction.SYNC) },
+                    lucide(Lucide.drawable.lucide_ic_pencil),
+                    stringResource(R.string.lyrics_edit),
+                    onClick = { onAction(LyricsMenuAction.EDIT) },
                 )
-            }
-            if (ownVersion) {
-                ActionRow(
-                    lucide(Lucide.drawable.lucide_ic_history),
-                    stringResource(R.string.lyrics_revert),
-                    subtitle = stringResource(R.string.lyrics_revert_hint),
-                    onClick = { onAction(LyricsMenuAction.REVERT) },
-                )
+                if (hasLines) {
+                    ActionRow(
+                        lucide(Lucide.drawable.lucide_ic_timer),
+                        stringResource(R.string.lyrics_sync),
+                        onClick = { onAction(LyricsMenuAction.SYNC) },
+                    )
+                }
+                if (ownVersion) {
+                    ActionRow(
+                        lucide(Lucide.drawable.lucide_ic_history),
+                        stringResource(R.string.lyrics_revert),
+                        subtitle = stringResource(R.string.lyrics_revert_hint),
+                        onClick = { onAction(LyricsMenuAction.REVERT) },
+                    )
+                }
             }
         }
         if (hasLines && (canExport || canPublish)) {

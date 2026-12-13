@@ -26,8 +26,15 @@ class UserLyrics @Inject constructor(
     val changes: SharedFlow<UserLyricsChange> = _changes.asSharedFlow()
 
     /** Null when the track has no version of its own; an empty version hides every other source. */
-    suspend fun lines(trackId: Long): List<LyricsLine>? =
-        stored(trackId)?.takeUnless { it.lyrics.isEmpty() && !it.timed }?.let(::linesOf)
+    suspend fun lines(trackId: Long): List<LyricsLine>? = read(stored(trackId))
+
+    /** [lines] of a row already loaded. */
+    fun read(stored: UserLyricsEntity?): List<LyricsLine>? =
+        stored?.takeUnless { it.lyrics.isEmpty() && !it.timed }?.let(::linesOf)
+
+    /** Whether saving [lines] gives [stored]. Stored times are rounded to hundredths. */
+    fun holds(stored: UserLyricsEntity, lines: List<LyricsLine>): Boolean =
+        store(lines) { text, timed -> text == stored.lyrics && timed == stored.timed } || linesOf(stored) == lines
 
     suspend fun stored(trackId: Long): UserLyricsEntity? = withContext(ioDispatcher) { dao.find(trackId) }
 
@@ -35,10 +42,16 @@ class UserLyrics @Inject constructor(
         trackIds.distinct().chunked(SQL_BIND_CHUNK).flatMap { dao.findIn(it) }.associateBy { it.trackId }
     }
 
-    /** Empty [lines] are stored as an empty timed version; an empty untimed row is a blank edit and counts as none. */
-    suspend fun save(trackId: Long, lines: List<LyricsLine>) {
-        withContext(ioDispatcher) { store(lines) { text, timed -> dao.save(trackId, text, timed, clock.nowMs()) } }
-        _changes.emit(UserLyricsChange(trackId))
+    /**
+     * False when the track is not in the library.
+     * Empty [lines] are stored as an empty timed version; an empty untimed row counts as none.
+     */
+    suspend fun save(trackId: Long, lines: List<LyricsLine>): Boolean {
+        val saved = withContext(ioDispatcher) {
+            store(lines) { text, timed -> dao.save(trackId, text, timed, clock.nowMs()) }
+        }
+        if (saved) _changes.emit(UserLyricsChange(trackId))
+        return saved
     }
 
     /** [save] only while the track's own version is still [expected]. */
@@ -51,9 +64,12 @@ class UserLyrics @Inject constructor(
     }
 
     /** [save] for a text that replaces the shown one; clears the lyrics offset. */
-    suspend fun replace(trackId: Long, lines: List<LyricsLine>) {
-        withContext(ioDispatcher) { store(lines) { text, timed -> dao.replace(trackId, text, timed, clock.nowMs()) } }
-        _changes.emit(UserLyricsChange(trackId, withOffset = true))
+    suspend fun replace(trackId: Long, lines: List<LyricsLine>): Boolean {
+        val saved = withContext(ioDispatcher) {
+            store(lines) { text, timed -> dao.replace(trackId, text, timed, clock.nowMs()) }
+        }
+        if (saved) _changes.emit(UserLyricsChange(trackId, withOffset = true))
+        return saved
     }
 
     private inline fun <T> store(lines: List<LyricsLine>, write: (text: String, timed: Boolean) -> T): T {
@@ -68,14 +84,15 @@ class UserLyrics @Inject constructor(
 
     /** Puts back exactly what [previous] held, or nothing when the track had no version of its own. */
     suspend fun restore(trackId: Long, previous: UserLyricsEntity?) {
-        withContext(ioDispatcher) {
+        val restored = withContext(ioDispatcher) {
             if (previous == null) {
                 dao.clear(trackId)
+                true
             } else {
                 dao.save(trackId, previous.lyrics, previous.timed, previous.savedAt)
             }
         }
-        _changes.emit(UserLyricsChange(trackId))
+        if (restored) _changes.emit(UserLyricsChange(trackId))
     }
 
     suspend fun clear(trackId: Long) {
@@ -86,7 +103,7 @@ class UserLyrics @Inject constructor(
     /** Drops the track's version only while it still holds [lines]: one saved since stays. */
     suspend fun clearIfStill(trackId: Long, lines: List<LyricsLine>) {
         val cleared = withContext(ioDispatcher) {
-            val stored = dao.find(trackId)?.takeIf { linesOf(it) == lines } ?: return@withContext 0
+            val stored = dao.find(trackId)?.takeIf { holds(it, lines) } ?: return@withContext 0
             dao.clearIf(trackId, stored.lyrics, stored.timed)
         }
         if (cleared > 0) _changes.emit(UserLyricsChange(trackId))

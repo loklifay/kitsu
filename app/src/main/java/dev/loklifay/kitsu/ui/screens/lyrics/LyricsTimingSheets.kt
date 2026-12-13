@@ -67,10 +67,14 @@ internal fun LyricsOffsetSheet(offsetMs: Long, onNudge: (Long) -> Unit, onReset:
     }
 }
 
-/** Tenth-second steps apply to the one line and keep the sheet open. */
+/**
+ * Tenth-second steps apply to one line and keep the sheet open.
+ * Without [canEdit] only the whole text moves: moved lines need the user's own version.
+ */
 @Composable
 internal fun LyricsLineSheet(
     held: HeldLine,
+    canEdit: Boolean,
     onRetime: (RetimeScope) -> Unit,
     onNudge: (Long) -> Unit,
     onDismiss: () -> Unit,
@@ -87,7 +91,7 @@ internal fun LyricsLineSheet(
                 icon = lucide(Lucide.drawable.lucide_ic_chevron_right),
                 label = stringResource(R.string.lyrics_offset_step_later, seconds(FINE_STEP_MS)),
             ) { onNudge(FINE_STEP_MS) },
-        ),
+        ).takeIf { canEdit }.orEmpty(),
     ) {
         ActionGroup {
             ActionRow(
@@ -96,18 +100,20 @@ internal fun LyricsLineSheet(
                 subtitle = stringResource(R.string.lyrics_retime_whole_hint),
                 onClick = { onRetime(RetimeScope.WHOLE_TEXT) },
             )
-            ActionRow(
-                lucide(Lucide.drawable.lucide_ic_list_end),
-                stringResource(R.string.lyrics_retime_from_here),
-                subtitle = stringResource(R.string.lyrics_retime_from_here_hint),
-                onClick = { onRetime(RetimeScope.FROM_HERE) },
-            )
-            ActionRow(
-                lucide(Lucide.drawable.lucide_ic_text_cursor_input),
-                stringResource(R.string.lyrics_retime_line),
-                subtitle = stringResource(R.string.lyrics_retime_line_hint),
-                onClick = { onRetime(RetimeScope.ONLY_LINE) },
-            )
+            if (canEdit) {
+                ActionRow(
+                    lucide(Lucide.drawable.lucide_ic_list_end),
+                    stringResource(R.string.lyrics_retime_from_here),
+                    subtitle = stringResource(R.string.lyrics_retime_from_here_hint),
+                    onClick = { onRetime(RetimeScope.FROM_HERE) },
+                )
+                ActionRow(
+                    lucide(Lucide.drawable.lucide_ic_text_cursor_input),
+                    stringResource(R.string.lyrics_retime_line),
+                    subtitle = stringResource(R.string.lyrics_retime_line_hint),
+                    onClick = { onRetime(RetimeScope.ONLY_LINE) },
+                )
+            }
         }
     }
 }

@@ -1553,6 +1553,7 @@
     <string name="lyrics_export_lrc">Export LRC</string>
     <string name="lyrics_export_success">Lyrics saved next to the track</string>
     <string name="lyrics_export_failed">Could not save the .lrc file</string>
+    <string name="lyrics_not_saved">The track is no longer in the library, so its lyrics were not saved</string>
     <string name="lyrics_publish">Publish to LRCLIB</string>
     <string name="lyrics_publish_title">Publish to LRCLIB?</string>
     <string name="lyrics_publish_message">The title, artist, album, length and the synced lyrics go to the open LRCLIB database, where anyone can use them. Before sending, the phone spends a few seconds on LRCLIB\'s anti-spam task.</string>

@@ -159,8 +159,8 @@ class WifiApiLyrics @Inject constructor(
         }
     }
 
-    private suspend fun save(trackId: Long, lines: List<LyricsLine>, saveLrc: Boolean): ApiLyricsOutcome.Saved {
-        userLyrics.replace(trackId, lines)
+    private suspend fun save(trackId: Long, lines: List<LyricsLine>, saveLrc: Boolean): ApiLyricsOutcome {
+        if (!userLyrics.replace(trackId, lines)) return ApiLyricsOutcome.Refused(ApiErrorCode.NOT_FOUND)
         val synced = lines.isTimed()
         val lrcFile = if (saveLrc && synced) {
             lyricsExport.write(trackId, parser.generateLrc(lines))?.let { File(it).name }

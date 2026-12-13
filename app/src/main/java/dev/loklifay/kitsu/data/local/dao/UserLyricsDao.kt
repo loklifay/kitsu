@@ -17,14 +17,18 @@ interface UserLyricsDao {
     @Query("SELECT * FROM track_lyrics WHERE track_id IN (:trackIds)")
     suspend fun findIn(trackIds: List<Long>): List<UserLyricsEntity>
 
-    /** Selected through `tracks`, so a track deleted meanwhile is not written. */
+    /** Selects through `tracks`, so a deleted track is not written; returns -1 then. */
     @Query(
         """
         INSERT OR REPLACE INTO track_lyrics (track_id, lyrics, timed, saved_at)
         SELECT id, :lyrics, :timed, :savedAt FROM tracks WHERE id = :trackId
     """,
     )
-    suspend fun save(trackId: Long, lyrics: String, timed: Boolean, savedAt: Long)
+    suspend fun insertForTrack(trackId: Long, lyrics: String, timed: Boolean, savedAt: Long): Long
+
+    /** False when `tracks` holds no such row. */
+    suspend fun save(trackId: Long, lyrics: String, timed: Boolean, savedAt: Long): Boolean =
+        insertForTrack(trackId, lyrics, timed, savedAt) != NOT_INSERTED
 
     /** [save] while the stored text, or its absence, is still [expected]; false otherwise. */
     @Transaction
@@ -37,8 +41,7 @@ interface UserLyricsDao {
     ): Boolean {
         val current = find(trackId)
         if (current?.lyrics != expected?.lyrics || current?.timed != expected?.timed) return false
-        save(trackId, lyrics, timed, savedAt)
-        return true
+        return save(trackId, lyrics, timed, savedAt)
     }
 
     @Query("DELETE FROM lyrics_offsets WHERE track_id = :trackId")
@@ -46,9 +49,9 @@ interface UserLyricsDao {
 
     /** [save] of another text; clears the offset, which was set against the old one. */
     @Transaction
-    suspend fun replace(trackId: Long, lyrics: String, timed: Boolean, savedAt: Long) {
-        save(trackId, lyrics, timed, savedAt)
+    suspend fun replace(trackId: Long, lyrics: String, timed: Boolean, savedAt: Long): Boolean {
         clearOffset(trackId)
+        return save(trackId, lyrics, timed, savedAt)
     }
 
     @Query("UPDATE track_lyrics SET saved_at = :savedAt WHERE track_id = :trackId")
@@ -67,4 +70,8 @@ interface UserLyricsDao {
     /** A restore never replaces a version already made on this device; -1 for each row kept out. */
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertMissing(rows: List<UserLyricsEntity>): List<Long>
+
+    private companion object {
+        const val NOT_INSERTED = -1L
+    }
 }
