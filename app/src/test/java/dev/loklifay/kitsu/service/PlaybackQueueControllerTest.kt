@@ -630,6 +630,46 @@ class PlaybackQueueControllerTest {
         assertEquals(listOf(listOf("1"), listOf("2")), added.map { it.ids() })
     }
 
+    @Test
+    fun `a play with nothing readable leaves the queue its source and its long lists`() {
+        every { externalMedia.isAccessible(any()) } returns false
+
+        queue.playTracks(tracks(1), source = PlaybackSource.playlist(5L))
+        scheduler.advanceUntilIdle()
+        queue.playIds(LongArray(LONG_LIST) { it + 1L }, source = PlaybackSource.playlist(6L))
+        scheduler.advanceUntilIdle()
+
+        verify(exactly = 0) { browser.setMediaItems(any(), any(), any()) }
+        coVerify(exactly = 0) { sources.clearSourceLists(any()) }
+        coVerify(exactly = 0) { queues.saveSource(any(), any()) }
+        assertEquals(PlaybackSource.Library, queue.playbackSource.value)
+    }
+
+    @Test
+    fun `an opened file leaves the stored queue its source and its long lists`() {
+        every { externalMedia.takeReadPermission(any()) } returns Unit
+        every { externalMedia.isAccessible(any()) } returns true
+        every { externalMedia.parseUri(any()) } returns tracks(1).single().copy(id = -1L)
+
+        queue.playUris(listOf(Uri.parse("content://shared/1")))
+        scheduler.advanceUntilIdle()
+
+        verify { browser.setMediaItems(any(), 0, 0L) }
+        coVerify(exactly = 0) { sources.clearSourceLists(any()) }
+        coVerify(exactly = 0) { queues.saveSource(any(), any()) }
+    }
+
+    @Test
+    fun `a library list played after an opened file is stored as the source`() {
+        every { externalMedia.isAccessible(any()) } returns true
+
+        queue.playTracks(tracks(1), source = PlaybackSource.Library)
+        scheduler.advanceUntilIdle()
+
+        coVerify { queues.saveSource(FIRST_QUEUE, PlaybackSource.Library.encode()) }
+        coVerify { sources.clearSourceLists(FIRST_QUEUE) }
+    }
+
     /** Commands sent to the session from here on, with their arguments. */
     private fun capturedCommands(): List<Pair<String, Bundle>> {
         val sent = mutableListOf<Pair<String, Bundle>>()

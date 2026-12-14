@@ -14,6 +14,7 @@ import dev.loklifay.kitsu.domain.model.RadioStation
 import dev.loklifay.kitsu.domain.model.Track
 import dev.loklifay.kitsu.domain.model.inIdOrder
 import dev.loklifay.kitsu.domain.model.indexOfEntry
+import dev.loklifay.kitsu.domain.model.isLibraryTrack
 import dev.loklifay.kitsu.service.MediaItemMapper.toMediaItem
 import dev.loklifay.kitsu.service.MediaItemMapper.toRadioMediaItem
 import dev.loklifay.kitsu.util.Constants
@@ -151,12 +152,12 @@ class PlaybackQueueController(
                 startTracks(ctrl, tracks, start, PlaybackSource.Library)
                 return@replaceConnected
             }
-            setPlaybackSource(PlaybackSource.Library)
+            _playbackSource.value = PlaybackSource.Library
             val label = unknownArtist()
             startAlone(ctrl, first, label)
             val tracks = withContext(ioDispatcher) { uris.indices.map { if (it == start) first else parse(it) } }
             fillAround(ctrl, tracks, start, label)
-            settle(tracks)
+            reportMissingFiles(tracks)
         }
     }
 
@@ -194,10 +195,16 @@ class PlaybackQueueController(
     }
 
     private suspend fun startTracks(ctrl: MediaBrowser, tracks: List<Track>, startIndex: Int, source: PlaybackSource) {
-        setPlaybackSource(source)
         val label = unknownArtist()
         val start = withContext(ioDispatcher) {
             firstReadableIndex(tracks, startIndex.coerceIn(0, tracks.lastIndex))
+        }
+        // Opened files play over the stored queue, which keeps its source and lists.
+        val replacesStoredQueue = start != null && tracks.any { it.isLibraryTrack }
+        if (replacesStoredQueue) {
+            setPlaybackSource(source)
+        } else if (start != null) {
+            _playbackSource.value = source
         }
         if (start != null && isCasting()) {
             // A Cast receiver ignores items added before it has reported on the load, so the
@@ -210,19 +217,15 @@ class PlaybackQueueController(
             startAlone(ctrl, tracks[start], label)
             fillAround(ctrl, tracks, start, label)
         }
-        settle(tracks)
+        // A queue held whole in the player has no source lists.
+        if (replacesStoredQueue) sources.clearSourceLists(queues.activeQueueId())
+        reportMissingFiles(tracks)
     }
 
     private fun startAlone(ctrl: MediaBrowser, track: Track, label: String) {
         ctrl.setMediaItems(listOf(track.toMediaItem(label)), 0, 0L)
         ctrl.prepare()
         ctrl.play()
-    }
-
-    /** A queue held in the player whole has no source lists left, and its gone files are marked. */
-    private suspend fun settle(tracks: List<Track>) {
-        sources.clearSourceLists(queues.activeQueueId())
-        reportMissingFiles(tracks)
     }
 
     /**
@@ -247,8 +250,7 @@ class PlaybackQueueController(
     ) {
         val start = startIndex.coerceIn(0, ids.lastIndex)
         if (ids.size > SourceListHead.DIRECT_LIMIT) {
-            setPlaybackSource(source)
-            sourceList.play(ctrl, ids, start, startTrack, source)
+            if (sourceList.play(ctrl, ids, start, startTrack, source)) setPlaybackSource(source)
             return
         }
         val order = ids.asList()
@@ -309,7 +311,7 @@ class PlaybackQueueController(
             scope.launch { events.emit(PlaybackEvent.PlayerUnavailable) }
             return
         }
-        setPlaybackSource(PlaybackSource.Library)
+        _playbackSource.value = PlaybackSource.Library
         cancelReplacement()
         ctrl.setMediaItems(listOf(station.toRadioMediaItem()), 0, 0L)
         ctrl.prepare()
@@ -320,8 +322,8 @@ class PlaybackQueueController(
         playTracks(listOf(track), 0, source)
     }
 
-    fun setPlaybackSource(source: PlaybackSource) {
-        if (_playbackSource.value == source) return
+    /** Written even when unchanged: an opened file or a station shows a source it does not store. */
+    private fun setPlaybackSource(source: PlaybackSource) {
         _playbackSource.value = source
         scope.launch {
             queues.saveSource(queues.activeQueueId(), source.encode())

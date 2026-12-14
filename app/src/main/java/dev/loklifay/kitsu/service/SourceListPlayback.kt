@@ -43,15 +43,22 @@ class SourceListPlayback(
         queues.observeActiveQueueId().flatMapLatest(sources::observeSourceListWindows)
 
     /**
-     * Missing files are not swept up front: a hundred thousand stats would outlast the tap, and the
-     * service steps over a file that will not open. Runs as the controller's replacement, which a newer one cancels.
+     * Missing files are not checked up front: the service skips a file that does not open.
+     * False when no file near [start] opens and nothing changed.
      */
-    suspend fun play(ctrl: MediaBrowser, ids: LongArray, start: Int, startTrack: Track?, source: PlaybackSource) {
-        val item = head.write(ids, start, startTrack, source) ?: return
+    suspend fun play(
+        ctrl: MediaBrowser,
+        ids: LongArray,
+        start: Int,
+        startTrack: Track?,
+        source: PlaybackSource,
+    ): Boolean {
+        val item = head.write(ids, start, startTrack, source) ?: return false
         ctrl.setMediaItems(listOf(item), 0, 0L)
         ctrl.prepare()
         ctrl.play()
         ctrl.sendCustomCommand(SessionCommand(Constants.CUSTOM_ACTION_QUEUE_SOURCE, Bundle.EMPTY), Bundle.EMPTY)
+        return true
     }
 
     /**
