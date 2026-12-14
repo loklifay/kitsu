@@ -7,6 +7,8 @@ import dev.loklifay.kitsu.data.datastore.IntegrationPreferences
 import dev.loklifay.kitsu.data.datastore.UserPreferencesRepository
 import dev.loklifay.kitsu.data.local.entity.TrackEntity
 import dev.loklifay.kitsu.data.local.entity.toDomain
+import dev.loklifay.kitsu.domain.model.MatchSource
+import dev.loklifay.kitsu.domain.model.TrackMatch
 import dev.loklifay.kitsu.domain.model.TrackOrder
 import dev.loklifay.kitsu.domain.repository.ComposerWithCount
 import dev.loklifay.kitsu.domain.repository.TrackOrderRepository
@@ -70,5 +72,20 @@ class BrowseSearchTest {
         assertEquals(listOf("3", "4"), rows.map { it.mediaId })
         coVerify(exactly = 1) { trackOrders.rows(any()) }
         verify(exactly = 0) { trackRepository.getTracksByComposer(any()) }
+    }
+
+    @Test
+    fun `a cached search hands out its tracks as they are now`() = runTest {
+        val found = listOf(track(1), track(2), track(3)).map { TrackMatch(it, MatchSource.EXACT) }
+        every { trackRepository.searchMatches("song", any()) } returns flowOf(found)
+        search.count("song")
+        coEvery { trackOrders.rows(listOf(1L, 2L, 3L)) } returns
+            listOf(track(2).copy(isHidden = true), track(1).copy(filePath = "/music/renamed.mp3"))
+
+        val tracks = search.tracks(checkNotNull(search.hits("song")).ids.asList())
+
+        assertEquals(listOf("/music/renamed.mp3"), tracks.map { it.filePath })
+        assertEquals(listOf("1"), search.rows("song", page = 0, pageSize = 10).map { it.mediaId })
+        verify(exactly = 1) { trackRepository.searchMatches("song", any()) }
     }
 }

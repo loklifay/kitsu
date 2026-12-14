@@ -7,13 +7,13 @@ import dev.loklifay.kitsu.data.repository.QueueRepository
 import dev.loklifay.kitsu.data.repository.QueueSourceRepository
 import dev.loklifay.kitsu.di.IoDispatcher
 import dev.loklifay.kitsu.domain.model.PlaybackSource
-import dev.loklifay.kitsu.domain.model.inIdOrder
 import dev.loklifay.kitsu.domain.repository.TrackOrderRepository
 import dev.loklifay.kitsu.service.ExternalMediaResolver
 import dev.loklifay.kitsu.service.SourceListHead
 import dev.loklifay.kitsu.service.playback.QueueSourceFeeder
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
 /** The queue a car's "play …" asks for; a long composer goes in as the queue's source list, as in the app. */
@@ -34,22 +34,25 @@ class SpokenPlayback @Inject constructor(
     /** Call on the main thread: a long list restarts the feeder's walk. */
     suspend fun items(query: String): List<MediaItem> = when (val hits = search.hits(query)) {
         null -> emptyList()
-        is BrowseSearch.Hits.Matches -> withContext(ioDispatcher) { hits.tracks.map(queueItems::of) }
+        is BrowseSearch.Hits.Matches -> queued(hits.ids)
         is BrowseSearch.Hits.Composer -> composer(hits)
     }
 
     private suspend fun composer(hits: BrowseSearch.Hits.Composer): List<MediaItem> {
         val source = PlaybackSource.composer(hits.name)
-        val ids = hits.ids
+        // The cached search can be stale, and a long list is queued as ids.
+        val ids = trackOrders.observeComposer(hits.name).first().ids
         val items = if (ids.size > SourceListHead.DIRECT_LIMIT) {
             val item = head.write(ids, start = 0, startTrack = null, source) ?: return emptyList()
             feeder.sourceChanged()
             listOf(item)
         } else {
-            val order = ids.asList()
-            withContext(ioDispatcher) { trackOrders.rows(order).inIdOrder(order).map(queueItems::of) }
+            queued(ids)
         }
         if (items.isNotEmpty()) queues.saveSource(queues.activeQueueId(), source.encode())
         return items
     }
+
+    private suspend fun queued(ids: LongArray): List<MediaItem> =
+        withContext(ioDispatcher) { search.tracks(ids.asList()).map(queueItems::of) }
 }

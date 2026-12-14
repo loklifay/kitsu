@@ -12,8 +12,10 @@ import dev.loklifay.kitsu.data.local.entity.TrackEntity
 import dev.loklifay.kitsu.data.local.entity.toDomain
 import dev.loklifay.kitsu.data.repository.QueueRepository
 import dev.loklifay.kitsu.data.repository.QueueSourceRepository
+import dev.loklifay.kitsu.domain.model.MatchSource
 import dev.loklifay.kitsu.domain.model.PlaybackSource
 import dev.loklifay.kitsu.domain.model.Track
+import dev.loklifay.kitsu.domain.model.TrackMatch
 import dev.loklifay.kitsu.domain.model.TrackOrder
 import dev.loklifay.kitsu.domain.repository.ComposerWithCount
 import dev.loklifay.kitsu.domain.repository.TrackOrderRepository
@@ -23,6 +25,7 @@ import dev.loklifay.kitsu.service.SourceListHead
 import dev.loklifay.kitsu.service.playback.QueueSourceFeeder
 import dev.loklifay.kitsu.service.sourceGeneration
 import dev.loklifay.kitsu.service.sourcePosition
+import dev.loklifay.kitsu.util.Constants
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -131,6 +134,17 @@ class SpokenPlaybackTest {
         assertEquals(listOf("3", "1", "2"), items.map { it.mediaId })
         coVerify(exactly = 0) { sources.replaceSourceLists(any(), any(), any(), any()) }
         verify(exactly = 0) { trackRepository.getTracksByComposer(any()) }
+    }
+
+    @Test
+    fun `a spoken song plays from where its file is now`() = runTest {
+        every { trackRepository.getComposersWithCount() } returns flowOf(emptyList())
+        every { trackRepository.searchMatches("song", any()) } returns
+            flowOf(listOf(TrackMatch(track(3).copy(filePath = "/music/old.mp3"), MatchSource.EXACT)))
+
+        val items = spoken.items("song")
+
+        assertEquals("/music/3.mp3", items.single().mediaMetadata.extras?.getString(Constants.EXTRA_FILE_PATH))
     }
 
     private companion object {
