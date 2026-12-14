@@ -174,5 +174,72 @@ class CastQueueFeederTest {
         verify(exactly = 0) { remote.addMediaItems(any()) }
     }
 
+    @Test
+    fun `a queue taken back halfway is whole, with the playing track where it was`() {
+        val window = feeder.window(queue, startIndex = 600)
+        receiverState = Player.STATE_READY
+        receiverCount = window.items.size
+        feeder.onEvents(remote, events())
+
+        val back = feeder.whole(window.items, window.startIndex)
+
+        assertEquals(queue.map { it.mediaId }, back.items.map { it.mediaId })
+        assertEquals("600", back.items[back.startIndex].mediaId)
+    }
+
+    @Test
+    fun `a chunk that has landed is not laid twice`() {
+        val window = feeder.window(queue, startIndex = 0)
+        receiverState = Player.STATE_READY
+        receiverCount = window.items.size
+        feeder.onEvents(remote, events())
+
+        val back = feeder.whole(queue.take(400), currentIndex = 3)
+
+        assertEquals(queue.map { it.mediaId }, back.items.map { it.mediaId })
+        assertEquals(3, back.startIndex)
+    }
+
+    @Test
+    fun `a queue taken back before the receiver answered is the one it was asked to load`() {
+        feeder.window(queue.take(150), startIndex = 40, positionMs = 90_000L)
+
+        val back = feeder.whole(emptyList(), currentIndex = 0)
+
+        assertEquals(150, back.items.size)
+        assertEquals(40, back.startIndex)
+        assertEquals(90_000L, back.positionMs)
+    }
+
+    @Test
+    fun `a track removed while a chunk is in flight does not hold the rest back`() {
+        feeder.window(queue, startIndex = 0)
+        receiverState = Player.STATE_READY
+        receiverCount = CastQueueFeeder.WINDOW_SIZE
+        feeder.onEvents(remote, events())
+
+        receiverCount -= 1
+        feeder.onEvents(remote, events())
+        receiverCount += CastQueueFeeder.CHUNK_SIZE
+        feeder.onEvents(remote, events())
+
+        verify { remote.addMediaItems(queue.subList(400, 600)) }
+    }
+
+    @Test
+    fun `a queue cleared on the receiver gets nothing more of itself`() {
+        feeder.window(queue, startIndex = 0)
+        receiverState = Player.STATE_READY
+        receiverCount = CastQueueFeeder.WINDOW_SIZE
+        feeder.onEvents(remote, events())
+
+        receiverCount = 0
+        feeder.onEvents(remote, events())
+        receiverCount = CastQueueFeeder.WINDOW_SIZE
+        feeder.onEvents(remote, events())
+
+        verify(exactly = 1) { remote.addMediaItems(any()) }
+    }
+
     private fun events() = Player.Events(FlagSet.Builder().add(Player.EVENT_TIMELINE_CHANGED).build())
 }

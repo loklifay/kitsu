@@ -110,16 +110,26 @@ class CastCoordinator @Inject constructor(
         return feeder.addition(items)
     }
 
-    /** The receiver gets the queue as a window; its position is in the file's time, so clips are mapped both ways. */
+    /**
+     * The receiver gets the queue as a window and returns it whole.
+     * Its position is in the file's time, so clips are mapped both ways.
+     */
     private fun transfer(from: Player, to: Player) {
         val feeder = feeder
         if (feeder == null || to !== remotePlayer) {
             feeder?.clear()
-            CastPlayer.TransferCallback.DEFAULT.transferState(TrackTimePlayer(from), to)
+            val received = List(from.mediaItemCount, from::getMediaItemAt)
+            val queue = feeder?.whole(received, from.currentMediaItemIndex)
+                ?: CastWindow(received, from.currentMediaItemIndex)
+            CastPlayer.TransferCallback.DEFAULT.transferState(ReturningPlayer(from, queue), to)
             return
         }
         val state = PlayerTransferState.fromPlayer(from)
-        val window = feeder.window(state.mediaItems, state.currentMediaItemIndex.coerceAtLeast(0))
+        val window = feeder.window(
+            state.mediaItems,
+            state.currentMediaItemIndex.coerceAtLeast(0),
+            state.currentPosition,
+        )
         val clip = window.items.getOrNull(window.startIndex)?.let(ClipSpan::of)
         state.buildUpon()
             .setMediaItems(window.items)
@@ -129,8 +139,15 @@ class CastCoordinator @Inject constructor(
             .setToPlayer(to)
     }
 
-    /** The receiver as the default transfer reads it, with the position in the playing item's own time. */
-    private class TrackTimePlayer(private val receiver: Player) : ForwardingPlayer(receiver) {
+    /** The receiver with the whole [queue] and the position in the item's own time. */
+    private class ReturningPlayer(private val receiver: Player, private val queue: CastWindow) :
+        ForwardingPlayer(receiver) {
+        override fun getMediaItemCount(): Int = queue.items.size
+
+        override fun getMediaItemAt(index: Int): MediaItem = queue.items[index]
+
+        override fun getCurrentMediaItemIndex(): Int = queue.startIndex
+
         override fun getCurrentPosition(): Long {
             val positionMs = receiver.currentPosition
             return receiverClip(receiver.currentTimeline, receiver.currentMediaItemIndex)
