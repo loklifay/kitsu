@@ -1,5 +1,6 @@
 package dev.loklifay.kitsu.service.playback
 
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
@@ -24,8 +25,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * What happens when the queue runs out: a shuffled queue reshuffles and plays on, and otherwise
- * "autoplay similar" appends tracks that share the genre, or failing that, the artist.
+ * When the queue runs out, a shuffled queue reshuffles and plays on.
+ * Otherwise "autoplay similar" continues with tracks of the same genre, or else of the same artist.
  */
 @UnstableApi
 @ServiceScoped
@@ -108,7 +109,11 @@ class QueueContinuation @Inject constructor(
                 pool.filter { it.id != currentId }.shuffled().take(SIMILAR_QUEUE_SIZE).map(items::of)
             }
             val target = host?.sessionPlayer ?: return@launch
-            if (mediaItems.isNotEmpty() && target.stillEndedOn(currentItem)) target.addMediaItems(mediaItems)
+            if (mediaItems.isEmpty() || !target.stillEndedOn(currentItem)) return@launch
+            val firstSimilar = target.mediaItemCount
+            target.addMediaItems(mediaItems)
+            // An ended player stays ended when items are added. Without play(), a pause at the end holds.
+            target.seekTo(firstSimilar, C.TIME_UNSET)
         }
     }
 

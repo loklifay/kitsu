@@ -1,5 +1,6 @@
 package dev.loklifay.kitsu.service.playback
 
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
@@ -18,6 +19,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
 import io.mockk.verify
+import io.mockk.verifyOrder
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -95,7 +97,11 @@ class QueueContinuationTest {
         pool.complete(listOf(similar))
         scheduler.runCurrent()
 
-        verify(exactly = 1) { player.addMediaItems(any()) }
+        verifyOrder {
+            player.addMediaItems(any())
+            player.seekTo(1, C.TIME_UNSET)
+        }
+        verify(exactly = 0) { player.play() }
     }
 
     @Test
