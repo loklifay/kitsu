@@ -29,6 +29,10 @@ interface QueueDao {
     @Query("SELECT * FROM queues WHERE id = :queueId AND is_deleted = 0")
     suspend fun getById(queueId: Long): QueueEntity?
 
+    /** True for a queue deleted but not purged. */
+    @Query("SELECT EXISTS(SELECT 1 FROM queues WHERE id = :queueId)")
+    suspend fun exists(queueId: Long): Boolean
+
     @Insert
     suspend fun insert(queue: QueueEntity): Long
 
@@ -98,11 +102,12 @@ interface QueueDao {
     suspend fun existingTrackIds(trackIds: List<Long>): List<Long>
 
     /**
-     * One transaction, so readers never see an empty queue. A row whose track was deleted since the
-     * caller read it is left out; the foreign key would refuse the whole write.
+     * One transaction, so readers never see an empty queue.
+     * Rows of tracks deleted meanwhile are left out: the foreign key would refuse the whole write.
      */
     @Transaction
     suspend fun replaceTracks(queueId: Long, rows: List<QueueRow>) {
+        val place = stateOf(queueId)
         val existing = rows.map { it.trackId }.distinct().chunked(SQL_BIND_CHUNK)
             .flatMapTo(HashSet()) { existingTrackIds(it) }
         clearTracks(queueId)
@@ -117,15 +122,34 @@ interface QueueDao {
                 )
             },
         )
+        if (place != null) updatePosition(queueId, place.currentIndex, place.positionMs)
     }
 
-    @Query("SELECT * FROM queue_state WHERE queue_id = :queueId")
+    /**
+     * `current_index` holds a row's `position`; this returns it as an index into the rows left.
+     * When that row's track was deleted, the next row is returned, from its start.
+     */
+    @Query(
+        "SELECT s.queue_id AS queue_id, " +
+            "(SELECT COUNT(*) FROM queue_tracks qt " +
+            "WHERE qt.queue_id = s.queue_id AND qt.position < s.current_index) AS current_index, " +
+            "CASE WHEN EXISTS(SELECT 1 FROM queue_tracks qt " +
+            "WHERE qt.queue_id = s.queue_id AND qt.position = s.current_index) " +
+            "THEN s.position_ms ELSE 0 END AS position_ms, " +
+            "s.playback_source AS playback_source " +
+            "FROM queue_state s WHERE s.queue_id = :queueId",
+    )
     suspend fun stateOf(queueId: Long): QueueStateEntity?
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertState(state: QueueStateEntity)
 
-    @Query("UPDATE queue_state SET current_index = :index, position_ms = :positionMs WHERE queue_id = :queueId")
+    /** [index] counts the rows as they stand; past the last one it is stored as given. */
+    @Query(
+        "UPDATE queue_state SET position_ms = :positionMs, current_index = COALESCE(" +
+            "(SELECT position FROM queue_tracks WHERE queue_id = :queueId ORDER BY position LIMIT 1 OFFSET :index), " +
+            ":index) WHERE queue_id = :queueId",
+    )
     suspend fun updatePosition(queueId: Long, index: Int, positionMs: Long)
 
     @Query("UPDATE queue_state SET playback_source = :source WHERE queue_id = :queueId")

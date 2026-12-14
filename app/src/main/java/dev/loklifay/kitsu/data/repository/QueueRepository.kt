@@ -43,6 +43,8 @@ class QueueRepository @Inject constructor(
 
     suspend fun setActiveQueueId(queueId: Long) = preferences.updatePreference(PreferenceKeys.ACTIVE_QUEUE_ID, queueId)
 
+    suspend fun exists(queueId: Long): Boolean = queueDao.exists(queueId)
+
     /** A blank name means "unnamed": the switcher writes "Queue N" for those, in its own language. */
     suspend fun create(name: String = "", icon: String = ""): Long =
         queueDao.insert(QueueEntity(name = name, sortOrder = queueDao.nextSortOrder(), icon = icon))

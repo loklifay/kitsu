@@ -3,6 +3,7 @@ package dev.loklifay.kitsu.domain.service
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.preferencesOf
 import dev.loklifay.kitsu.data.datastore.PreferenceKeys
 import dev.loklifay.kitsu.data.datastore.UserPreferencesRepository
 import dev.loklifay.kitsu.data.local.ImmediateTransactions
@@ -49,7 +50,7 @@ class AppDataOperationsTest {
         }
     }
     private val preferences = mockk<UserPreferencesRepository> {
-        coEvery { clearAllPreferences() } coAnswers {
+        coEvery { clearAllPreferences(any()) } coAnswers {
             stored = emptyPreferences()
             events += "reset"
         }
@@ -101,7 +102,9 @@ class AppDataOperationsTest {
         operations,
         mockk(relaxed = true),
     )
-    private val reset = AppDataReset(
+    private val reset = resetOf(preferences)
+
+    private fun resetOf(preferences: UserPreferencesRepository) = AppDataReset(
         context = mockk(relaxed = true),
         database = mockk(relaxed = true),
         preferences = preferences,
@@ -138,6 +141,15 @@ class AppDataOperationsTest {
         assertEquals(listOf("cover", "import settings", "reset"), events.toList())
         assertEquals(emptyPreferences(), stored)
         assertNull(operations.busy.value)
+    }
+
+    @Test
+    fun `a settings reset leaves the player's queue the active one`() = runTest {
+        stored = preferencesOf(PreferenceKeys.ACTIVE_QUEUE_ID to 2L, PreferenceKeys.AMOLED_MODE to true)
+
+        resetOf(UserPreferencesRepository(dataStore, mockk())).resetPreferences()
+
+        assertEquals(preferencesOf(PreferenceKeys.ACTIVE_QUEUE_ID to 2L), stored)
     }
 
     @Test

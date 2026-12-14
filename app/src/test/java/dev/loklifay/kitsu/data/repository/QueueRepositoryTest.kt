@@ -133,9 +133,11 @@ class QueueRepositoryTest {
         repository.saveTracks(second, listOf(1L, 2L))
         repository.saveState(second, index = 0, positionMs = 5)
         repository.softDelete(second)
+        assertTrue(repository.exists(second))
 
         assertTrue(repository.purge(second))
 
+        assertFalse(repository.exists(second))
         assertTrue(database.queueDao().trackIdsOf(second).isEmpty())
         assertNull(database.queueDao().stateOf(second))
     }
@@ -166,6 +168,8 @@ class QueueRepositoryTest {
     fun `where a queue stands is remembered per queue`() = runTest {
         val first = repository.activeQueueId()
         val second = repository.create("Car")
+        repository.saveTracks(first, listOf(1L, 2L, 3L))
+        repository.saveTracks(second, listOf(1L))
 
         repository.saveState(first, index = 2, positionMs = 5_000)
         repository.saveState(second, index = 0, positionMs = 42)
@@ -173,6 +177,57 @@ class QueueRepositoryTest {
         assertEquals(2, repository.stateOf(first)?.currentIndex)
         assertEquals(5_000L, repository.stateOf(first)?.positionMs)
         assertEquals(42L, repository.stateOf(second)?.positionMs)
+    }
+
+    @Test
+    fun `deleting tracks before the current one leaves the queue on that entry at its moment`() = runTest {
+        val id = repository.activeQueueId()
+        repository.saveTracks(id, listOf(1L, 2L, 1L, 3L))
+        repository.saveState(id, index = 3, positionMs = 42_000)
+
+        database.trackDao().deleteById(1L)
+
+        assertEquals(listOf(2L, 3L), repository.tracksOf(id).map { it.id })
+        assertEquals(1, repository.stateOf(id)?.currentIndex)
+        assertEquals(42_000L, repository.stateOf(id)?.positionMs)
+    }
+
+    @Test
+    fun `deleting the current track leaves the queue at the start of the next one`() = runTest {
+        val id = repository.activeQueueId()
+        repository.saveTracks(id, listOf(1L, 2L, 3L))
+        repository.saveState(id, index = 1, positionMs = 42_000)
+
+        database.trackDao().deleteById(2L)
+
+        assertEquals(1, repository.stateOf(id)?.currentIndex)
+        assertEquals(0L, repository.stateOf(id)?.positionMs)
+    }
+
+    @Test
+    fun `a place saved after a deletion is read back as it was saved`() = runTest {
+        val id = repository.activeQueueId()
+        repository.saveTracks(id, listOf(1L, 2L, 3L))
+        database.trackDao().deleteById(1L)
+
+        repository.saveTracks(id, listOf(2L, 3L))
+        repository.saveState(id, index = 1, positionMs = 5_000)
+
+        assertEquals(1, repository.stateOf(id)?.currentIndex)
+        assertEquals(5_000L, repository.stateOf(id)?.positionMs)
+    }
+
+    @Test
+    fun `adding rows after a deletion keeps the place`() = runTest {
+        val id = repository.activeQueueId()
+        repository.saveTracks(id, listOf(1L, 2L, 3L))
+        repository.saveState(id, index = 2, positionMs = 5_000)
+        database.trackDao().deleteById(1L)
+
+        repository.saveTracks(id, listOf(2L, 3L, 2L))
+
+        assertEquals(1, repository.stateOf(id)?.currentIndex)
+        assertEquals(5_000L, repository.stateOf(id)?.positionMs)
     }
 
     @Test

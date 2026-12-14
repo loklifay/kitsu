@@ -736,8 +736,13 @@ class UserPreferencesRepository @Inject constructor(
         dataStore.edit { prefs -> prefs.copyKeys(keys, snapshot) }
     }
 
-    suspend fun clearAllPreferences() {
-        dataStore.edit { it.clear() }
+    /** [keep] names the values that are not settings. */
+    suspend fun clearAllPreferences(keep: Set<Preferences.Key<*>> = emptySet()) {
+        dataStore.edit { prefs ->
+            val before = prefs.toPreferences()
+            prefs.clear()
+            prefs.copyKeys(keep, before)
+        }
     }
 
     private companion object {

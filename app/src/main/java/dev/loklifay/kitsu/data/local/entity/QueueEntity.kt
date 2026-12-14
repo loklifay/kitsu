@@ -98,6 +98,7 @@ class QueueSourceEntity(
 )
 data class QueueStateEntity(
     @PrimaryKey @ColumnInfo(name = "queue_id") val queueId: Long,
+    /** Stored as the row's `position`; `QueueDao.stateOf` and `updatePosition` translate it to and from an index. */
     @ColumnInfo(name = "current_index") val currentIndex: Int = 0,
     @ColumnInfo(name = "position_ms") val positionMs: Long = 0,
     /** Encoded [dev.loklifay.kitsu.domain.model.PlaybackSource]: which list this queue was started from. */

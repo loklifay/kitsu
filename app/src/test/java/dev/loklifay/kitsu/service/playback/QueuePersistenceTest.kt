@@ -24,6 +24,7 @@ import io.mockk.slot
 import io.mockk.verify
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.test.TestScope
@@ -47,6 +48,7 @@ class QueuePersistenceTest {
     private val player = mockk<Player>(relaxed = true)
     private val queues = mockk<QueueRepository>(relaxed = true)
     private val listener = slot<Player.Listener>()
+    private val activeQueue = MutableStateFlow(1L)
 
     private val stored = listOf(
         Track(
@@ -191,6 +193,56 @@ class QueuePersistenceTest {
         }
 
         coVerify(exactly = 1) { queues.saveRows(1L, listOf(QueueRow(1L), QueueRow(2L))) }
+    }
+
+    @Test
+    fun `an entry removed before the playing one writes its new place after the rows`() {
+        attach()
+        every { player.mediaItemCount } returns 3
+        every { player.currentMediaItemIndex } returns 1
+        every { player.getMediaItemAt(any()) } answers {
+            MediaItem.Builder().setMediaId((firstArg<Int>() + 1).toString()).build()
+        }
+
+        listener.captured.onTimelineChanged(mockk(relaxed = true), Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED)
+        scheduler.advanceUntilIdle()
+
+        coVerifyOrder {
+            queues.saveRows(1L, listOf(1L, 2L, 3L).map { QueueRow(it) })
+            queues.saveState(1L, 1, 90_000L)
+        }
+    }
+
+    @Test
+    fun `after a full reset the next play is written under the queue that took over`() {
+        every { queues.observeActiveQueueId() } returns activeQueue
+        coEvery { queues.exists(any()) } returns true
+        attach()
+        every { player.mediaItemCount } returns 1
+        every { player.getMediaItemAt(any()) } returns MediaItem.Builder().setMediaId("7").build()
+
+        coEvery { queues.exists(1L) } returns false
+        coEvery { queues.activeQueueId() } returns 2L
+        activeQueue.value = 0L
+        scheduler.advanceUntilIdle()
+
+        coVerify { queues.saveRows(2L, listOf(QueueRow(7L))) }
+        coVerify(exactly = 0) { queues.saveRows(1L, any()) }
+    }
+
+    @Test
+    fun `the active id moving ahead of a switch does not move what the player holds`() {
+        every { queues.observeActiveQueueId() } returns activeQueue
+        coEvery { queues.exists(any()) } returns true
+        attach()
+
+        coEvery { queues.activeQueueId() } returns 2L
+        activeQueue.value = 2L
+        listener.captured.onIsPlayingChanged(false)
+        scheduler.advanceUntilIdle()
+
+        coVerify { queues.saveState(1L, 0, 90_000L) }
+        coVerify(exactly = 0) { queues.saveState(2L, any(), any()) }
     }
 
     @Test

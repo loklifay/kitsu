@@ -63,6 +63,8 @@ class QueuePersistence @Inject constructor(
     /** The queue and contents last written; a timeline change that moved no track rewrites nothing. */
     private var writtenTracks: Pair<Long, List<QueueRow>>? = null
 
+    private var activeQueueJob: Job? = null
+
     private val switching = Mutex()
 
     /**
@@ -101,14 +103,17 @@ class QueuePersistence @Inject constructor(
     override fun attach(host: PlaybackHost) {
         this.host = host
         host.sessionPlayer.addListener(playerListener)
-        scope.launch { restore() }
+        scope.launch { switching.withLock { restore() } }
+        activeQueueJob = scope.launch { queues.observeActiveQueueId().collect { leaveGoneQueue() } }
     }
 
     override fun detach() {
-        saveState()
         flushTracks()
+        saveState()
         positionTicker?.cancel()
         positionTicker = null
+        activeQueueJob?.cancel()
+        activeQueueJob = null
         host?.sessionPlayer?.removeListener(playerListener)
         host = null
         ready = false
@@ -190,6 +195,17 @@ class QueuePersistence @Inject constructor(
     /** A controller set a new queue: a switch asked for before it must not load over it. */
     fun queueReplaced() {
         replacements++
+    }
+
+    /**
+     * A full reset deletes the queue under a live session; only then is the active id followed.
+     * During a switch it changes before the player does.
+     */
+    private suspend fun leaveGoneQueue() = switching.withLock {
+        if (!ready || queues.exists(activeQueueId)) return@withLock
+        activeQueueId = queues.activeQueueId()
+        writtenTracks = null
+        saveTracks()
     }
 
     /** Nothing else is written while it runs: the player is briefly holding one queue and pointing at another. */
@@ -283,15 +299,18 @@ class QueuePersistence @Inject constructor(
     }
 
     /**
-     * Every row is rewritten, so a change that left the tracks alone (a moved silence trim, a toggled
-     * favourite) must not reach the database.
+     * Every row is rewritten, so a change that left the tracks alone must not reach the database.
+     * The place is saved even when only it moved.
      */
     private fun writeTracks() {
-        val trackIds = storedTrackIds() ?: return
-        val written = activeQueueId to trackIds
-        if (written == writtenTracks) return
-        writtenTracks = written
-        writeScope.launch { queues.saveRows(written.first, written.second) }
+        val queueId = activeQueueId
+        val rows = storedTrackIds()?.takeIf { queueId to it != writtenTracks }
+        if (rows != null) writtenTracks = queueId to rows
+        val place = storedPlace()
+        writeScope.launch {
+            if (rows != null) queues.saveRows(queueId, rows)
+            place?.let { (index, position) -> queues.saveState(queueId, index, position) }
+        }
     }
 
     /** The queue as ids, or null when it is not the kind of queue that gets written down. */
@@ -302,7 +321,8 @@ class QueuePersistence @Inject constructor(
     }
 
     private fun saveState() {
-        if (!ready) return
+        // A pending write of the rows saves the place too.
+        if (!ready || saveTracksJob?.isActive == true) return
         val (index, position) = storedPlace() ?: return
         val queueId = activeQueueId
         writeScope.launch { queues.saveState(queueId, index, position) }

@@ -5,6 +5,7 @@ import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.WorkQuery
 import dagger.hilt.android.qualifiers.ApplicationContext
+import dev.loklifay.kitsu.data.datastore.PreferenceKeys
 import dev.loklifay.kitsu.data.datastore.UserPreferencesRepository
 import dev.loklifay.kitsu.data.local.KitsuDatabase
 import dev.loklifay.kitsu.data.scanner.AutoScanSchedule
@@ -47,7 +48,10 @@ class AppDataReset @Inject constructor(
 ) {
 
     suspend fun resetPreferences() {
-        operations.run(AppDataOperation.ResetPreferences) { preferences.clearAllPreferences() }
+        operations.run(AppDataOperation.ResetPreferences) {
+            // The queues are kept, so the player continues in the active one.
+            preferences.clearAllPreferences(keep = setOf(PreferenceKeys.ACTIVE_QUEUE_ID))
+        }
     }
 
     suspend fun resetAll() {
