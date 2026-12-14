@@ -37,4 +37,29 @@ class QueueOperationsTest {
         assertNull(playNextTarget(fromRow = 3, currentRow = 2))
         assertNull(playNextTarget(fromRow = 2, currentRow = 2))
     }
+
+    private fun queueOf(vararg ids: String) =
+        ids.mapIndexed { index, id -> QueueEntry(MediaItem.Builder().setMediaId(id).build(), index) }
+
+    @Test
+    fun `an entry is followed to its new index when rows before it are let go`() {
+        val old = queueOf("1", "2", "3", "4")
+
+        assertEquals(1, followEntry(old[3], old, queueOf("3", "4", "5"))?.timelineIndex)
+    }
+
+    @Test
+    fun `an entry that left the queue is not followed`() {
+        val old = queueOf("1", "2", "3")
+
+        assertNull(followEntry(old[1], old, queueOf("1", "3")))
+    }
+
+    @Test
+    fun `one of two entries of a track is not followed once the queue changed`() {
+        val old = queueOf("7", "1", "7")
+
+        assertNull(followEntry(old[0], old, queueOf("1", "7")))
+        assertEquals(2, followEntry(old[2], old, queueOf("7", "1", "7"))?.timelineIndex)
+    }
 }

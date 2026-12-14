@@ -101,6 +101,8 @@ import dev.loklifay.kitsu.domain.model.Track
 import dev.loklifay.kitsu.service.MediaItemMapper.toTrack
 import dev.loklifay.kitsu.service.QueueEntry
 import dev.loklifay.kitsu.service.lineTitle
+import dev.loklifay.kitsu.service.sourceGeneration
+import dev.loklifay.kitsu.service.sourcePosition
 import dev.loklifay.kitsu.ui.LocalTrackCoverSize
 import dev.loklifay.kitsu.ui.components.common.ActionGroup
 import dev.loklifay.kitsu.ui.components.common.ActionRow
@@ -167,6 +169,23 @@ internal fun playNextTarget(fromRow: Int, currentRow: Int): Int? = when {
     else -> currentRow
 }
 
+/**
+ * [entry] of the [old] queue in the [new] one. The same track may be queued several times, so in a changed queue
+ * only a unique entry is followed; null when it is gone or ambiguous.
+ */
+internal fun followEntry(entry: QueueEntry, old: List<QueueEntry>, new: List<QueueEntry>): QueueEntry? {
+    val occurrences = new.associate { it.timelineIndex to it.occurrence() }
+    if (occurrences == old.associate { it.timelineIndex to it.occurrence() }) {
+        return new.firstOrNull { it.timelineIndex == entry.timelineIndex }
+    }
+    val occurrence = entry.occurrence()
+    if (old.count { it.occurrence() == occurrence } != 1) return null
+    return new.singleOrNull { it.occurrence() == occurrence }
+}
+
+private fun QueueEntry.occurrence() =
+    Triple(mediaItem.mediaId, mediaItem.sourceGeneration(), mediaItem.sourcePosition())
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun QueueScreen(
@@ -191,8 +210,11 @@ fun QueueScreen(
 
     // Local copy so a drag reorders live; re-synced on timeline version and shuffle, not on the playing track.
     val rows = remember { QueueRows() }
+    var menuEntry by remember { mutableStateOf<QueueEntry?>(null) }
     LaunchedEffect(playbackState.queueVersion, playbackState.queueSize, playbackState.shuffleEnabled) {
-        rows.replaceWith(playerViewModel.getQueueEntries())
+        val entries = playerViewModel.getQueueEntries()
+        menuEntry = menuEntry?.let { followEntry(it, rows.entries, entries) }
+        rows.replaceWith(entries)
     }
     val currentIndex by remember {
         derivedStateOf { rows.positionOf(playbackState.currentIndex).coerceAtLeast(0) }
@@ -211,7 +233,6 @@ fun QueueScreen(
     var playlistName by rememberSaveable { mutableStateOf("") }
     var showQueueActions by remember { mutableStateOf(false) }
     var editingQueue by remember { mutableStateOf<QueueSummary?>(null) }
-    var menuEntry by remember { mutableStateOf<QueueEntry?>(null) }
     val multipleQueues by queuesViewModel.multipleQueues.collectAsStateWithLifecycle()
     val queues by queuesViewModel.summaries.collectAsStateWithLifecycle()
     val activeQueueId by queuesViewModel.activeQueueId.collectAsStateWithLifecycle()
@@ -333,8 +354,11 @@ fun QueueScreen(
     }
 
     menuEntry?.let { entry ->
+        val row = rows.positionOf(entry.timelineIndex)
         QueueEntryMenu(
             entry = entry,
+            canPlayNext = playNextTarget(row, currentIndex) != null,
+            canRemove = row != currentIndex,
             callbacks = trackCallbacks,
             onToggleFavorite = { playerViewModel.toggleFavorite(it.id, it.isFavorite) },
             onDismiss = { menuEntry = null },
@@ -981,6 +1005,8 @@ private fun QueueActionsSheet(
 @Composable
 private fun QueueEntryMenu(
     entry: QueueEntry,
+    canPlayNext: Boolean,
+    canRemove: Boolean,
     callbacks: QueueTrackCallbacks?,
     onToggleFavorite: (Track) -> Unit,
     onDismiss: () -> Unit,
@@ -1001,11 +1027,19 @@ private fun QueueEntryMenu(
         handler = handler,
         onDismiss = onDismiss,
         quickActions = listOf(
-            QuickAction(lucide(Lucide.drawable.lucide_ic_skip_forward), stringResource(R.string.action_play_next)) {
+            QuickAction(
+                lucide(Lucide.drawable.lucide_ic_skip_forward),
+                stringResource(R.string.action_play_next),
+                enabled = canPlayNext,
+            ) {
                 onDismiss()
                 onPlayNext()
             },
-            QuickAction(lucide(Lucide.drawable.lucide_ic_list_x), stringResource(R.string.queue_remove_entry)) {
+            QuickAction(
+                lucide(Lucide.drawable.lucide_ic_list_x),
+                stringResource(R.string.queue_remove_entry),
+                enabled = canRemove,
+            ) {
                 onDismiss()
                 onRemove()
             },
