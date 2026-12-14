@@ -38,6 +38,8 @@ data class PlayerBarState(
     val hasBookmarks: Boolean = false,
     val hasArtwork: Boolean = false,
     val canTrim: Boolean = false,
+    /** False for a cue track, whose file is the whole image. */
+    val canShare: Boolean = false,
     /** False for a stream or an externally opened file, which have no row to favour, mark or list. */
     val inLibrary: Boolean = true,
     val lyricsOpen: Boolean = false,
@@ -48,12 +50,9 @@ data class PlayerBarState(
 /** A button with nothing to act on stays dimmed in place so the bar does not shift between tracks. */
 fun PlayerBarAction.isEnabled(state: PlayerBarState): Boolean = when (this) {
     PlayerBarAction.ARTWORK -> state.hasArtwork
-
     PlayerBarAction.TRIM -> state.canTrim
-
-    PlayerBarAction.FAVORITE, PlayerBarAction.BOOKMARKS, PlayerBarAction.ADD_TO_PLAYLIST, PlayerBarAction.SHARE ->
-        state.inLibrary
-
+    PlayerBarAction.SHARE -> state.canShare
+    PlayerBarAction.FAVORITE, PlayerBarAction.BOOKMARKS, PlayerBarAction.ADD_TO_PLAYLIST -> state.inLibrary
     else -> true
 }
 

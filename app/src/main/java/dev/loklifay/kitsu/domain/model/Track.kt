@@ -54,5 +54,8 @@ val Track.ownsFile: Boolean get() = cue == null
 /** Whether the track is a row of `tracks`: a stream plays as id 0 and an externally opened file as a negative id. */
 val Track.isLibraryTrack: Boolean get() = id > 0
 
+/** True for a library track that owns its whole file; a cue track does not. */
+val Track.isShareable: Boolean get() = isLibraryTrack && ownsFile
+
 /** The counters as they stand, all-zero when this track came from a query that did not read them. */
 val Track.knownStats: TrackStats get() = stats ?: TrackStats()

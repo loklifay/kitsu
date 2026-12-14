@@ -1,5 +1,8 @@
 package dev.loklifay.kitsu.ui.screens.player
 
+import dev.loklifay.kitsu.domain.model.Track
+import dev.loklifay.kitsu.domain.model.TrackCue
+import dev.loklifay.kitsu.domain.model.isShareable
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
@@ -87,6 +90,26 @@ class PlayerBarActionTest {
         assertFalse(PlayerBarAction.ADD_TO_PLAYLIST.isEnabled(stream))
         assertTrue(PlayerBarAction.QUEUE.isEnabled(stream))
         assertTrue(PlayerBarAction.FAVORITE.isEnabled(PlayerBarState()))
+    }
+
+    @Test
+    fun `only a track that is its whole library file can be shared`() {
+        val file = Track(
+            id = 1L,
+            title = "Overture",
+            artist = "Artist",
+            duration = 180_000L,
+            filePath = "/music/album.flac",
+            fileName = "album.flac",
+            fileSize = 0L,
+        )
+        val cueTrack = file.copy(cue = TrackCue(number = 1, startUs = 0L, endUs = null, sheetPath = "/music/album.cue"))
+
+        assertTrue(file.isShareable)
+        assertFalse(cueTrack.isShareable)
+        assertFalse(file.copy(id = -1L).isShareable)
+        assertFalse(PlayerBarAction.SHARE.isEnabled(PlayerBarState(canShare = false)))
+        assertTrue(PlayerBarAction.SHARE.isEnabled(PlayerBarState(canShare = true)))
     }
 
     @Test

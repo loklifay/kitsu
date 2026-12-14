@@ -8,6 +8,7 @@ import androidx.core.content.FileProvider
 import androidx.core.net.toUri
 import dev.loklifay.kitsu.R
 import dev.loklifay.kitsu.domain.model.Track
+import dev.loklifay.kitsu.domain.model.isShareable
 import dev.loklifay.kitsu.ui.components.common.ToastManager
 import dev.loklifay.kitsu.ui.components.common.ToastType
 import dev.loklifay.kitsu.util.KitsuLog
@@ -16,8 +17,9 @@ import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** Shares the track's file, or says it is gone. */
+/** Reports a missing file; does nothing for a track without its own file. */
 fun shareTrack(context: Context, track: Track) {
+    if (!track.isShareable) return
     val file = File(track.filePath)
     if (!file.exists()) {
         ToastManager.show(context.getString(R.string.playback_error_open_failed), ToastType.ERROR)

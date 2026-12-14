@@ -89,6 +89,7 @@ import dev.loklifay.kitsu.domain.model.PlaybackSource
 import dev.loklifay.kitsu.domain.model.PlaybackStatus
 import dev.loklifay.kitsu.domain.model.classicalTitle
 import dev.loklifay.kitsu.domain.model.isLibraryTrack
+import dev.loklifay.kitsu.domain.model.isShareable
 import dev.loklifay.kitsu.domain.model.lineTitle
 import dev.loklifay.kitsu.domain.model.ownsFile
 import dev.loklifay.kitsu.domain.service.SleepTimerState
@@ -490,6 +491,7 @@ fun PlayerScreen(
         hasArtwork = track?.artworkUri != null,
         // Only a library file can be cut, as in the track menu.
         canTrim = trimmer != null && track?.isLibraryTrack == true && track.ownsFile,
+        canShare = track?.isShareable == true,
         inLibrary = track?.isLibraryTrack == true,
         lyricsOpen = lyricsOpen,
         timerBadge = timerBadgeText,
