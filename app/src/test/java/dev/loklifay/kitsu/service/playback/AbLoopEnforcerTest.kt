@@ -1,6 +1,7 @@
 package dev.loklifay.kitsu.service.playback
 
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaLibraryService.MediaLibrarySession
@@ -33,6 +34,8 @@ class AbLoopEnforcerTest {
         every { addListener(capture(listeners)) } returns Unit
         every { isPlaying } returns true
         every { currentPosition } answers { position }
+        every { duration } returns DURATION_MS
+        every { playbackParameters } returns PlaybackParameters.DEFAULT
         every { currentMediaItem } answers { playing }
         every { seekTo(any<Long>()) } answers { position = firstArg() }
     }
@@ -62,6 +65,30 @@ class AbLoopEnforcerTest {
 
         verify { player.seekTo(10_000L) }
         assertEquals(1, loop.state.value.loopCount)
+    }
+
+    @Test
+    fun `a file opened from another app loops as well`() {
+        playing = item(EXTERNAL)
+        loop.update { AbRepeatState(EXTERNAL, pointAMs = 10_000L, pointBMs = 20_000L, isActive = true) }
+        listeners.forEach { it.onMediaItemTransition(playing, Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT) }
+        position = 20_050L
+
+        scope.testScheduler.advanceTimeBy(TICK_MS)
+        scope.testScheduler.runCurrent()
+
+        verify { player.seekTo(10_000L) }
+    }
+
+    @Test
+    fun `a loop up to the end of the track turns back before it`() {
+        loop.update { AbRepeatState(TRACK, pointAMs = 10_000L, pointBMs = DURATION_MS, isActive = true) }
+        position = DURATION_MS - 150L
+
+        scope.testScheduler.advanceTimeBy(TICK_MS)
+        scope.testScheduler.runCurrent()
+
+        verify { player.seekTo(10_000L) }
     }
 
     @Test
@@ -102,6 +129,8 @@ class AbLoopEnforcerTest {
     private companion object {
         const val TRACK = 7L
         const val OTHER = 8L
+        const val EXTERNAL = -1L
+        const val DURATION_MS = 180_000L
         const val TICK_MS = 100L
     }
 }

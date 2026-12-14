@@ -865,13 +865,14 @@ fun PlayerScreen(
                             onNudgeB = abRepeatViewModel::nudgeB,
                             onClear = abRepeatViewModel::clear,
                             positionFlow = playerViewModel.positionMs,
-                            onSaveAsBookmark = {
-                                val start = abRepeatState.pointAMs
-                                val end = abRepeatState.pointBMs
-                                val trackId = track?.id
-                                if (start != null && end != null && trackId != null) {
-                                    bookmarksViewModel.addBookmark(trackId, positionMs = start, endMs = end)
-                                    ToastManager.show(abSavedMessage, ToastType.SUCCESS)
+                            onSaveAsBookmark = track?.takeIf { it.isLibraryTrack }?.id?.let { trackId ->
+                                {
+                                    val start = abRepeatState.pointAMs
+                                    val end = abRepeatState.pointBMs
+                                    if (start != null && end != null) {
+                                        bookmarksViewModel.addBookmark(trackId, positionMs = start, endMs = end)
+                                        ToastManager.show(abSavedMessage, ToastType.SUCCESS)
+                                    }
                                 }
                             },
                         )

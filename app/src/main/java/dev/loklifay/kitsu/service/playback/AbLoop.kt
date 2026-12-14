@@ -37,3 +37,17 @@ data class AbRepeatState(
     val hasPointA: Boolean get() = pointAMs != null
     val hasPointB: Boolean get() = pointBMs != null
 }
+
+/** The shortest loop: closer points would seek on every check. */
+const val MIN_LOOP_MS = 500L
+
+/**
+ * [startMs]..[endMs] as a loop of at least [MIN_LOOP_MS]; null when the track is too short.
+ * [durationMs] is not positive while unknown. A short range grows to the right, or left at the track's end.
+ */
+fun loopWithin(startMs: Long, endMs: Long, durationMs: Long): LongRange? {
+    val limit = if (durationMs > 0) durationMs else Long.MAX_VALUE
+    if (limit < MIN_LOOP_MS) return null
+    val start = startMs.coerceIn(0L, limit - MIN_LOOP_MS)
+    return start..endMs.coerceAtMost(limit).coerceAtLeast(start + MIN_LOOP_MS)
+}

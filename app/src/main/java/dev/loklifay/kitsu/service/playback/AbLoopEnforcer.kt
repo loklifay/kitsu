@@ -1,11 +1,12 @@
 package dev.loklifay.kitsu.service.playback
 
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import dagger.hilt.android.scopes.ServiceScoped
 import dev.loklifay.kitsu.domain.service.trim.ReplacedFiles
-import dev.loklifay.kitsu.service.MediaItemMapper.libraryTrackId
+import dev.loklifay.kitsu.service.MediaItemMapper.trackId
 import dev.loklifay.kitsu.service.PlaybackComponent
 import dev.loklifay.kitsu.service.PlaybackHost
 import javax.inject.Inject
@@ -38,7 +39,7 @@ class AbLoopEnforcer @Inject constructor(
     private val playerListener = object : Player.Listener {
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             val looped = loop.state.value.trackId ?: return
-            if (mediaItem?.libraryTrackId() != looped) loop.clearFor(looped)
+            if (mediaItem?.trackId() != looped) loop.clearFor(looped)
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) = rewatch()
@@ -52,7 +53,7 @@ class AbLoopEnforcer @Inject constructor(
             loop.state.map { it.isActive }.distinctUntilChanged().onEach { rewatch() }.launchIn(this)
         }
         // A loop set for a track that stopped playing while the service was gone is not this one's.
-        host.sessionPlayer.currentMediaItem?.libraryTrackId().let { current ->
+        host.sessionPlayer.currentMediaItem?.trackId().let { current ->
             loop.state.value.trackId?.takeIf { it != current }?.let(loop::clearFor)
         }
     }
@@ -80,10 +81,10 @@ class AbLoopEnforcer @Inject constructor(
         val state = loop.state.value
         val pointA = state.pointAMs ?: return
         val pointB = state.pointBMs ?: return
-        if (!state.isActive || player.currentMediaItem?.libraryTrackId() != state.trackId) return
+        if (!state.isActive || player.currentMediaItem?.trackId() != state.trackId) return
         val position = player.currentPosition
         when {
-            position >= pointB -> {
+            position >= minOf(pointB, player.lastCheckBeforeEnd()) -> {
                 player.seekTo(pointA)
                 loop.update { it.copy(loopCount = it.loopCount + 1) }
             }
@@ -93,9 +94,18 @@ class AbLoopEnforcer @Inject constructor(
         }
     }
 
+    /** A loop up to the track's end must turn back before the player moves on. */
+    private fun Player.lastCheckBeforeEnd(): Long {
+        val end = duration.takeIf { it != C.TIME_UNSET } ?: return Long.MAX_VALUE
+        return end - (END_MARGIN_MS * playbackParameters.speed).toLong()
+    }
+
     private companion object {
         /** Fine enough that B is overshot by a tenth of a second at most. */
         const val TICK_MS = 100L
+
+        /** Two checks, so a late one still comes before the end. */
+        const val END_MARGIN_MS = TICK_MS * 2
 
         /** Wide enough that the seek back to A is not itself read as "before A" on the next tick. */
         const val LOOP_ENTRY_TOLERANCE_MS = 300L

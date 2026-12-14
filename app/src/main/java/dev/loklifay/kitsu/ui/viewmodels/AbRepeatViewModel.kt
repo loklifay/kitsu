@@ -6,6 +6,8 @@ import dev.loklifay.kitsu.domain.service.HapticService
 import dev.loklifay.kitsu.service.PlaybackManager
 import dev.loklifay.kitsu.service.playback.AbLoop
 import dev.loklifay.kitsu.service.playback.AbRepeatState
+import dev.loklifay.kitsu.service.playback.MIN_LOOP_MS
+import dev.loklifay.kitsu.service.playback.loopWithin
 import javax.inject.Inject
 import kotlinx.coroutines.flow.StateFlow
 
@@ -22,7 +24,8 @@ class AbRepeatViewModel @Inject constructor(
     private val playing get() = playbackManager.playbackState.value
 
     fun setPointA(positionMs: Long? = null) {
-        val trackId = playing.currentTrack?.id ?: return
+        // A radio stream has id 0 and no stretch to repeat.
+        val trackId = playing.currentTrack?.id?.takeIf { it != 0L } ?: return
         val pos = positionMs ?: playing.positionMs
         loop.update { AbRepeatState(trackId = trackId, pointAMs = pos) }
     }
@@ -31,8 +34,7 @@ class AbRepeatViewModel @Inject constructor(
         val pos = positionMs ?: playing.positionMs
         loop.update { current ->
             val pointA = current.pointAMs ?: return@update current
-            val (a, b) = if (pos > pointA) pointA to pos else pos to pointA
-            current.copy(pointAMs = a, pointBMs = b, isActive = true, loopCount = 0)
+            current.copy(loopCount = 0).looping(minOf(pointA, pos), maxOf(pointA, pos))
         }
     }
 
@@ -46,21 +48,27 @@ class AbRepeatViewModel @Inject constructor(
             setPointA(startMs)
             return
         }
-        loop.update { AbRepeatState(trackId = trackId, pointAMs = startMs, pointBMs = endMs, isActive = true) }
+        loop.update { AbRepeatState(trackId = trackId).looping(startMs, endMs) }
     }
 
     /** Moves A by [deltaMs], never past B. */
     fun nudgeA(deltaMs: Long) = loop.update { current ->
         val pointA = current.pointAMs ?: return@update current
-        val ceiling = current.pointBMs?.minus(MIN_LOOP_MS) ?: Long.MAX_VALUE
+        val ceiling = current.pointBMs?.minus(MIN_LOOP_MS) ?: playing.durationMs.takeIf { it > 0 } ?: Long.MAX_VALUE
         current.copy(pointAMs = (pointA + deltaMs).coerceIn(0L, ceiling.coerceAtLeast(0L)))
     }
 
-    /** Moves B by [deltaMs], never before A. */
+    /** Moves B by [deltaMs], clamped between A and the track's end. */
     fun nudgeB(deltaMs: Long) = loop.update { current ->
         val pointA = current.pointAMs ?: return@update current
         val pointB = current.pointBMs ?: return@update current
-        current.copy(pointBMs = (pointB + deltaMs).coerceAtLeast(pointA + MIN_LOOP_MS))
+        current.looping(pointA, maxOf(pointB + deltaMs, pointA))
+    }
+
+    /** An active loop, or none on a track too short for one. */
+    private fun AbRepeatState.looping(startMs: Long, endMs: Long): AbRepeatState {
+        val range = loopWithin(startMs, endMs, playing.durationMs) ?: return AbRepeatState()
+        return copy(pointAMs = range.first, pointBMs = range.last, isActive = true)
     }
 
     fun clear() = loop.clear()
@@ -77,10 +85,5 @@ class AbRepeatViewModel @Inject constructor(
             current.pointBMs == null -> setPointB(positionMs)
             else -> clear()
         }
-    }
-
-    private companion object {
-        /** The shortest loop a nudge may leave, so A and B never meet. */
-        const val MIN_LOOP_MS = 500L
     }
 }

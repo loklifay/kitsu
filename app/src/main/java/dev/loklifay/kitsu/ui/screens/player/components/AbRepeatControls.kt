@@ -59,7 +59,8 @@ fun AbRepeatControls(
     modifier: Modifier = Modifier,
     /** Collected inside the strip so the ticks do not recompose the controls. */
     positionFlow: StateFlow<Long>? = null,
-    onSaveAsBookmark: () -> Unit = {},
+    /** Null for a track without a library row. */
+    onSaveAsBookmark: (() -> Unit)? = null,
 ) {
     Column(
         modifier = modifier
@@ -131,7 +132,7 @@ fun AbRepeatControls(
                 )
             }
             Spacer(modifier = Modifier.weight(1f))
-            if (state.isActive) {
+            if (state.isActive && onSaveAsBookmark != null) {
                 ControlButton(onClick = onSaveAsBookmark, size = ICON_SIZE) {
                     Icon(
                         imageVector = lucide(Lucide.drawable.lucide_ic_bookmark_plus),
