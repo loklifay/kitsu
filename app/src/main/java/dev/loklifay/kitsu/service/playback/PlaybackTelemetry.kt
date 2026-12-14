@@ -50,12 +50,19 @@ class PlaybackTelemetry @Inject constructor(
 
     private var restoreJob: Job? = null
 
+    /** Set by a pause in the current track; its resume point then follows seeks made while paused. */
+    private var pausedHere = false
+
     private val playerListener = object : Player.Listener {
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            pausedHere = false
             record(listeningTimer.lastListen)
             // A repeat starts the track over: its resume point is a pause it has just played past.
             if (mediaItem != null && reason !in IGNORES_RESUME_POINT) {
-                mediaItem.libraryTrackId()?.let { restoreSavedPosition(it) }
+                // A queue loaded at its own position overrides the track's resume point.
+                val placed = reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED &&
+                    (host?.sessionPlayer?.currentPosition ?: 0L) > 0L
+                mediaItem.libraryTrackId()?.let { restoreSavedPosition(it, placed) }
             }
         }
 
@@ -65,7 +72,17 @@ class PlaybackTelemetry @Inject constructor(
 
         // Not isPlaying: the buffering after a skip would leave a resume point a few milliseconds into the new track.
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            pausedHere = !playWhenReady
             if (!playWhenReady) saveCurrentPosition()
+        }
+
+        override fun onPositionDiscontinuity(
+            oldPosition: Player.PositionInfo,
+            newPosition: Player.PositionInfo,
+            reason: Int,
+        ) {
+            val sameItem = oldPosition.mediaItemIndex == newPosition.mediaItemIndex
+            if (pausedHere && sameItem && reason == Player.DISCONTINUITY_REASON_SEEK) moveResumePoint()
         }
     }
 
@@ -94,13 +111,23 @@ class PlaybackTelemetry @Inject constructor(
         val player = host?.sessionPlayer ?: return
         val trackId = player.currentMediaItem?.libraryTrackId() ?: return
         val position = player.currentPosition
-        val duration = player.duration
-        val worthKeeping = position > 0 &&
-            player.playbackState != Player.STATE_ENDED &&
-            !isAtEndOfTrack(position, duration) &&
-            remembersPosition(playbackPrefs.rememberPosition, duration)
-        if (worthKeeping) write("resume point", trackId) { trackStatsDao.updateSavedPosition(trackId, position) }
+        if (player.isWorthResuming()) {
+            write("resume point", trackId) { trackStatsDao.updateSavedPosition(trackId, position) }
+        }
     }
+
+    /** A seek to the start or the end clears the resume point. */
+    private fun moveResumePoint() {
+        val player = host?.sessionPlayer ?: return
+        if (player.isWorthResuming()) return saveCurrentPosition()
+        val trackId = player.currentMediaItem?.libraryTrackId() ?: return
+        write("resume point", trackId) { trackStatsDao.clearSavedPosition(trackId) }
+    }
+
+    private fun Player.isWorthResuming(): Boolean = currentPosition > 0 &&
+        playbackState != Player.STATE_ENDED &&
+        !isAtEndOfTrack(currentPosition, duration) &&
+        remembersPosition(playbackPrefs.rememberPosition, duration)
 
     private fun record(listen: ListeningTimer.Listen?) {
         if (listen == null || listen.trackId <= 0L) return
@@ -151,10 +178,10 @@ class PlaybackTelemetry @Inject constructor(
     }
 
     /**
-     * Read off the main thread, applied on it (the bare scope, see MediaServiceModule), and only to the
-     * track it was read for: a skip during the read starts another restore and cancels this one.
+     * Reads off the main thread and applies on it, only to the track it was read for.
+     * For a track [placed] by its queue the saved point is only cleared.
      */
-    private fun restoreSavedPosition(trackId: Long) {
+    private fun restoreSavedPosition(trackId: Long, placed: Boolean) {
         restoreJob?.cancel()
         if (playbackPrefs.rememberPosition == POSITION_MEMORY_OFF) return
 
@@ -167,9 +194,8 @@ class PlaybackTelemetry @Inject constructor(
             if (savedPosition <= 0) return@launch
             val player = host?.sessionPlayer ?: return@launch
             if (player.currentMediaItem?.libraryTrackId() != trackId) return@launch
-            // Forward only: a restored queue already stands where it was left, and the
-            // resume point is written on pause, so it can be the older of the two.
-            if (savedPosition > player.currentPosition) player.seekTo(savedPosition)
+            // Forward only: the track may have played on during the read.
+            if (!placed && savedPosition > player.currentPosition) player.seekTo(savedPosition)
             write("resume point", trackId) { trackStatsDao.clearSavedPosition(trackId) }
         }
     }

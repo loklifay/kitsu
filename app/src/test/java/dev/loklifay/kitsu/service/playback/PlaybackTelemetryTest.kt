@@ -374,6 +374,65 @@ class PlaybackTelemetryTest {
         coVerify(exactly = 1) { trackStatsDao.clearSavedPosition(3L) }
     }
 
+    @Test
+    fun `a queue loaded at its own place stays there behind the track's point`() {
+        attachTelemetry()
+        storedTrack(3, savedPosition = 120_000L)
+        every { player.currentPosition } returns 30_000L
+        every { player.currentMediaItem } returns item(3)
+
+        dispatch { onMediaItemTransition(item(3), Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED) }
+
+        verify(exactly = 0) { player.seekTo(any<Long>()) }
+    }
+
+    @Test
+    fun `a queue loaded at the start of a track goes on from the track's point`() {
+        attachTelemetry()
+        storedTrack(3, savedPosition = 120_000L)
+        every { player.currentPosition } returns 0L
+        every { player.currentMediaItem } returns item(3)
+
+        dispatch { onMediaItemTransition(item(3), Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED) }
+
+        verify(exactly = 1) { player.seekTo(120_000L) }
+    }
+
+    @Test
+    fun `seeking while paused moves the resume point, and seeking to the start drops it`() {
+        attachTelemetry()
+        every { player.currentMediaItem } returns item(9)
+        every { player.duration } returns 300_000L
+        every { player.currentPosition } returns 120_000L
+        pause()
+
+        seekTo(30_000L)
+        coVerify(exactly = 1) { trackStatsDao.updateSavedPosition(9L, 30_000L) }
+
+        seekTo(0L)
+        coVerify(exactly = 1) { trackStatsDao.clearSavedPosition(9L) }
+    }
+
+    @Test
+    fun `a seek in a track that was not paused in leaves no resume point`() {
+        attachTelemetry()
+        every { player.duration } returns 300_000L
+        every { player.currentMediaItem } returns item(3)
+        pause()
+        every { player.currentMediaItem } returns item(4)
+        dispatch { onMediaItemTransition(item(4), Player.MEDIA_ITEM_TRANSITION_REASON_SEEK) }
+
+        seekTo(1_500L)
+
+        coVerify(exactly = 0) { trackStatsDao.updateSavedPosition(4L, any()) }
+    }
+
+    private fun seekTo(positionMs: Long) {
+        every { player.currentPosition } returns positionMs
+        val position = mockk<Player.PositionInfo>(relaxed = true)
+        dispatch { onPositionDiscontinuity(position, position, Player.DISCONTINUITY_REASON_SEEK) }
+    }
+
     /** The buffering after a skip must not write a resume point a few milliseconds into the new track. */
     @Test
     fun `a buffering stall leaves no resume point`() {
