@@ -47,6 +47,7 @@ class KitsuRenderersFactory(
     private val outputMode: OutputModeSettings,
     private val meter: DspMeter? = null,
     private val probe: AudioSinkProbe? = null,
+    private val queueEntry: Any? = null,
 ) : DefaultRenderersFactory(context) {
 
     override fun buildAudioSink(
@@ -59,7 +60,7 @@ class KitsuRenderersFactory(
                 .setEnableFloatOutput(true)
                 .setEnableAudioOutputPlaybackParameters(true)
                 .build(),
-            dsp = AudioDspProcessor(dspSettings, replayGain, meter),
+            dsp = AudioDspProcessor(dspSettings, replayGain, meter, queueEntry),
             spectrum = SpectrumProcessor(spectrumFrames),
             wantedOutput = { if (outputMode.mode == OutputMode.PURE) null else dspSettings.output },
             probe = probe,

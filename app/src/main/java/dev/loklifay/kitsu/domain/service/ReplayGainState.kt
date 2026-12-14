@@ -43,9 +43,12 @@ class ReplayGainState @Inject constructor(
     @Volatile
     var settings: ReplayGainSettings = ReplayGainSettings()
 
-    /** Media ids that a same-album neighbour puts on album gain in auto mode. */
+    /**
+     * Window uids of the entries that a same-album neighbour puts on album gain in auto mode.
+     * Keyed by uid, as a track can be queued twice with different neighbours.
+     */
     @Volatile
-    var albumContext: Set<String> = emptySet()
+    var albumContext: Set<Any> = emptySet()
 
     private val loads = ConcurrentHashMap<String, Future<ReplayGainValues>>()
 

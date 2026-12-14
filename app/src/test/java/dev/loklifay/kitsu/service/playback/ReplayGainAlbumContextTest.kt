@@ -20,6 +20,13 @@ class ReplayGainAlbumContextTest {
     }
 
     @Test
+    fun `a track queued twice takes album gain only beside its album`() {
+        val queue = listOf(1L, 1L, 2L, 1L, 3L).mapIndexed { entry, albumId -> entry to albumId }
+
+        assertEquals(setOf(0, 1), albumContext(queue))
+    }
+
+    @Test
     fun `tracks without an album never group`() {
         val queue = listOf<Pair<String, Long?>>("x" to null, "y" to null)
 

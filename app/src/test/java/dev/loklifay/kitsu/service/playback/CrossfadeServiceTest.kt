@@ -64,6 +64,7 @@ class CrossfadeServiceTest {
         every { primary.getMediaItemAt(2) } returns playing
         every { primary.getMediaItemAt(7) } returns shuffledNext
         every { timeline.getNextWindowIndex(2, Player.REPEAT_MODE_OFF, true) } returns 7
+        every { timeline.getWindow(any(), any()) } returns Timeline.Window()
         every { secondary.playbackState } returns Player.STATE_READY
         every { secondary.playerError } returns null
     }

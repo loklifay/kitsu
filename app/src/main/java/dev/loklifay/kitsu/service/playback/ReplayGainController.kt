@@ -109,7 +109,7 @@ class ReplayGainController @Inject constructor(
         }
         val timeline = player.currentTimeline
         state.albumContext = if (effective.mode == ReplayGainMode.AUTO && !player.shuffleModeEnabled) {
-            albumContext(List(timeline.windowCount) { timeline.getWindow(it, window).mediaItem.albumEntry() })
+            albumContext(List(timeline.windowCount) { timeline.getWindow(it, window).albumEntry() })
         } else {
             emptySet()
         }
@@ -117,13 +117,13 @@ class ReplayGainController @Inject constructor(
         if (current !in 0 until timeline.windowCount) return applyToVolume(null)
         val item = timeline.getWindow(current, window).mediaItem
         prefetch(item)
-        applyToVolume(item)
+        applyToVolume(item, albumContext = window.uid in state.albumContext)
         val next = timeline.getNextWindowIndex(current, player.repeatMode, player.shuffleModeEnabled)
         if (next != C.INDEX_UNSET) prefetch(timeline.getWindow(next, window).mediaItem)
     }
 
     /** A file outside the library has no stored tags to read here, and takes the untagged level. */
-    private fun applyToVolume(item: MediaItem?) {
+    private fun applyToVolume(item: MediaItem?, albumContext: Boolean = false) {
         volumeJob?.cancel()
         if (outputMode != OutputMode.BATTERY || item == null) {
             volume.replayGain(1f)
@@ -131,7 +131,6 @@ class ReplayGainController @Inject constructor(
         }
         val settings = effective
         val mediaId = item.mediaId
-        val albumContext = mediaId in state.albumContext
         volumeJob = scope.launch {
             val values = if (item.libraryTrackId() != null) {
                 withContext(ioDispatcher) { state.await(state.request(mediaId, null), VOLUME_TAG_WAIT_MS) }
@@ -147,19 +146,19 @@ class ReplayGainController @Inject constructor(
         if (item.libraryTrackId() != null) state.request(item.mediaId, null)
     }
 
-    private fun MediaItem.albumEntry(): Pair<String, Long?> = mediaId to albumId()
+    private fun Timeline.Window.albumEntry(): Pair<Any, Long?> = uid to mediaItem.albumId()
 
     private companion object {
         const val VOLUME_TAG_WAIT_MS = 2_000L
     }
 }
 
-/** The ids whose previous or next entry, in queue order, is from the same album. */
-internal fun albumContext(entries: List<Pair<String, Long?>>): Set<String> = buildSet {
-    entries.forEachIndexed { index, (mediaId, albumId) ->
+/** Keys whose previous or next entry in queue order is from the same album. */
+internal fun <T : Any> albumContext(entries: List<Pair<T, Long?>>): Set<T> = buildSet {
+    entries.forEachIndexed { index, (key, albumId) ->
         if (albumId == null) return@forEachIndexed
         val previous = entries.getOrNull(index - 1)?.second
         val next = entries.getOrNull(index + 1)?.second
-        if (previous == albumId || next == albumId) add(mediaId)
+        if (previous == albumId || next == albumId) add(key)
     }
 }

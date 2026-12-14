@@ -28,12 +28,14 @@ import kotlin.math.pow
 /**
  * ReplayGain, equalizer, downmix, crossfeed, balance, bass boost and widening in one float pass; neutral frames stay
  * bit-exact. The limiter's [heldFrames] drain at stream end; a flush with [continuesStream] keeps state across a seam.
+ * [queueEntry] is the queue window's uid that a crossfade's own player plays.
  */
 @UnstableApi
 class AudioDspProcessor(
     private val settings: AudioDspSettings,
     private val replayGain: ReplayGainState,
     private val meter: DspMeter? = null,
+    private val queueEntry: Any? = null,
 ) : BaseAudioProcessor() {
 
     /** Taken at the next configuration; [ProcessingAudioSink] sets it before configuring. */
@@ -77,12 +79,13 @@ class AudioDspProcessor(
     private val period = Timeline.Period()
     private val window = Timeline.Window()
     private var streamMediaId: String? = null
+    private var streamEntry: Any? = null
     private var streamPath: String? = null
     private var streamTags: ReplayGainValues? = null
     private var pendingTags: Future<ReplayGainValues>? = null
     private var streamRevision = 0
     private var gainSettings: ReplayGainSettings? = null
-    private var gainContext: Set<String>? = null
+    private var gainBesideAlbum = false
     private var gainTags: ReplayGainValues? = null
     private val replayGainLevel = GainRamp()
     private val ramps = arrayOf(replayGainLevel, outputScale, leftBalance, rightBalance, sideGain)
@@ -174,6 +177,7 @@ class AudioDspProcessor(
         continuesStream = false
         streamFormat = AudioProcessor.AudioFormat.NOT_SET
         streamMediaId = null
+        streamEntry = null
         streamPath = null
         streamTags = null
         pendingTags = null
@@ -184,6 +188,7 @@ class AudioDspProcessor(
     /** A seek flushes too, within the same stream, and must not wait for tags already known. */
     private fun followStream(metadata: AudioProcessor.StreamMetadata) {
         val item = metadata.mediaItem(period, window) ?: return
+        streamEntry = queueEntry ?: metadata.windowUid(period, window)
         if (item.mediaId == streamMediaId && (streamTags != null || pendingTags != null)) return
         if (item.mediaId != streamMediaId) {
             limiter.resetCounts()
@@ -216,12 +221,13 @@ class AudioDspProcessor(
             streamTags = replayGain.await(it, 0) ?: ReplayGainValues.NONE
             pendingTags = null
         }
-        val context = replayGain.albumContext
-        if (gain === gainSettings && context === gainContext && streamTags === gainTags) return
+        val entry = streamEntry
+        val besideAlbum = entry != null && entry in replayGain.albumContext
+        if (gain === gainSettings && besideAlbum == gainBesideAlbum && streamTags === gainTags) return
         gainSettings = gain
-        gainContext = context
+        gainBesideAlbum = besideAlbum
         gainTags = streamTags
-        val target = if (mediaId == null) 1.0 else gain.factorFor(streamTags, mediaId in context).toDouble()
+        val target = if (mediaId == null) 1.0 else gain.factorFor(streamTags, besideAlbum).toDouble()
         replayGainLevel.moveTo(target, rampFrames())
     }
 

@@ -2,7 +2,9 @@ package dev.loklifay.kitsu.service.playback.dsp
 
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.Timeline
 import androidx.media3.common.audio.AudioProcessor
+import androidx.media3.exoplayer.source.ForwardingTimeline
 import androidx.media3.exoplayer.source.SinglePeriodTimeline
 import dev.loklifay.kitsu.data.local.dao.StoredReplayGain
 import dev.loklifay.kitsu.data.local.dao.TrackLoudnessDao
@@ -64,11 +66,12 @@ class AudioDspReplayGainTest {
     private val replayGain = ReplayGainState(dao, loudnessDao, mockk(relaxed = true))
     private val stereo = AudioProcessor.AudioFormat(48_000, 2, C.ENCODING_PCM_FLOAT)
 
-    private fun processor() = AudioDspProcessor(AudioDspSettings(), replayGain).apply { configure(stereo) }
+    private fun processor(queueEntry: Any? = null) =
+        AudioDspProcessor(AudioDspSettings(), replayGain, queueEntry = queueEntry).apply { configure(stereo) }
 
-    private fun AudioDspProcessor.startStream(mediaId: String) {
+    private fun AudioDspProcessor.startStream(mediaId: String, entry: Any = mediaId) {
         val item = MediaItem.Builder().setMediaId(mediaId).build()
-        val timeline = SinglePeriodTimeline(C.TIME_UNSET, true, false, false, null, item)
+        val timeline = QueueEntryTimeline(SinglePeriodTimeline(C.TIME_UNSET, true, false, false, null, item), entry)
         flush(
             AudioProcessor.StreamMetadata.Builder()
                 .setTimeline(timeline)
@@ -127,6 +130,28 @@ class AudioDspReplayGainTest {
         assertClose(shortArrayOf(4_000, -4_000), processor.process(shortArrayOf(8_000, -8_000)))
     }
 
+    @Test
+    fun `auto tells two places of one track apart`() {
+        replayGain.settings = ReplayGainSettings(ReplayGainMode.AUTO)
+        replayGain.albumContext = setOf("beside its album")
+        val processor = processor()
+
+        processor.startStream("2", entry = "beside its album")
+        assertClose(shortArrayOf(4_000, -4_000), processor.process(shortArrayOf(8_000, -8_000)))
+
+        processor.startStream("2", entry = "on its own")
+        assertClose(shortArrayOf(2_000, -2_000), processor.process(shortArrayOf(8_000, -8_000)))
+    }
+
+    @Test
+    fun `a track fading in takes the gain of its place in the queue`() {
+        replayGain.settings = ReplayGainSettings(ReplayGainMode.AUTO)
+        replayGain.albumContext = setOf("beside its album")
+        val processor = processor(queueEntry = "beside its album").apply { startStream("2", entry = "own window") }
+
+        assertClose(shortArrayOf(4_000, -4_000), processor.process(shortArrayOf(8_000, -8_000)))
+    }
+
     /** A step in gain mid-stream is a click; tags that arrive while a track plays glide in instead. */
     @Test
     fun `a gain changed mid-stream is ramped, not stepped`() {
@@ -166,6 +191,11 @@ class AudioDspReplayGainTest {
     private fun assertClose(expected: ShortArray, actual: ShortArray) {
         assertEquals(expected.size, actual.size)
         expected.indices.forEach { assertEquals(expected[it].toInt(), actual[it].toInt(), 1) }
+    }
+
+    private class QueueEntryTimeline(timeline: Timeline, private val entry: Any) : ForwardingTimeline(timeline) {
+        override fun getWindow(windowIndex: Int, window: Window, defaultPositionProjectionUs: Long): Window =
+            super.getWindow(windowIndex, window, defaultPositionProjectionUs).also { it.uid = entry }
     }
 
     private companion object {

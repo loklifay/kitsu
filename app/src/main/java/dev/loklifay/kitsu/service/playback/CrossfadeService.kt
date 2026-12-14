@@ -62,7 +62,8 @@ class CrossfadeService @Inject constructor(
     /** The next fade ignores the mode (a preview from settings). */
     private var previewRequested = false
 
-    internal var secondaryPlayerFactory: () -> ExoPlayer = ::buildSecondaryPlayer
+    /** Builds the player for the queue entry with the given window uid. */
+    internal var secondaryPlayerFactory: (queueEntry: Any) -> ExoPlayer = ::buildSecondaryPlayer
 
     private val currentSettings = MutableStateFlow(CrossfadeSettings.OFF)
     val settings: StateFlow<CrossfadeSettings> = currentSettings.asStateFlow()
@@ -198,7 +199,7 @@ class CrossfadeService @Inject constructor(
         val applied = settings.value
         KitsuLog.d(TAG, "Starting crossfade, duration=${fadeMs}ms, curve=${applied.curve}, mode=${applied.mode}")
         val item = player.getMediaItemAt(index)
-        val secondary = secondaryPlayerFactory()
+        val secondary = secondaryPlayerFactory(player.currentTimeline.getWindow(index, Timeline.Window()).uid)
         // Fading into silence would waste the fade: the incoming track starts where its sound does.
         val startMs = if (applied.followsSilence) {
             silenceBoundaries.soundStartMs(item)
@@ -287,9 +288,18 @@ class CrossfadeService @Inject constructor(
         }
     }
 
-    private fun buildSecondaryPlayer(): ExoPlayer = ExoPlayer.Builder(context)
+    private fun buildSecondaryPlayer(queueEntry: Any): ExoPlayer = ExoPlayer.Builder(context)
         // The track fading in has to sound like the one fading out, so it carries the same DSP and mode.
-        .setRenderersFactory(KitsuRenderersFactory(context, dspSettings, replayGainState, spectrumFrames, outputMode))
+        .setRenderersFactory(
+            KitsuRenderersFactory(
+                context,
+                dspSettings,
+                replayGainState,
+                spectrumFrames,
+                outputMode,
+                queueEntry = queueEntry,
+            ),
+        )
         .setLoadControl(kitsuLoadControl())
         .setMediaSourceFactory(TrimmableMediaSourceFactory(context))
         .setAudioAttributes(
