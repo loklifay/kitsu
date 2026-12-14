@@ -178,6 +178,36 @@ class QueueDismissTest {
         assertEquals(listOf(false), sent)
     }
 
+    @Test
+    fun `a collection still loading for the queue is not added to the queue switched to meanwhile`() {
+        val loaded = CompletableDeferred<LongArray>()
+        val queued = mutableListOf<Int>()
+
+        queue.insertions.queueLoadedIds(next = false, PlaybackSource.Library, onQueued = queued::add) { loaded.await() }
+        scheduler.runCurrent()
+        queue.switchQueue(OTHER_QUEUE_ID)
+        loaded.complete(longArrayOf(1, 2))
+        scheduler.advanceUntilIdle()
+
+        verify(exactly = 0) { browser.addMediaItems(any()) }
+        assertEquals(emptyList<Int>(), queued)
+    }
+
+    @Test
+    fun `a collection still loading for the queue is not added once playback is dismissed`() {
+        val loaded = CompletableDeferred<List<Track>>()
+        val queued = mutableListOf<Int>()
+
+        queue.insertions.queueLoaded(next = false, PlaybackSource.Library, onQueued = queued::add) { loaded.await() }
+        scheduler.runCurrent()
+        queue.removals.dismiss()
+        loaded.complete(tracks(2))
+        scheduler.advanceUntilIdle()
+
+        verify(exactly = 0) { browser.addMediaItems(any()) }
+        assertEquals(emptyList<Int>(), queued)
+    }
+
     private companion object {
         const val LIBRARY_SIZE = 20
         const val QUEUE_ID = 1L

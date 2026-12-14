@@ -9,7 +9,6 @@ import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
 import io.mockk.slot
-import io.mockk.verify
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -43,14 +42,16 @@ class CollectionActionsViewModelTest {
     }
 
     @Test
-    fun `queueing an empty collection reports it and queues nothing`() = runTest(dispatcher) {
+    fun `queueing an empty collection reports it`() = runTest(dispatcher) {
+        val load = slot<suspend () -> LongArray>()
+        every { queue.insertions.queueLoadedIds(any(), any(), any(), capture(load)) } just Runs
+
         actions.performOnIds(CollectionAction.ADD_TO_QUEUE, PlaybackSource.Library, { LongArray(0) }, { _, _, _ -> }) {
             empty++
         }
-        testScheduler.advanceUntilIdle()
 
+        assertEquals(0, load.captured().size)
         assertEquals(1, empty)
-        verify(exactly = 0) { queue.insertions.queueIds(any(), any(), any(), any()) }
     }
 
     @Test
@@ -66,14 +67,17 @@ class CollectionActionsViewModelTest {
 
     @Test
     fun `a collection that failed to load is not reported empty`() = runTest(dispatcher) {
+        val load = slot<suspend () -> LongArray>()
+        every { queue.insertions.queueLoadedIds(any(), any(), any(), capture(load)) } just Runs
+
         actions.performOnIds(
             CollectionAction.PLAY_NEXT,
             PlaybackSource.Library,
             { throw IOException("gone") },
             { _, _, _ -> },
         ) { empty++ }
-        testScheduler.advanceUntilIdle()
 
+        assertEquals(0, load.captured().size)
         assertEquals(0, empty)
     }
 }

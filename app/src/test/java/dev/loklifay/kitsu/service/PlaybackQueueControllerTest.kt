@@ -346,7 +346,7 @@ class PlaybackQueueControllerTest {
         val sent = mutableListOf<Bundle>()
         every { browser.sendCustomCommand(any(), capture(sent)) } returns mockk(relaxed = true)
 
-        queue.insertions.queueIds(longArrayOf(3, 1, 2, 3), next = true, PlaybackSource.Library)
+        queue.insertions.queueLoadedIds(next = true, PlaybackSource.Library) { longArrayOf(3, 1, 2, 3) }
         scheduler.runCurrent()
 
         assertEquals(listOf(listOf("3", "1", "2", "3")), sent.map { it.playNextIds() })
@@ -358,7 +358,7 @@ class PlaybackQueueControllerTest {
         every { browser.sendCustomCommand(any(), capture(sent)) } returns mockk(relaxed = true)
         val ids = LongArray(LONG_LIST) { LONG_LIST - it.toLong() }
 
-        queue.insertions.queueIds(ids, next = true, PlaybackSource.genre("Rock"))
+        queue.insertions.queueLoadedIds(next = true, PlaybackSource.genre("Rock")) { ids }
         queue.insertions.addToQueue(tracks(LONG_LIST), PlaybackSource.playlist(5L))
         scheduler.runCurrent()
 
@@ -611,6 +611,23 @@ class PlaybackQueueControllerTest {
         assertEquals(7_000L, args.getLong(Constants.EXTRA_POSITION_MS))
         assertEquals(listOf(0, 1, 2), args.getIntArray(Constants.EXTRA_SHUFFLE_ORDER)?.toList())
         coVerify { sources.putStoredSourceList(FIRST_QUEUE, list) }
+    }
+
+    @Test
+    fun `tracks queued one after another go out in tap order however long each takes`() {
+        val list = tracks(2)
+        every { externalMedia.isAccessible(any()) } returns true
+        val slow = CompletableDeferred<List<Track>>()
+
+        queue.insertions.queueLoaded(next = false, PlaybackSource.Library) { slow.await() }
+        queue.insertions.addToQueue(list.subList(1, 2))
+        scheduler.advanceUntilIdle()
+        slow.complete(list.subList(0, 1))
+        scheduler.advanceUntilIdle()
+
+        val added = mutableListOf<List<MediaItem>>()
+        verify { browser.addMediaItems(capture(added)) }
+        assertEquals(listOf(listOf("1"), listOf("2")), added.map { it.ids() })
     }
 
     /** Commands sent to the session from here on, with their arguments. */

@@ -7,7 +7,6 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dev.loklifay.kitsu.R
 import dev.loklifay.kitsu.domain.model.PlaybackSource
@@ -21,7 +20,6 @@ import dev.loklifay.kitsu.ui.components.common.ToastType
 import dev.loklifay.kitsu.util.KitsuLog
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.launch
 
 /** What a collection's menu does with all of its tracks at once. */
 enum class CollectionAction { PLAY, SHUFFLE, PLAY_NEXT, ADD_TO_QUEUE }
@@ -30,8 +28,8 @@ enum class CollectionAction { PLAY, SHUFFLE, PLAY_NEXT, ADD_TO_QUEUE }
 typealias QueuedConfirmation = (action: CollectionAction, count: Int, streamed: Boolean) -> Unit
 
 /**
- * Plays or queues a whole album, artist, folder, genre or playlist. A play loads inside the playback replacement,
- * so a newer play cancels it; a queue addition loads in the view model's scope, which closing the menu does not end.
+ * Plays or queues a whole album, artist, folder, genre or playlist.
+ * The collection is read inside the playback command, so cancelling the command ends the read.
  */
 @HiltViewModel
 class CollectionActionsViewModel @Inject constructor(private val playbackManager: PlaybackManager) : ViewModel() {
@@ -55,16 +53,11 @@ class CollectionActionsViewModel @Inject constructor(private val playbackManager
 
             CollectionAction.SHUFFLE -> queue.playLoaded(source) { loadLogged().shuffled() }
 
-            CollectionAction.PLAY_NEXT, CollectionAction.ADD_TO_QUEUE -> viewModelScope.launch {
-                val tracks = loadLogged()
-                if (tracks.isEmpty()) return@launch
-                val confirm = confirmation(action, tracks.size, onQueued)
-                if (action == CollectionAction.PLAY_NEXT) {
-                    queue.insertions.playNext(tracks, source, confirm)
-                } else {
-                    queue.insertions.addToQueue(tracks, source, confirm)
-                }
-            }
+            CollectionAction.PLAY_NEXT, CollectionAction.ADD_TO_QUEUE -> queue.insertions.queueLoaded(
+                next = action == CollectionAction.PLAY_NEXT,
+                source = source,
+                onQueued = confirmation(action, onQueued),
+            ) { loadLogged() }
         }
     }
 
@@ -85,17 +78,16 @@ class CollectionActionsViewModel @Inject constructor(private val playbackManager
 
             CollectionAction.SHUFFLE -> queue.playLoadedIds(source) { load().shuffledCopy() }
 
-            CollectionAction.PLAY_NEXT, CollectionAction.ADD_TO_QUEUE -> viewModelScope.launch {
-                val ids = load()
-                if (ids.isEmpty()) return@launch
-                val next = action == CollectionAction.PLAY_NEXT
-                queue.insertions.queueIds(ids, next, source, confirmation(action, ids.size, onQueued))
-            }
+            CollectionAction.PLAY_NEXT, CollectionAction.ADD_TO_QUEUE -> queue.insertions.queueLoadedIds(
+                next = action == CollectionAction.PLAY_NEXT,
+                source = source,
+                onQueued = confirmation(action, onQueued),
+            ) { load() }
         }
     }
 
-    private fun confirmation(action: CollectionAction, count: Int, onQueued: QueuedConfirmation): (Boolean) -> Unit =
-        { sent -> if (sent) onQueued(action, count, count > SourceListHead.DIRECT_LIMIT) }
+    private fun confirmation(action: CollectionAction, onQueued: QueuedConfirmation): (Int) -> Unit =
+        { count -> onQueued(action, count, count > SourceListHead.DIRECT_LIMIT) }
 
     @Suppress("TooGenericExceptionCaught") // a failed load must not take the app down with it
     private suspend fun <T : Any> loadOr(action: CollectionAction, load: suspend () -> T): T? = try {

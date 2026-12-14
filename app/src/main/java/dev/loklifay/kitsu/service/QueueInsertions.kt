@@ -17,8 +17,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * "Play next" and "Add to queue". Each command is sent after the play issued before it, so it never lands inside
- * that play's fill; before the session is up it waits in tap order. `onSent` learns whether it reached the session.
+ * "Play next" and "Add to queue". Commands go out in tap order, after the play issued before them.
+ * `onSent` gets whether the command reached the session.
  */
 class QueueInsertions(
     private val scope: CoroutineScope,
@@ -33,6 +33,9 @@ class QueueInsertions(
     private val replacement: () -> Job?,
 ) {
     private val inFlight = mutableSetOf<Job>()
+
+    /** The last insertion; the next one waits for it. */
+    private var latest: Job? = null
 
     /**
      * After the current track in playback order, in one command: only the service can place items in the shuffle
@@ -50,17 +53,33 @@ class QueueInsertions(
         onSent: (Boolean) -> Unit = {},
     ) = send(onSent) { ctrl -> insert(ctrl, tracks, next = false, source) }
 
-    /** A collection held as ids, possibly the whole library: a long one is never read as rows. */
-    fun queueIds(ids: LongArray, next: Boolean, source: PlaybackSource, onSent: (Boolean) -> Unit = {}) {
-        if (ids.isEmpty()) return
-        send(onSent) { ctrl ->
-            if (ids.size > SourceListHead.DIRECT_LIMIT) {
-                sourceList.queue(ctrl, ids, next, source)
-                return@send true
-            }
-            val order = ids.asList()
-            val tracks = withContext(ioDispatcher) { tracksById(order.distinct()).inIdOrder(order) }
-            insert(ctrl, tracks, next, source)
+    /** Adds what [load] reads. Cancelling the insertion cancels the read. */
+    fun queueLoaded(
+        next: Boolean,
+        source: PlaybackSource,
+        onQueued: (count: Int) -> Unit = {},
+        load: suspend () -> List<Track>,
+    ) {
+        var count = 0
+        send({ sent -> if (sent) onQueued(count) }) { ctrl ->
+            val tracks = load()
+            count = tracks.size
+            tracks.isNotEmpty() && insert(ctrl, tracks, next, source)
+        }
+    }
+
+    /** [queueLoaded] for a collection held as ids; a long one is not read as rows. */
+    fun queueLoadedIds(
+        next: Boolean,
+        source: PlaybackSource,
+        onQueued: (count: Int) -> Unit = {},
+        load: suspend () -> LongArray,
+    ) {
+        var count = 0
+        send({ sent -> if (sent) onQueued(count) }) { ctrl ->
+            val ids = load()
+            count = ids.size
+            ids.isNotEmpty() && insertIds(ctrl, ids, next, source)
         }
     }
 
@@ -76,15 +95,28 @@ class QueueInsertions(
             return
         }
         val earlier = replacement()
+        val previous = latest
         val job = scope.launch {
+            previous?.join()
             earlier?.join()
             onSent(command(ctrl))
         }
+        latest = job
         inFlight += job
         job.invokeOnCompletion { cause ->
             inFlight -= job
             if (cause != null) onSent(false)
         }
+    }
+
+    private suspend fun insertIds(ctrl: MediaBrowser, ids: LongArray, next: Boolean, source: PlaybackSource): Boolean {
+        if (ids.size > SourceListHead.DIRECT_LIMIT) {
+            sourceList.queue(ctrl, ids, next, source)
+            return true
+        }
+        val order = ids.asList()
+        val tracks = withContext(ioDispatcher) { tracksById(order.distinct()).inIdOrder(order) }
+        return insert(ctrl, tracks, next, source)
     }
 
     private suspend fun insert(
