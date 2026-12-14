@@ -30,6 +30,8 @@ import io.mockk.mockk
 import io.mockk.slot
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import org.junit.After
@@ -55,6 +57,12 @@ class QueueSourceFeederTest {
     private val seeds = mutableMapOf<Long, Long?>()
     private var activeQueue = QUEUE_ID
 
+    /** Held while a switch is under way. */
+    private val switching = Mutex()
+
+    /** The queue in the player while a switch has moved [activeQueue] on. */
+    private var leavingQueue: Long? = null
+
     /** While set, reading the rows of the list added as [OTHER] waits for it: a slow database. */
     private var headGate: CompletableDeferred<Unit>? = null
 
@@ -63,7 +71,7 @@ class QueueSourceFeederTest {
 
     private val queues = mockk<QueueRepository>(relaxed = true) {
         coEvery { activeQueueId() } answers { activeQueue }
-        coEvery { entriesOf(any()) } returns emptyList()
+        coEvery { rowsOf(any()) } returns emptyList()
     }
     private val sources = mockk<QueueSourceRepository>(relaxed = true) {
         coEvery { sourceListOf(QUEUE_ID, any()) } answers {
@@ -74,6 +82,11 @@ class QueueSourceFeederTest {
         coEvery { sourceGenerationsOf(QUEUE_ID) } answers { lists.keys.toList() }
         coEvery { deleteSourceLists(QUEUE_ID, any()) } answers { secondArg<List<Long>>().forEach(lists::remove) }
         coEvery { setSourceListWindow(QUEUE_ID, any(), any()) } coAnswers { windowGate?.await() }
+    }
+    private val persistence = mockk<QueuePersistence> {
+        coEvery { betweenSwitches(any()) } coAnswers {
+            switching.withLock { firstArg<suspend (Long) -> Unit>().invoke(leavingQueue ?: activeQueue) }
+        }
     }
     private val trackDao = mockk<TrackDao> {
         coEvery { getTracksByIds(any()) } coAnswers {
@@ -99,6 +112,7 @@ class QueueSourceFeederTest {
         feeder = QueueSourceFeeder(
             queues = queues,
             sources = sources,
+            persistence = persistence,
             trackDao = trackDao,
             items = QueueItems(mockk<Service>(relaxed = true), trackDao),
             castCoordinator = castCoordinator,
@@ -355,6 +369,47 @@ class QueueSourceFeederTest {
         assertEquals(marked.indices.map { OTHER to it }, marked)
         assertEquals(listOf("9999"), mediaIds())
         assertEquals(setOf(GENERATION, OTHER), lists.keys)
+    }
+
+    @Test
+    fun `a list queued in a queue being switched back to goes into the player once it holds that queue`() {
+        activeQueue = OTHER_QUEUE_ID
+        exoPlayer.setMediaItem(handAdded(9_999))
+        idle()
+        lists[OTHER] = otherIds
+        switching.tryLock()
+
+        feeder.addSource(OTHER, QUEUE_ID, next = false)
+        idle()
+        activeQueue = QUEUE_ID
+        tap(500)
+        switching.unlock()
+        idle()
+
+        coVerify(exactly = 0) { queues.saveRows(any(), any()) }
+        assertEquals(OTHER, marks().last()?.first)
+        assertTrue(marks().any { it?.first == GENERATION })
+    }
+
+    @Test
+    fun `a list queued while its queue is active but not loaded yet stays out of the queue being left`() {
+        activeQueue = QUEUE_ID
+        leavingQueue = OTHER_QUEUE_ID
+        exoPlayer.setMediaItem(handAdded(9_999))
+        idle()
+        lists[OTHER] = otherIds
+        switching.tryLock()
+
+        feeder.addSource(OTHER, QUEUE_ID, next = false)
+        idle()
+        val whileLeaving = mediaIds()
+        leavingQueue = null
+        tap(500)
+        switching.unlock()
+        idle()
+
+        assertEquals(listOf("9999"), whileLeaving)
+        assertEquals(OTHER, marks().last()?.first)
     }
 
     @Test

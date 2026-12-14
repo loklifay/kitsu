@@ -6,7 +6,6 @@ import androidx.media3.common.Timeline
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.source.ShuffleOrder
 import dagger.hilt.android.scopes.ServiceScoped
-import dev.loklifay.kitsu.data.local.dao.QueueRow
 import dev.loklifay.kitsu.data.local.dao.SourceWindow
 import dev.loklifay.kitsu.data.local.dao.TrackDao
 import dev.loklifay.kitsu.data.repository.QueueRepository
@@ -48,6 +47,7 @@ import kotlinx.coroutines.withContext
 class QueueSourceFeeder @Inject constructor(
     private val queues: QueueRepository,
     private val sources: QueueSourceRepository,
+    private val persistence: QueuePersistence,
     private val trackDao: TrackDao,
     private val items: QueueItems,
     private val castCoordinator: CastCoordinator,
@@ -280,8 +280,8 @@ class QueueSourceFeeder @Inject constructor(
     }
 
     /**
-     * Puts the head of a newly written list after the playing item or at the end, in both the timeline
-     * and playback order, or into the stored rows of a queue switched away from. Drops lists that left the player.
+     * Adds the head of a new list to its queue: in the player when it is there, else in its stored rows.
+     * Runs between switches, as the active id changes before the player's queue.
      */
     private suspend fun add(host: PlaybackHost, pending: PendingAdd, mark: PlayerMark) {
         val player = host.sessionPlayer
@@ -296,37 +296,46 @@ class QueueSourceFeeder @Inject constructor(
         val (stretch, loaded) = loadStretch(walk, head, before = false, cyclic = false)
         walk.frontier = LoadFrontier(from = 0)
         walk.loaded(stretch, before = false)
-        if (queues.activeQueueId() != queueId) return appendStored(queueId, loaded, pending.next)
-        if (!mark.isCurrent) {
-            pendingAdds.addFirst(pending)
-            return
+        persistence.betweenSwitches { active ->
+            when {
+                active != queueId -> appendStored(queueId, loaded, pending.next)
+                mark.isCurrent -> addToPlayer(host, walk, loaded, pending.next)
+                else -> pendingAdds.addFirst(pending)
+            }
         }
+    }
+
+    /**
+     * Adds [loaded] after the playing item or at the end, in both timeline and playback order.
+     * Drops lists that left the player.
+     */
+    private suspend fun addToPlayer(host: PlaybackHost, walk: Walk, loaded: List<MediaItem>, next: Boolean) {
+        val player = host.sessionPlayer
         walks[walk.generation] = walk
         if (loaded.isNotEmpty()) {
             val order = playbackOrder(player.currentTimeline, player.shuffleModeEnabled)
             val count = player.mediaItemCount
-            val after = if (pending.next) {
+            val after = if (next) {
                 player.currentMediaItemIndex.takeIf { count > 0 }
             } else {
                 order.lastOrNull()
             }
-            val at = if (pending.next && count > 0) player.currentMediaItemIndex + 1 else count
+            val at = if (next && count > 0) player.currentMediaItemIndex + 1 else count
             player.addMediaItems(at, loaded)
-            seen += pending.generation
+            seen += walk.generation
             if (after != null && player.shuffleModeEnabled && !castCoordinator.isCasting) {
                 val runOrder = orderWithRun(order, at, loaded.size, after, before = false)
                 host.exoPlayer.setShuffleOrder(ShuffleOrder.DefaultShuffleOrder(runOrder, Random.nextLong()))
             }
         }
-        dropAbsentLists(player, queueId)
+        dropAbsentLists(player, walk.queueId)
     }
 
     /** [loaded] into the stored rows of [queueId], a queue not playing now: after its current row or at the end. */
     private suspend fun appendStored(queueId: Long, loaded: List<MediaItem>, next: Boolean) {
         val added = loaded.mapNotNull { it.toQueueRow() }
         if (added.isEmpty()) return
-        val rows = queues.entriesOf(queueId)
-            .mapTo(ArrayList()) { QueueRow(it.track.id, it.sourcePosition, it.sourceGeneration) }
+        val rows = queues.rowsOf(queueId).toMutableList()
         val current = queues.stateOf(queueId)?.currentIndex ?: 0
         val at = if (next && rows.isNotEmpty()) (current + 1).coerceIn(0, rows.size) else rows.size
         rows.addAll(at, added)
