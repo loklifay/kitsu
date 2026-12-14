@@ -2,18 +2,12 @@ package dev.loklifay.kitsu.service
 
 import android.net.Uri
 import android.os.Bundle
-import androidx.core.os.BundleCompat
 import androidx.media3.common.MediaItem
-import androidx.media3.common.MediaLibraryInfo
-import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaBrowser
 import androidx.media3.session.SessionCommand
-import dev.loklifay.kitsu.data.local.dao.QueueRow
 import dev.loklifay.kitsu.data.local.dao.SourceWindow
-import dev.loklifay.kitsu.data.local.entity.QueueStateEntity
 import dev.loklifay.kitsu.data.repository.QueueRepository
 import dev.loklifay.kitsu.data.repository.QueueSourceRepository
-import dev.loklifay.kitsu.data.repository.QueuedTrack
 import dev.loklifay.kitsu.data.repository.StoredSourceList
 import dev.loklifay.kitsu.domain.model.PlaybackSource
 import dev.loklifay.kitsu.domain.model.RadioStation
@@ -68,11 +62,7 @@ class PlaybackQueueControllerTest {
     init {
         every { queues.observeActiveQueueId() } returns activeQueue
         coEvery { queues.activeQueueId() } answers { activeQueue.value }
-        coEvery { queues.existingTrackIds(any()) } answers { firstArg<Collection<Long>>().toSet() - deletedIds }
     }
-
-    /** Tracks deleted from the library while an undo waited. */
-    private val deletedIds = mutableSetOf<Long>()
 
     private val queue = PlaybackQueueController(
         scope = scope,
@@ -424,81 +414,34 @@ class PlaybackQueueControllerTest {
     }
 
     @Test
-    fun `undo puts every entry back at its own index, lowest first`() {
-        stubQueue(count = 6, current = 5)
+    fun `undo hands the entries over with their queue, their indices and the order that was playing`() {
+        stubQueue(count = 6, current = 5, shuffle = true)
+        every { browser.currentTimeline } returns androidx.media3.common.Timeline.EMPTY
         val removal = checkNotNull(queue.removals.removeEntries(listOf(4, 1)))
-
-        queue.removals.restoreEntries(removal)
-
-        val indices = mutableListOf<Int>()
-        val ids = mutableListOf<MediaItem>()
-        verify { browser.addMediaItem(capture(indices), capture(ids)) }
-        assertEquals(listOf(1, 4), indices)
-        assertEquals(listOf("2", "5"), ids.map { it.mediaId })
-        verify(exactly = 0) { browser.sendCustomCommand(any(), any()) }
-    }
-
-    @Test
-    fun `with shuffle on, undo also sends back the order that was playing`() {
-        stubQueue(count = 3, current = 0, shuffle = true)
-        every { browser.currentTimeline } returns androidx.media3.common.Timeline.EMPTY
-        val removal = checkNotNull(queue.removals.removeEntries(listOf(2)))
-        val sent = mutableListOf<Bundle>()
-        every { browser.sendCustomCommand(any(), capture(sent)) } returns mockk(relaxed = true)
-
-        queue.removals.restoreEntries(removal)
-
-        assertEquals(listOf(0, 1, 2), sent.single().getIntArray(Constants.EXTRA_SHUFFLE_ORDER)?.toList())
-    }
-
-    @Test
-    fun `undo leaves out an entry whose track was deleted meanwhile, and the shuffle order closes up`() {
-        stubQueue(count = 5, current = 0, shuffle = true)
-        every { browser.currentTimeline } returns androidx.media3.common.Timeline.EMPTY
-        val removal = checkNotNull(queue.removals.removeEntries(listOf(1, 3)))
-        deletedIds += 2L
-        val sent = mutableListOf<Bundle>()
-        every { browser.sendCustomCommand(any(), capture(sent)) } returns mockk(relaxed = true)
-
-        queue.removals.restoreEntries(removal)
-
-        val indices = mutableListOf<Int>()
-        val ids = mutableListOf<MediaItem>()
-        verify { browser.addMediaItem(capture(indices), capture(ids)) }
-        assertEquals(listOf(2), indices)
-        assertEquals(listOf("4"), ids.map { it.mediaId })
-        assertEquals(listOf(0, 1, 2, 3), sent.single().getIntArray(Constants.EXTRA_SHUFFLE_ORDER)?.toList())
-    }
-
-    @Test
-    fun `undoing a removal into a switched-away queue writes no row for a deleted track`() {
-        stubQueue(count = 4, current = 0)
-        val removal = checkNotNull(queue.removals.removeEntries(listOf(1, 2)))
         activeQueue.value = SECOND_QUEUE
-        deletedIds += 2L
-        coEvery { queues.entriesOf(FIRST_QUEUE) } returns listOf(1, 4).map { queued(it) }
-        coEvery { queues.stateOf(FIRST_QUEUE) } returns
-            QueueStateEntity(FIRST_QUEUE, currentIndex = 1, positionMs = 5_000L)
+        val sent = capturedCommands()
 
         queue.removals.restoreEntries(removal)
-        scheduler.advanceUntilIdle()
 
-        coVerify { queues.saveRows(FIRST_QUEUE, listOf(1L, 3L, 4L).map { QueueRow(it) }) }
-        coVerify { queues.saveState(FIRST_QUEUE, 2, 5_000L) }
+        val args = sent.single { (action) -> action == Constants.CUSTOM_ACTION_RESTORE_ENTRIES }.second
+        assertEquals(FIRST_QUEUE, args.getLong(Constants.EXTRA_QUEUE_ID))
+        assertEquals(listOf("2", "5"), args.mediaItems().ids())
+        assertEquals(listOf(1, 4), args.getIntArray(Constants.EXTRA_TIMELINE_INDICES)?.toList())
+        assertEquals((0..5).toList(), args.getIntArray(Constants.EXTRA_SHUFFLE_ORDER)?.toList())
     }
 
     @Test
-    fun `undoing a clear leaves out deleted tracks and stays on the track that was playing`() {
-        stubQueue(count = 4, current = 2)
-        val snapshot = checkNotNull(queue.removals.clearQueue(positionMs = 7_000L))
-        deletedIds += 1L
+    fun `an undo tapped while the session is gone waits for it`() {
+        stubQueue(count = 3, current = 0)
+        val removal = checkNotNull(queue.removals.removeEntries(listOf(2)))
+        val sent = capturedCommands()
+        connected = false
 
-        queue.removals.restoreQueue(snapshot)
-        scheduler.advanceUntilIdle()
+        queue.removals.restoreEntries(removal)
+        connected = true
+        deferred.single().run()
 
-        val items = slot<List<MediaItem>>()
-        verify { browser.setMediaItems(capture(items), 1, 7_000L) }
-        assertEquals(listOf("2", "3", "4"), items.captured.ids())
+        assertEquals(listOf(Constants.CUSTOM_ACTION_RESTORE_ENTRIES), sent.map { it.first })
     }
 
     @Test
@@ -606,38 +549,7 @@ class PlaybackQueueControllerTest {
     }
 
     @Test
-    fun `undoing a removal after a switch puts the entries back in their own queue`() {
-        stubQueue(count = 4, current = 0)
-        val removal = checkNotNull(queue.removals.removeEntries(listOf(2)))
-        activeQueue.value = SECOND_QUEUE
-        coEvery { queues.entriesOf(FIRST_QUEUE) } returns listOf(1, 2, 4).map { queued(it) }
-        coEvery { queues.stateOf(FIRST_QUEUE) } returns
-            QueueStateEntity(FIRST_QUEUE, currentIndex = 2, positionMs = 5_000L)
-
-        queue.removals.restoreEntries(removal)
-        scheduler.advanceUntilIdle()
-
-        coVerify { queues.saveRows(FIRST_QUEUE, listOf(1L, 2L, 3L, 4L).map { QueueRow(it) }) }
-        coVerify { queues.saveState(FIRST_QUEUE, 3, 5_000L) }
-        verify(exactly = 0) { browser.addMediaItem(any(), any()) }
-    }
-
-    @Test
-    fun `undoing a clear after a switch refills the cleared queue, not the playing one`() {
-        stubQueue(count = 3, current = 1)
-        val snapshot = checkNotNull(queue.removals.clearQueue(positionMs = 7_000L))
-        activeQueue.value = SECOND_QUEUE
-
-        queue.removals.restoreQueue(snapshot)
-        scheduler.advanceUntilIdle()
-
-        coVerify { queues.saveRows(FIRST_QUEUE, listOf(1L, 2L, 3L).map { QueueRow(it) }) }
-        coVerify { queues.saveState(FIRST_QUEUE, 1, 7_000L) }
-        verify(exactly = 0) { browser.setMediaItems(any(), any(), any()) }
-    }
-
-    @Test
-    fun `undoing a clear after a switch leaves a play still reading in the playing queue alone`() {
+    fun `undoing a clear leaves a play still reading in the queue switched to alone`() {
         every { externalMedia.isAccessible(any()) } returns true
         stubQueue(count = 3, current = 1)
         val snapshot = checkNotNull(queue.removals.clearQueue(positionMs = 7_000L))
@@ -651,7 +563,6 @@ class PlaybackQueueControllerTest {
         checkNotNull(rowsGate).complete(Unit)
         scheduler.advanceUntilIdle()
 
-        coVerify { queues.saveRows(FIRST_QUEUE, listOf(1L, 2L, 3L).map { QueueRow(it) }) }
         val items = slot<List<MediaItem>>()
         verify { browser.setMediaItems(capture(items), 0, 0L) }
         assertEquals(listOf("5"), items.captured.ids())
@@ -668,6 +579,7 @@ class PlaybackQueueControllerTest {
         }
         val snapshot = checkNotNull(queue.removals.clearQueue(positionMs = 7_000L))
         activeQueue.value = SECOND_QUEUE
+        val sent = capturedCommands()
         queue.removals.restoreQueue(snapshot)
         scheduler.runCurrent()
 
@@ -676,39 +588,42 @@ class PlaybackQueueControllerTest {
         listsGate.complete(Unit)
         scheduler.advanceUntilIdle()
 
-        coVerify { queues.saveRows(FIRST_QUEUE, listOf(1L, 2L, 3L).map { QueueRow(it) }) }
-        coVerify { queues.saveState(FIRST_QUEUE, 1, 7_000L) }
+        val args = sent.single { (action) -> action == Constants.CUSTOM_ACTION_RESTORE_QUEUE }.second
+        assertEquals(FIRST_QUEUE, args.getLong(Constants.EXTRA_QUEUE_ID))
     }
 
     @Test
-    fun `undoing a clear brings back the timeline, the shuffle order and the source lists`() {
+    fun `undoing a clear hands over the timeline, the place and the shuffle order after the source lists`() {
         stubQueue(count = 3, current = 2, shuffle = true)
         every { browser.currentTimeline } returns androidx.media3.common.Timeline.EMPTY
         val list = StoredSourceList(9L, longArrayOf(1, 2, 3), seed = 4L, window = SourceWindow(0, 0), source = "")
         coEvery { sources.storedSourceListsOf(FIRST_QUEUE) } returns listOf(list)
         val snapshot = checkNotNull(queue.removals.clearQueue(positionMs = 7_000L))
-        val sent = mutableListOf<SessionCommand>()
-        every { browser.sendCustomCommand(capture(sent), any()) } returns mockk(relaxed = true)
+        val sent = capturedCommands()
 
         queue.removals.restoreQueue(snapshot)
         scheduler.advanceUntilIdle()
 
-        val items = slot<List<MediaItem>>()
-        verify { browser.setMediaItems(capture(items), 2, 7_000L) }
-        assertEquals(listOf("1", "2", "3"), items.captured.ids())
+        val (action, args) = sent.single()
+        assertEquals(Constants.CUSTOM_ACTION_RESTORE_QUEUE, action)
+        assertEquals(listOf("1", "2", "3"), args.mediaItems().ids())
+        assertEquals(2, args.getInt(Constants.EXTRA_CURRENT_INDEX))
+        assertEquals(7_000L, args.getLong(Constants.EXTRA_POSITION_MS))
+        assertEquals(listOf(0, 1, 2), args.getIntArray(Constants.EXTRA_SHUFFLE_ORDER)?.toList())
         coVerify { sources.putStoredSourceList(FIRST_QUEUE, list) }
-        assertEquals(
-            listOf(Constants.CUSTOM_ACTION_SET_SHUFFLE_ORDER, Constants.CUSTOM_ACTION_QUEUE_SOURCE),
-            sent.map { it.customAction },
-        )
     }
 
-    private fun queued(id: Int) = QueuedTrack(tracks(id).last(), sourcePosition = null, sourceGeneration = null)
+    /** Commands sent to the session from here on, with their arguments. */
+    private fun capturedCommands(): List<Pair<String, Bundle>> {
+        val sent = mutableListOf<Pair<String, Bundle>>()
+        every { browser.sendCustomCommand(any(), any()) } answers {
+            sent += firstArg<SessionCommand>().customAction to secondArg<Bundle>()
+            mockk(relaxed = true)
+        }
+        return sent
+    }
 
-    @androidx.annotation.OptIn(UnstableApi::class)
-    private fun Bundle.playNextIds(): List<String> =
-        requireNotNull(BundleCompat.getParcelableArrayList(this, Constants.EXTRA_MEDIA_ITEMS, Bundle::class.java))
-            .map { MediaItem.fromBundle(it, MediaLibraryInfo.INTERFACE_VERSION).mediaId }
+    private fun Bundle.playNextIds(): List<String> = mediaItems().ids()
 
     private companion object {
         const val LIBRARY_SIZE = 1000

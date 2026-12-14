@@ -4,12 +4,9 @@ import android.os.Bundle
 import androidx.media3.common.MediaItem
 import androidx.media3.session.MediaBrowser
 import androidx.media3.session.SessionCommand
-import dev.loklifay.kitsu.data.local.dao.QueueRow
 import dev.loklifay.kitsu.data.repository.QueueRepository
 import dev.loklifay.kitsu.data.repository.QueueSourceRepository
 import dev.loklifay.kitsu.data.repository.StoredSourceList
-import dev.loklifay.kitsu.domain.service.CarriedQueue
-import dev.loklifay.kitsu.service.MediaItemMapper.libraryTrackId
 import dev.loklifay.kitsu.util.Constants
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -17,8 +14,8 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 
 /**
- * The queue's removals and their undo. An undo belongs to the queue it was taken from: one switched
- * away from since gets its stored rows back, never the queue playing now.
+ * The queue's removals and their undo.
+ * The service carries an undo out in the queue it was taken from (`QueueUndo`).
  */
 class QueueRemovals(
     private val scope: CoroutineScope,
@@ -27,6 +24,7 @@ class QueueRemovals(
     private val controller: () -> MediaBrowser?,
     private val activeQueueId: () -> Long,
     private val playbackOrder: () -> List<QueueEntry>,
+    private val deferUntilConnected: (PendingAction) -> Unit,
     private val replace: (suspend () -> Unit) -> Unit,
     private val cancelReplacement: () -> Unit,
     private val cancelInsertions: () -> Unit,
@@ -49,41 +47,17 @@ class QueueRemovals(
         return QueueRemoval(activeQueueId(), removed, order)
     }
 
-    /**
-     * The undo half of [removeEntries]. Inserting in ascending order of the old indices rebuilds the
-     * old timeline exactly, which keeps the saved shuffle order valid.
-     */
+    /** Undoes [removeEntries] in the queue the entries were taken from. */
     fun restoreEntries(removal: QueueRemoval) {
-        scope.launch {
-            val gone = goneIndices(removal.entries.map { it.timelineIndex to it.mediaItem })
-            val back = removal.entries.filter { it.timelineIndex !in gone }
-                .map { it.copy(timelineIndex = it.timelineIndex - gone.count { index -> index < it.timelineIndex }) }
-            val active = queues.activeQueueId()
-            if (removal.queueId != 0L && removal.queueId != active) {
-                restoreStoredEntries(removal.queueId, back)
-                return@launch
-            }
-            val ctrl = controller() ?: return@launch
-            back.forEach { entry ->
-                ctrl.addMediaItem(entry.timelineIndex.coerceIn(0, ctrl.mediaItemCount), entry.mediaItem)
-            }
-            removal.shuffleOrder?.let { ctrl.sendShuffleOrder(it.without(gone)) }
+        val ctrl = controller()
+            ?: return deferUntilConnected(PendingAction(run = { restoreEntries(removal) }))
+        val args = Bundle().apply {
+            putLong(Constants.EXTRA_QUEUE_ID, removal.queueId)
+            putMediaItems(removal.entries.map { it.mediaItem })
+            putIntArray(Constants.EXTRA_TIMELINE_INDICES, removal.entries.map { it.timelineIndex }.toIntArray())
+            putIntArray(Constants.EXTRA_SHUFFLE_ORDER, removal.shuffleOrder)
         }
-    }
-
-    /** Stored rows are the timeline in order, so the entries go back at the indices they had there. */
-    private suspend fun restoreStoredEntries(queueId: Long, entries: List<QueueEntry>) {
-        val rows = queues.entriesOf(queueId)
-            .mapTo(ArrayList()) { QueueRow(it.track.id, it.sourcePosition, it.sourceGeneration) }
-        var current = queues.stateOf(queueId)?.currentIndex ?: 0
-        entries.forEach { entry ->
-            val row = entry.mediaItem.toQueueRow() ?: return@forEach
-            val at = entry.timelineIndex.coerceIn(0, rows.size)
-            rows.add(at, row)
-            if (at <= current) current++
-        }
-        queues.saveRows(queueId, rows)
-        queues.saveState(queueId, current, queues.stateOf(queueId)?.positionMs ?: 0L)
+        ctrl.sendCustomCommand(SessionCommand(Constants.CUSTOM_ACTION_RESTORE_ENTRIES, Bundle.EMPTY), args)
     }
 
     /**
@@ -124,68 +98,29 @@ class QueueRemovals(
         cancelInsertions()
     }
 
-    /**
-     * The undo half of [clearQueue], into the queue it was cleared from: the playing one is replaced,
-     * one switched away from since gets its stored rows back, outside the replacement slot.
-     */
+    /** Undoes [clearQueue]. A later play into the same queue replaces this undo; one into another queue does not. */
     fun restoreQueue(snapshot: QueueSnapshot) {
-        val queueId = snapshot.queueId
-        if (queueId == 0L || queueId == activeQueueId()) return replace { restoreIntoPlayer(snapshot) }
-        scope.launch {
-            restoreStoredQueue(queueId, snapshot)
-            // Switched to meanwhile: the switch may have loaded the rows before they were written.
-            if (queueId == queues.activeQueueId()) replace { restoreIntoPlayer(snapshot) }
+        val ctrl = controller()
+            ?: return deferUntilConnected(PendingAction(run = { restoreQueue(snapshot) }))
+        val restore = suspend {
+            val queueId = snapshot.queueId.takeIf { it != 0L } ?: queues.activeQueueId()
+            snapshot.sourceLists.await().forEach { sources.putStoredSourceList(queueId, it) }
+            ctrl.sendRestoreQueue(queueId, snapshot)
         }
+        val intoPlaying = snapshot.queueId == 0L || snapshot.queueId == activeQueueId()
+        if (intoPlaying) replace(restore) else scope.launch { restore() }
     }
 
-    private suspend fun restoreStoredQueue(queueId: Long, snapshot: QueueSnapshot) {
-        snapshot.sourceLists.await().forEach { sources.putStoredSourceList(queueId, it) }
-        val gone = goneIndices(snapshot.items.withIndex().map { (index, item) -> index to item })
-        val stored = CarriedQueue.of(
-            snapshot.items.mapIndexed { index, item -> item.toQueueRow()?.takeIf { index !in gone } },
-            snapshot.currentIndex,
-        )
-        queues.saveRows(queueId, stored.entries)
-        queues.saveState(queueId, stored.index, snapshot.positionWithout(gone))
-    }
-
-    /** Where the playing track stood, or its start when that track was deleted while the undo waited. */
-    private fun QueueSnapshot.positionWithout(gone: Set<Int>): Long = positionMs.takeIf { currentIndex !in gone } ?: 0L
-
-    private suspend fun restoreIntoPlayer(snapshot: QueueSnapshot) {
-        val active = queues.activeQueueId()
-        val queueId = snapshot.queueId.takeIf { it != 0L } ?: active
-        if (queueId != active) return restoreStoredQueue(queueId, snapshot)
-        val lists = snapshot.sourceLists.await()
-        lists.forEach { sources.putStoredSourceList(queueId, it) }
-        val gone = goneIndices(snapshot.items.withIndex().map { (index, item) -> index to item })
-        val kept = CarriedQueue.of(
-            snapshot.items.mapIndexed { index, item -> item.takeIf { index !in gone } },
-            snapshot.currentIndex,
-        )
-        if (kept.entries.isEmpty()) return
-        val ctrl = controller() ?: return
-        ctrl.setMediaItems(kept.entries, kept.index, snapshot.positionWithout(gone))
-        snapshot.shuffleOrder?.let { ctrl.sendShuffleOrder(it.without(gone)) }
-        if (lists.isNotEmpty()) {
-            ctrl.sendCustomCommand(SessionCommand(Constants.CUSTOM_ACTION_QUEUE_SOURCE, Bundle.EMPTY), Bundle.EMPTY)
+    private fun MediaBrowser.sendRestoreQueue(queueId: Long, snapshot: QueueSnapshot) {
+        val args = Bundle().apply {
+            putLong(Constants.EXTRA_QUEUE_ID, queueId)
+            putMediaItems(snapshot.items)
+            putInt(Constants.EXTRA_CURRENT_INDEX, snapshot.currentIndex)
+            putLong(Constants.EXTRA_POSITION_MS, snapshot.positionMs)
+            putIntArray(Constants.EXTRA_SHUFFLE_ORDER, snapshot.shuffleOrder)
         }
+        sendCustomCommand(SessionCommand(Constants.CUSTOM_ACTION_RESTORE_QUEUE, Bundle.EMPTY), args)
     }
-
-    /** The timeline indices of library items whose track was deleted while the undo waited. */
-    private suspend fun goneIndices(items: List<Pair<Int, MediaItem>>): Set<Int> {
-        val ids = items.mapNotNull { (_, item) -> item.libraryTrackId() }
-        if (ids.isEmpty()) return emptySet()
-        val existing = queues.existingTrackIds(ids)
-        return items.filter { (_, item) -> item.libraryTrackId()?.let { it !in existing } == true }
-            .mapTo(HashSet()) { (index, _) -> index }
-    }
-}
-
-/** The order over a timeline with [gone] taken out, renumbered for the indices that closed up. */
-internal fun IntArray.without(gone: Set<Int>): IntArray {
-    if (gone.isEmpty()) return this
-    return filter { it !in gone }.map { index -> index - gone.count { it < index } }.toIntArray()
 }
 
 internal fun MediaBrowser.sendShuffleOrder(order: IntArray) {

@@ -2,7 +2,6 @@ package dev.loklifay.kitsu.data.repository
 
 import dev.loklifay.kitsu.data.datastore.PreferenceKeys
 import dev.loklifay.kitsu.data.datastore.UserPreferencesRepository
-import dev.loklifay.kitsu.data.local.SQL_BIND_CHUNK
 import dev.loklifay.kitsu.data.local.dao.QueueDao
 import dev.loklifay.kitsu.data.local.dao.QueueRow
 import dev.loklifay.kitsu.data.local.dao.QueueSummary
@@ -82,6 +81,9 @@ class QueueRepository @Inject constructor(
         QueuedTrack(it.track.toDomain(), it.sourcePosition, it.sourceGeneration)
     }
 
+    /** Includes the rows of a deleted queue. */
+    suspend fun rowsOf(queueId: Long): List<QueueRow> = queueDao.rowsOf(queueId)
+
     suspend fun stateOf(queueId: Long): QueueStateEntity? = queueDao.stateOf(queueId)
 
     suspend fun saveTracks(queueId: Long, trackIds: List<Long>) = saveRows(queueId, trackIds.map { QueueRow(it) })
@@ -91,10 +93,6 @@ class QueueRepository @Inject constructor(
         if (queueDao.rowsOf(queueId) == rows) return
         queueDao.replaceTracks(queueId, rows)
     }
-
-    /** Which of [trackIds] still have a row: an undo must not bring back a track deleted under it. */
-    suspend fun existingTrackIds(trackIds: Collection<Long>): Set<Long> =
-        trackIds.distinct().chunked(SQL_BIND_CHUNK).flatMapTo(HashSet()) { queueDao.existingTrackIds(it) }
 
     suspend fun saveState(queueId: Long, index: Int, positionMs: Long) =
         queueDao.savePosition(queueId, index, positionMs)

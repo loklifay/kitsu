@@ -6,9 +6,7 @@ import android.content.Intent
 import android.os.Bundle
 import android.view.KeyEvent
 import androidx.annotation.OptIn
-import androidx.core.os.BundleCompat
 import androidx.media3.common.MediaItem
-import androidx.media3.common.MediaLibraryInfo
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.util.Util
@@ -32,14 +30,17 @@ import dev.loklifay.kitsu.service.InputSource
 import dev.loklifay.kitsu.service.MediaItemMapper.libraryTrackId
 import dev.loklifay.kitsu.service.PlaybackComponent
 import dev.loklifay.kitsu.service.PlaybackHost
+import dev.loklifay.kitsu.service.applyShuffleOrder
 import dev.loklifay.kitsu.service.cast.CastCoordinator
 import dev.loklifay.kitsu.service.cast.castCanPlay
+import dev.loklifay.kitsu.service.mediaItems
 import dev.loklifay.kitsu.service.playback.CrossfadeService
 import dev.loklifay.kitsu.service.playback.NowPlayingFavorite
 import dev.loklifay.kitsu.service.playback.NowPlayingPublisher
 import dev.loklifay.kitsu.service.playback.PlaybackTelemetry
 import dev.loklifay.kitsu.service.playback.QueuePersistence
 import dev.loklifay.kitsu.service.playback.QueueSourceFeeder
+import dev.loklifay.kitsu.service.playback.QueueUndo
 import dev.loklifay.kitsu.service.playbackOrder
 import dev.loklifay.kitsu.service.playerCommandName
 import dev.loklifay.kitsu.util.Constants
@@ -65,6 +66,7 @@ class SessionCommandCoordinator @Inject constructor(
     private val telemetry: PlaybackTelemetry,
     private val queuePersistence: QueuePersistence,
     private val queueSourceFeeder: QueueSourceFeeder,
+    private val queueUndo: QueueUndo,
     private val headsetKeyMonitor: HeadsetKeyMonitor,
     private val inputEventLog: InputEventLog,
     private val activeAudioOutput: ActiveAudioOutput,
@@ -126,6 +128,8 @@ class SessionCommandCoordinator @Inject constructor(
             .add(SessionCommand(Constants.CUSTOM_ACTION_PREVIEW_CROSSFADE, Bundle.EMPTY))
             .add(SessionCommand(Constants.CUSTOM_ACTION_QUEUE_SOURCE, Bundle.EMPTY))
             .add(SessionCommand(Constants.CUSTOM_ACTION_ADD_QUEUE_SOURCE, Bundle.EMPTY))
+            .add(SessionCommand(Constants.CUSTOM_ACTION_RESTORE_ENTRIES, Bundle.EMPTY))
+            .add(SessionCommand(Constants.CUSTOM_ACTION_RESTORE_QUEUE, Bundle.EMPTY))
             .build()
 
         return builder
@@ -149,10 +153,11 @@ class SessionCommandCoordinator @Inject constructor(
             Constants.CUSTOM_ACTION_SWITCH_QUEUE ->
                 queuePersistence.switchTo(args.getLong(Constants.EXTRA_QUEUE_ID))
 
-            Constants.CUSTOM_ACTION_PLAY_NEXT ->
-                BundleCompat.getParcelableArrayList(args, Constants.EXTRA_MEDIA_ITEMS, Bundle::class.java)
-                    ?.map { MediaItem.fromBundle(it, MediaLibraryInfo.INTERFACE_VERSION) }
-                    ?.let(::playNext)
+            Constants.CUSTOM_ACTION_PLAY_NEXT -> playNext(args.mediaItems())
+
+            Constants.CUSTOM_ACTION_RESTORE_ENTRIES -> queueUndo.restoreEntries(args)
+
+            Constants.CUSTOM_ACTION_RESTORE_QUEUE -> queueUndo.restoreQueue(args)
 
             Constants.CUSTOM_ACTION_PREVIEW_CROSSFADE -> crossfadeService.preview()
 
@@ -217,6 +222,8 @@ class SessionCommandCoordinator @Inject constructor(
         val player = host?.sessionPlayer ?: return
         val trackId = player.currentMediaItem?.libraryTrackId()
         queueSourceFeeder.dismiss()
+        // Clearing an empty player sends no change event.
+        queuePersistence.queueReplaced()
         player.clearMediaItems()
         player.stop()
         if (trackId != null) {
@@ -295,9 +302,7 @@ class SessionCommandCoordinator @Inject constructor(
     /** [order] is timeline indices in playback order; a MediaController cannot call `setShuffleOrder` itself. */
     private fun applyShuffleOrder(order: IntArray?) {
         if (castCoordinator.isCasting) return
-        val exoPlayer = host?.exoPlayer ?: return
-        if (order == null || order.size != exoPlayer.mediaItemCount) return
-        exoPlayer.setShuffleOrder(ShuffleOrder.DefaultShuffleOrder(order, System.nanoTime()))
+        if (order != null) host?.exoPlayer?.applyShuffleOrder(order)
     }
 
     /** The queue is read on the looper, the files probed on IO. */

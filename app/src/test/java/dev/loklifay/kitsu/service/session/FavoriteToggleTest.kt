@@ -76,6 +76,7 @@ class FavoriteToggleTest {
             telemetry = mockk(relaxed = true),
             queuePersistence = mockk(relaxed = true),
             queueSourceFeeder = mockk(relaxed = true),
+            queueUndo = mockk(relaxed = true),
             headsetKeyMonitor = mockk(relaxed = true),
             inputEventLog = mockk(relaxed = true),
             activeAudioOutput = mockk(relaxed = true),

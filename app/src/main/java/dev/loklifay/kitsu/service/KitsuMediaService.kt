@@ -46,6 +46,7 @@ import dev.loklifay.kitsu.service.playback.PlayerReactionRecorder
 import dev.loklifay.kitsu.service.playback.QueueContinuation
 import dev.loklifay.kitsu.service.playback.QueuePersistence
 import dev.loklifay.kitsu.service.playback.QueueSourceFeeder
+import dev.loklifay.kitsu.service.playback.QueueUndo
 import dev.loklifay.kitsu.service.playback.ReplacedFileReload
 import dev.loklifay.kitsu.service.playback.ReplayGainController
 import dev.loklifay.kitsu.service.playback.SignalPathMonitor
@@ -161,6 +162,8 @@ class KitsuMediaService : MediaLibraryService() {
 
     @Inject lateinit var deletedTracksRemoval: DeletedTracksRemoval
 
+    @Inject lateinit var queueUndo: QueueUndo
+
     @Inject lateinit var lyricsPrefetcher: LyricsPrefetcher
 
     @Inject lateinit var bufferingStallWatch: BufferingStallWatch
@@ -238,6 +241,7 @@ class KitsuMediaService : MediaLibraryService() {
             motionGestures,
             playbackModes,
             queuePersistence,
+            queueUndo,
             playerReactions,
             volumeGestures,
             castNetworkLock,

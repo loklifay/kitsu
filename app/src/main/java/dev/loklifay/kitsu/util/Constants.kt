@@ -43,6 +43,8 @@ object Constants {
     const val CUSTOM_ACTION_PREVIEW_CROSSFADE = "dev.loklifay.kitsu.PREVIEW_CROSSFADE"
     const val CUSTOM_ACTION_QUEUE_SOURCE = "dev.loklifay.kitsu.QUEUE_SOURCE"
     const val CUSTOM_ACTION_ADD_QUEUE_SOURCE = "dev.loklifay.kitsu.ADD_QUEUE_SOURCE"
+    const val CUSTOM_ACTION_RESTORE_ENTRIES = "dev.loklifay.kitsu.RESTORE_ENTRIES"
+    const val CUSTOM_ACTION_RESTORE_QUEUE = "dev.loklifay.kitsu.RESTORE_QUEUE"
 
     const val WIDGET_PREFS_NAME = "kitsu_widget_prefs"
     const val WIDGET_KEY_TRACK_TITLE = "widget_track_title"
@@ -89,6 +91,9 @@ object Constants {
     const val EXTRA_QUEUE_ID = "queue_id"
     const val EXTRA_MEDIA_ITEMS = "media_items"
     const val EXTRA_PLAY_NEXT = "play_next"
+    const val EXTRA_TIMELINE_INDICES = "timeline_indices"
+    const val EXTRA_CURRENT_INDEX = "current_index"
+    const val EXTRA_POSITION_MS = "position_ms"
     const val EXTRA_UNSUPPORTED_COUNT = "unsupported_count"
 
     const val REPOSITORY_URL = "https://github.com/loklifay/kitsu"

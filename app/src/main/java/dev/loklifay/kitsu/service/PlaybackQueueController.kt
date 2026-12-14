@@ -97,6 +97,7 @@ class PlaybackQueueController(
         controller = controller,
         activeQueueId = { activeQueueId },
         playbackOrder = ::getQueueEntries,
+        deferUntilConnected = deferUntilConnected,
         replace = ::replace,
         cancelReplacement = ::cancelReplacement,
         cancelInsertions = insertions::cancelPending,

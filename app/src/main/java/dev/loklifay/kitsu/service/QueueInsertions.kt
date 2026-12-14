@@ -1,10 +1,7 @@
 package dev.loklifay.kitsu.service
 
 import android.os.Bundle
-import androidx.annotation.OptIn
 import androidx.media3.common.MediaItem
-import androidx.media3.common.MediaLibraryInfo
-import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaBrowser
 import androidx.media3.session.SessionCommand
 import dev.loklifay.kitsu.domain.model.PlaybackSource
@@ -114,15 +111,9 @@ class QueueInsertions(
         return withContext(ioDispatcher) { playable.map { it.toMediaItem(label) } }
     }
 
-    @OptIn(UnstableApi::class)
     private suspend fun sendPlayNext(ctrl: MediaBrowser, items: List<MediaItem>) {
-        val bundles = withContext(ioDispatcher) {
-            items.mapTo(ArrayList()) { it.toBundleIncludeLocalConfiguration(MediaLibraryInfo.INTERFACE_VERSION) }
-        }
-        ctrl.sendCustomCommand(
-            SessionCommand(Constants.CUSTOM_ACTION_PLAY_NEXT, Bundle.EMPTY),
-            Bundle().apply { putParcelableArrayList(Constants.EXTRA_MEDIA_ITEMS, bundles) },
-        )
+        val args = withContext(ioDispatcher) { Bundle().apply { putMediaItems(items) } }
+        ctrl.sendCustomCommand(SessionCommand(Constants.CUSTOM_ACTION_PLAY_NEXT, Bundle.EMPTY), args)
     }
 }
 

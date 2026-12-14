@@ -71,7 +71,8 @@ class QueuePersistence @Inject constructor(
      * Counts the requests that replaced or emptied the player's queue. A switch still reading its queue
      * when one lands drops its load: the later choice wins, from whichever controller it came.
      */
-    private var replacements = 0L
+    var replacements = 0L
+        private set
 
     /** True while a switch sets its own items, which are not a replacement of it. */
     private var loading = false
@@ -192,7 +193,12 @@ class QueuePersistence @Inject constructor(
         scope.launch { switching.withLock { switch(queueId, generation) } }
     }
 
-    /** A controller set a new queue: a switch asked for before it must not load over it. */
+    /** Runs [block] with the id of the queue in the player, with no switch or restore under way. */
+    suspend fun betweenSwitches(block: suspend (activeQueueId: Long) -> Unit) = switching.withLock {
+        block(activeQueueId)
+    }
+
+    /** A switch or an undo requested before this must not load over the new queue. */
     fun queueReplaced() {
         replacements++
     }
