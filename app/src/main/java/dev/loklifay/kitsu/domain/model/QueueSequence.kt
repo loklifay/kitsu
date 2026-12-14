@@ -131,15 +131,12 @@ private fun LoadFrontier.orSeed(entries: List<WindowEntry>, sequence: QueueSeque
 fun LoadFrontier.withinList(size: Int): LoadFrontier = LoadFrontier(from?.mod(size), to?.let { (it - 1).mod(size) + 1 })
 
 /**
- * Timeline indices of the source items far enough behind the playing one to let go, oldest first,
- * whichever list each came from: at most [WindowLimits.maxBehind] items stay behind it.
+ * Timeline indices of the source items far enough behind the playing one to drop, oldest first.
+ * Items added by hand stay. Source items within [WindowLimits.keepBehind] stay, or they would be loaded back at once.
  */
 fun planTrim(entries: List<WindowEntry>, current: Int, limits: WindowLimits = WindowLimits()): List<Int> {
-    if (current <= limits.maxBehind) return emptyList()
-    return entries.subList(0, current)
-        .filter { it.sourcePosition != null }
-        .take(current - limits.keepBehind)
-        .map { it.timelineIndex }
+    val far = entries.subList(0, (current - limits.keepBehind).coerceAtLeast(0)).filter { it.sourcePosition != null }
+    return if (far.size > limits.maxBehind - limits.keepBehind) far.map { it.timelineIndex } else emptyList()
 }
 
 data class WindowLimits(

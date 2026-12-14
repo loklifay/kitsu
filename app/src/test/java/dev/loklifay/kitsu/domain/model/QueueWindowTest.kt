@@ -64,7 +64,58 @@ class QueueWindowTest {
         val entries = window(20, 40).toMutableList()
         entries[1] = WindowEntry(1, sourcePosition = null)
 
-        assertEquals(listOf(0, 2, 3, 4, 5, 6, 7, 8), planTrim(entries, current = 12, limits = limits))
+        assertEquals(listOf(0, 2, 3, 4, 5, 6, 7), planTrim(entries, current = 12, limits = limits))
+    }
+
+    @Test
+    fun `a long past of items added by hand lets nothing of the list near the playing one go`() {
+        val entries = (0 until 30).map { WindowEntry(it, sourcePosition = null) } +
+            (0 until 10).map { WindowEntry(30 + it, sourcePosition = it) }
+
+        assertTrue(planTrim(entries, current = 31, limits = limits).isEmpty())
+    }
+
+    @Test
+    fun `a window settles for any run of items ahead of the list`() {
+        for (byHand in 0..40) {
+            for (current in byHand..byHand + 30) {
+                assertTrue(passesToSettle(byHand, current) < MAX_PASSES, "$byHand by hand, playing $current")
+            }
+        }
+    }
+
+    /** Applies the plans one per pass, as the feeder does, until nothing changes. */
+    private fun passesToSettle(byHand: Int, start: Int): Int {
+        val positions = (List<Int?>(byHand) { null } + (0..40)).toMutableList()
+        var current = start
+        var frontier = LoadFrontier(from = 0, to = 41)
+        repeat(MAX_PASSES) { pass ->
+            val entries = positions.mapIndexed { index, position -> WindowEntry(index, position) }
+            val plan = planWindow(entries, current, listed, cyclic = false, frontier, limits)
+            frontier = plan.frontier
+            val trim = planTrim(entries, current, limits)
+            when {
+                plan.append.isNotEmpty() -> {
+                    positions.addAll(plan.appendAfter + 1, plan.append)
+                    frontier = frontier.copy(to = plan.append.last() + 1)
+                }
+
+                plan.prepend.isNotEmpty() -> {
+                    positions.addAll(plan.prependBefore, plan.prepend)
+                    current += plan.prepend.size
+                    frontier = frontier.copy(from = plan.prepend.first())
+                }
+
+                trim.isNotEmpty() -> {
+                    trim.sortedDescending().forEach(positions::removeAt)
+                    current -= trim.size
+                    frontier = frontier.copy(from = null)
+                }
+
+                else -> return pass
+            }
+        }
+        return MAX_PASSES
     }
 
     @Test
@@ -203,5 +254,9 @@ class QueueWindowTest {
         val order = orderWithRun(listOf(1, 0), at = 0, count = 2, anchor = 0, before = true)
 
         assertEquals(listOf(3, 0, 1, 2), order.toList())
+    }
+
+    private companion object {
+        const val MAX_PASSES = 20
     }
 }
