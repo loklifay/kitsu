@@ -36,6 +36,7 @@ import io.mockk.verify
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.test.TestScope
@@ -298,12 +299,11 @@ class QueueUndoTest {
 
     private fun sessionCommands() = SessionCommandCoordinator(
         service = mockk<Service>(relaxed = true),
-        trackDao = trackDao,
         trackStatsDao = mockk(relaxed = true),
         castCoordinator = castCoordinator,
         userPreferencesRepository = mockk(relaxed = true),
         nowPlaying = mockk(relaxed = true),
-        nowPlayingFavorite = mockk(relaxed = true),
+        nowPlayingFavorite = mockk(relaxed = true) { every { current } returns MutableStateFlow(null) },
         telemetry = mockk(relaxed = true),
         queuePersistence = persistence,
         queueSourceFeeder = feeder,

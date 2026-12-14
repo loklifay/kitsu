@@ -58,7 +58,7 @@ class WidgetPublishingTest {
             preferences = mockk(relaxed = true),
             scrobblerService = { mockk(relaxed = true) },
             listeningTimer = mockk(relaxed = true),
-            nowPlayingFavorite = NowPlayingFavorite(),
+            nowPlayingFavorite = mockk(relaxed = true),
             widgetPublisher = widgetPublisher,
             ioDispatcher = StandardTestDispatcher(scheduler),
             scope = TestScope(StandardTestDispatcher(scheduler)),

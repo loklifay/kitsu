@@ -13,8 +13,10 @@ import dev.loklifay.kitsu.domain.model.PlaybackStatus
 import dev.loklifay.kitsu.domain.model.RepeatMode
 import dev.loklifay.kitsu.domain.model.Track
 import dev.loklifay.kitsu.service.MediaItemMapper.isRadioStation
+import dev.loklifay.kitsu.service.MediaItemMapper.libraryTrackId
 import dev.loklifay.kitsu.service.MediaItemMapper.toTrack
 import dev.loklifay.kitsu.service.MediaItemMapper.withStreamTitle
+import dev.loklifay.kitsu.service.playback.Favorite
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -22,6 +24,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -34,6 +37,7 @@ class PlaybackStateSync(
     private val scope: CoroutineScope,
     private val controller: () -> MediaBrowser?,
     private val events: MutableSharedFlow<PlaybackEvent>,
+    private val favorite: StateFlow<Favorite?>,
 ) {
 
     private val _playbackState = MutableStateFlow(PlaybackState())
@@ -42,10 +46,6 @@ class PlaybackStateSync(
     private val _queueNeighbours = MutableStateFlow(QueueNeighbours())
 
     val queueNeighbours: StateFlow<QueueNeighbours> = _queueNeighbours.asStateFlow()
-
-    // Local cache of favorite toggles: Room forbids main-thread queries, and Media3 IPC
-    // doesn't propagate updated extras from replaceMediaItem reliably.
-    private val favoriteOverrides = mutableMapOf<Long, Boolean>()
 
     private var positionUpdateJob: Job? = null
 
@@ -58,6 +58,10 @@ class PlaybackStateSync(
     private var queueEnds = 0
 
     private val playerListener = PlayerListener()
+
+    init {
+        scope.launch { favorite.filterNotNull().collect(::showFavorite) }
+    }
 
     fun onConnected() {
         controller()?.addListener(playerListener)
@@ -106,12 +110,9 @@ class PlaybackStateSync(
         _playbackState.update { it.copy(positionMs = positionMs) }
     }
 
-    /** Flips the favourite flag locally, ahead of the session round trip. */
-    fun applyFavoriteOverride(trackId: Long, isFavorite: Boolean) {
-        favoriteOverrides[trackId] = isFavorite
-        _playbackState.update { state ->
-            state.copy(currentTrack = state.currentTrack?.copy(isFavorite = isFavorite))
-        }
+    private fun showFavorite(favorite: Favorite) = _playbackState.update { state ->
+        val track = state.currentTrack?.takeIf { it.id == favorite.trackId } ?: return@update state
+        state.copy(currentTrack = track.copy(isFavorite = favorite.isFavorite))
     }
 
     /**
@@ -154,7 +155,7 @@ class PlaybackStateSync(
         val item = ctrl.currentMediaItem ?: return null
         val track = item.toTrack(
             durationMs = ctrl.duration.coerceAtLeast(0),
-            favoriteOverride = favoriteOverrides[item.mediaId.toLongOrNull() ?: 0L],
+            favoriteOverride = favorite.value?.takeIf { it.trackId == item.libraryTrackId() }?.isFavorite,
         )
         // A stream's own metadata arrives after it starts, and the player merges it into this one.
         return if (item.isRadioStation()) track.withStreamTitle(ctrl.mediaMetadata.title) else track

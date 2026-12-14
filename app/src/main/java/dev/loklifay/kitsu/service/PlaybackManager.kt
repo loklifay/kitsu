@@ -25,9 +25,9 @@ import dev.loklifay.kitsu.domain.model.PlaybackState
 import dev.loklifay.kitsu.domain.model.RepeatMode
 import dev.loklifay.kitsu.domain.model.Track
 import dev.loklifay.kitsu.domain.model.equalApartFromPosition
-import dev.loklifay.kitsu.domain.model.isLibraryTrack
 import dev.loklifay.kitsu.domain.repository.TrackRepository
 import dev.loklifay.kitsu.service.cast.CastRoutes
+import dev.loklifay.kitsu.service.playback.NowPlayingFavorite
 import dev.loklifay.kitsu.service.playback.isUnreadableSource
 import dev.loklifay.kitsu.util.Constants
 import dev.loklifay.kitsu.util.KitsuLog
@@ -62,6 +62,7 @@ class PlaybackManager @Inject constructor(
     private val castRoutes: CastRoutes,
     @param:IoDispatcher private val ioDispatcher: CoroutineDispatcher,
     private val trackRepository: TrackRepository,
+    nowPlayingFavorite: NowPlayingFavorite,
 ) {
     private var browserFuture: ListenableFuture<MediaBrowser>? = null
     private var browser: MediaBrowser? = null
@@ -79,7 +80,12 @@ class PlaybackManager @Inject constructor(
 
     private val pendingActions = mutableListOf<PendingAction>()
 
-    private val state = PlaybackStateSync(scope = scope, controller = { browser }, events = _events)
+    private val state = PlaybackStateSync(
+        scope = scope,
+        controller = { browser },
+        events = _events,
+        favorite = nowPlayingFavorite.current,
+    )
 
     val playbackState: StateFlow<PlaybackState> = state.playbackState
 
@@ -283,10 +289,8 @@ class PlaybackManager @Inject constructor(
         ctrl.repeatMode = RepeatMode.cycleMedia3RepeatMode(ctrl.repeatMode)
     }
 
-    /** The service owns the database write; the state is flipped locally for instant feedback. */
+    /** Applied by the service, see [NowPlayingFavorite]. */
     fun toggleFavorite() {
-        val track: Track = playbackState.value.currentTrack?.takeIf { it.isLibraryTrack } ?: return
-        state.applyFavoriteOverride(track.id, !track.isFavorite)
         browser?.sendCustomCommand(
             SessionCommand(Constants.CUSTOM_ACTION_TOGGLE_FAVORITE, Bundle.EMPTY),
             Bundle.EMPTY,

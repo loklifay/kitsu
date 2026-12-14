@@ -9,11 +9,13 @@ import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import androidx.media3.session.MediaBrowser
 import dev.loklifay.kitsu.domain.model.PlaybackStatus
+import dev.loklifay.kitsu.service.playback.Favorite
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import org.junit.Assert.assertEquals
@@ -26,10 +28,6 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
-/**
- * The state the UI collects. The favourite flag is held locally because Media3 IPC does not reliably
- * propagate updated extras; "can skip next" follows the command, since endless shuffle outlives the queue end.
- */
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
 class PlaybackStateSyncTest {
@@ -37,10 +35,13 @@ class PlaybackStateSyncTest {
     private val browser = mockk<MediaBrowser>(relaxed = true)
     private val events = MutableSharedFlow<PlaybackEvent>(extraBufferCapacity = 8)
 
+    private val favorite = MutableStateFlow<Favorite?>(null)
+
     private val sync = PlaybackStateSync(
         scope = TestScope(UnconfinedTestDispatcher()),
         controller = { browser },
         events = events,
+        favorite = favorite,
     )
 
     private fun item(id: Long, title: String = "Track $id") = MediaItem.Builder()
@@ -154,15 +155,18 @@ class PlaybackStateSyncTest {
     }
 
     @Test
-    fun `the heart flips locally and survives the next sync`() {
+    fun `the heart follows the one the service shows and survives the next sync`() {
         sync.sync()
         assertFalse(sync.playbackState.value.currentTrack?.isFavorite == true)
 
-        sync.applyFavoriteOverride(1L, true)
+        favorite.value = Favorite(trackId = 1L, isFavorite = true)
         assertTrue(sync.playbackState.value.currentTrack?.isFavorite == true)
 
         sync.sync()
         assertTrue(sync.playbackState.value.currentTrack?.isFavorite == true)
+
+        favorite.value = Favorite(trackId = 1L, isFavorite = false)
+        assertFalse(sync.playbackState.value.currentTrack?.isFavorite == true)
     }
 
     @Test

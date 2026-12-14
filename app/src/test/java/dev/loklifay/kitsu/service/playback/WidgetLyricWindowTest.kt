@@ -118,7 +118,7 @@ class WidgetLyricWindowTest {
             preferences = preferences,
             scrobblerService = { mockk(relaxed = true) },
             listeningTimer = mockk(relaxed = true),
-            nowPlayingFavorite = NowPlayingFavorite(),
+            nowPlayingFavorite = mockk(relaxed = true),
             widgetPublisher = widgetPublisher,
             ioDispatcher = io,
             scope = TestScope(StandardTestDispatcher(scheduler)),

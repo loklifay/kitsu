@@ -203,7 +203,12 @@ class SleepTimerExtendTest {
             every { previousMediaItemIndex } returns C.INDEX_UNSET
             every { nextMediaItemIndex } returns C.INDEX_UNSET
         }
-        val sync = PlaybackStateSync(TestScope(UnconfinedTestDispatcher()), { browser }, MutableSharedFlow())
+        val sync = PlaybackStateSync(
+            TestScope(UnconfinedTestDispatcher()),
+            { browser },
+            MutableSharedFlow(),
+            MutableStateFlow(null),
+        )
         every { playbackManager.playbackState } returns sync.playbackState
         sync.onConnected()
         listener.captured.onMediaItemTransition(null, Player.MEDIA_ITEM_TRANSITION_REASON_AUTO)

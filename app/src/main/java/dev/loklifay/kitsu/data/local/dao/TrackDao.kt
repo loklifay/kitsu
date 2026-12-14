@@ -259,6 +259,10 @@ interface TrackDao {
     @Query("UPDATE tracks SET is_favorite = :isFavorite WHERE id = :trackId")
     suspend fun setFavorite(trackId: Long, isFavorite: Boolean)
 
+    /** Null once the track is gone. */
+    @Query("SELECT is_favorite FROM tracks WHERE id = :trackId")
+    fun observeFavorite(trackId: Long): Flow<Boolean?>
+
     @Query("SELECT id FROM tracks WHERE id IN (:trackIds) AND is_favorite != :isFavorite")
     suspend fun idsNotFavorite(trackIds: List<Long>, isFavorite: Boolean): List<Long>
 

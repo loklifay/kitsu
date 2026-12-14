@@ -18,7 +18,6 @@ import dagger.hilt.android.scopes.ServiceScoped
 import dev.loklifay.kitsu.R
 import dev.loklifay.kitsu.data.datastore.UserPreferencesRepository
 import dev.loklifay.kitsu.data.datastore.buttonSettingsFor
-import dev.loklifay.kitsu.data.local.dao.TrackDao
 import dev.loklifay.kitsu.data.local.dao.TrackStatsDao
 import dev.loklifay.kitsu.domain.model.ErrorCategory
 import dev.loklifay.kitsu.domain.model.GestureAction
@@ -27,6 +26,7 @@ import dev.loklifay.kitsu.service.HeadsetButtonHandler
 import dev.loklifay.kitsu.service.HeadsetKeyMonitor
 import dev.loklifay.kitsu.service.InputEventLog
 import dev.loklifay.kitsu.service.InputSource
+import dev.loklifay.kitsu.service.MediaItemMapper.isFavorite
 import dev.loklifay.kitsu.service.MediaItemMapper.libraryTrackId
 import dev.loklifay.kitsu.service.PlaybackComponent
 import dev.loklifay.kitsu.service.PlaybackHost
@@ -35,6 +35,7 @@ import dev.loklifay.kitsu.service.cast.CastCoordinator
 import dev.loklifay.kitsu.service.cast.CastSource
 import dev.loklifay.kitsu.service.mediaItems
 import dev.loklifay.kitsu.service.playback.CrossfadeService
+import dev.loklifay.kitsu.service.playback.Favorite
 import dev.loklifay.kitsu.service.playback.NowPlayingFavorite
 import dev.loklifay.kitsu.service.playback.NowPlayingPublisher
 import dev.loklifay.kitsu.service.playback.PlaybackTelemetry
@@ -48,6 +49,8 @@ import dev.loklifay.kitsu.util.KitsuLog
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -56,7 +59,6 @@ import kotlinx.coroutines.withContext
 @ServiceScoped
 class SessionCommandCoordinator @Inject constructor(
     private val service: Service,
-    private val trackDao: TrackDao,
     private val trackStatsDao: TrackStatsDao,
     private val castCoordinator: CastCoordinator,
     private val userPreferencesRepository: UserPreferencesRepository,
@@ -76,10 +78,11 @@ class SessionCommandCoordinator @Inject constructor(
     private var host: PlaybackHost? = null
     private var headsetButtonHandler: HeadsetButtonHandler? = null
     private var experimentalButtonMode = false
+    private var favoriteJob: Job? = null
 
     private val playerListener = object : Player.Listener {
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-            nowPlayingFavorite.forget()
+            followFavorite(mediaItem)
             setCustomLayout(nowPlayingFavorite.of(mediaItem))
         }
     }
@@ -88,7 +91,9 @@ class SessionCommandCoordinator @Inject constructor(
         this.host = host
         host.sessionPlayer.addListener(playerListener)
         headsetButtonHandler = HeadsetButtonHandler(onAction = ::perform)
+        followFavorite(host.sessionPlayer.currentMediaItem)
 
+        scope.launch { nowPlayingFavorite.current.filterNotNull().collect(::showFavorite) }
         scope.launch {
             userPreferencesRepository.bluetoothPreferences.collect { prefs ->
                 experimentalButtonMode = prefs.experimentalButtonMode
@@ -102,6 +107,7 @@ class SessionCommandCoordinator @Inject constructor(
     }
 
     override fun detach() {
+        favoriteJob?.cancel()
         host?.sessionPlayer?.removeListener(playerListener)
         headsetButtonHandler?.release()
         headsetButtonHandler = null
@@ -232,33 +238,34 @@ class SessionCommandCoordinator @Inject constructor(
     }
 
     fun toggleFavorite() {
-        val player = host?.sessionPlayer ?: return
-        val index = player.currentMediaItemIndex
-        val currentItem = player.currentMediaItem ?: return
+        val currentItem = host?.sessionPlayer?.currentMediaItem ?: return
         val trackId = currentItem.libraryTrackId() ?: return
-        val newFavorite = !nowPlayingFavorite.of(currentItem)
+        nowPlayingFavorite.set(trackId, !nowPlayingFavorite.of(currentItem))
+    }
 
-        scope.launch(Dispatchers.IO) { trackDao.setFavorite(trackId, newFavorite) }
-        nowPlayingFavorite.set(trackId, newFavorite)
+    private fun followFavorite(item: MediaItem?) {
+        favoriteJob?.cancel()
+        favoriteJob = scope.launch { nowPlayingFavorite.follow(item?.libraryTrackId()) }
+    }
 
+    private fun showFavorite(favorite: Favorite) {
+        val player = host?.sessionPlayer ?: return
+        val currentItem = player.currentMediaItem?.takeIf { it.libraryTrackId() == favorite.trackId } ?: return
         // A Cast queue replaces an item by removing and re-adding it, restarting the track, so while
         // casting only [NowPlayingFavorite] carries the heart.
-        if (!castCoordinator.isCasting && stillPlaying(player, index, currentItem)) {
+        if (!castCoordinator.isCasting && currentItem.isFavorite() != favorite.isFavorite) {
             val updatedExtras = Bundle(currentItem.mediaMetadata.extras ?: Bundle.EMPTY).apply {
-                putBoolean(Constants.EXTRA_IS_FAVORITE, newFavorite)
+                putBoolean(Constants.EXTRA_IS_FAVORITE, favorite.isFavorite)
             }
             val updatedItem = currentItem.buildUpon()
                 .setMediaMetadata(currentItem.mediaMetadata.buildUpon().setExtras(updatedExtras).build())
                 .build()
-            player.replaceMediaItem(index, updatedItem)
+            player.replaceMediaItem(player.currentMediaItemIndex, updatedItem)
         }
 
-        setCustomLayout(newFavorite)
+        setCustomLayout(favorite.isFavorite)
         nowPlaying.publish()
     }
-
-    private fun stillPlaying(player: Player, index: Int, item: MediaItem): Boolean =
-        player.currentMediaItemIndex == index && player.currentMediaItem?.mediaId == item.mediaId
 
     fun perform(action: GestureAction) {
         val player = host?.sessionPlayer ?: return
