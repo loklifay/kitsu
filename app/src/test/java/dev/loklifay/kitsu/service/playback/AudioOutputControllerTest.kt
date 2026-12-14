@@ -272,6 +272,24 @@ class AudioOutputControllerTest {
     }
 
     @Test
+    fun `an output's offset rewinds the resume only while its profile is on`() {
+        every { exoPlayer.currentPosition } returns 60_000L
+        val buds = DeviceProfileEntity(name = "Buds", deviceAddress = BUDS_ADDRESS, bluetoothDelayMs = -300)
+        coEvery { profileDao.getProfileByAddress(BUDS_ADDRESS) } returns buds.copy(isActive = false) andThen buds
+        attach()
+        connectionsSoFar()
+
+        headphonesPulledOut()
+        connect(output(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, id = 7))
+        verify(exactly = 1) { exoPlayer.play() }
+        verify(exactly = 0) { exoPlayer.seekTo(any<Long>()) }
+
+        headphonesPulledOut()
+        connect(output(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, id = 8))
+        verify(exactly = 1) { exoPlayer.seekTo(59_700L) }
+    }
+
+    @Test
     fun `turning the resume off while it waits keeps playback paused`() {
         attach(BluetoothPreferences(resumeDelay = RESUME_DELAY_MS))
         connectionsSoFar()

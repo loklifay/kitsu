@@ -182,15 +182,15 @@ class AudioOutputController @Inject constructor(
     }
 
     /**
-     * The output's A/V offset: negative rewinds to replay what it clips right after connecting, positive waits.
-     * Every wait may outlive the reason to resume, so the conditions are checked again before touching the player.
+     * An active profile's A/V offset: negative rewinds to replay the clipped start, positive waits.
+     * The conditions are checked again after every wait.
      */
     private suspend fun resumeAfterConnect(address: String) {
         val player = exoPlayer ?: return
         if (!mayResume(player)) return
         val delayMs = bluetoothPrefs.resumeDelay.toLong()
         if (delayMs > 0) delay(delayMs)
-        val offsetMs = deviceProfileDao.getProfileByAddress(address)?.bluetoothDelayMs ?: 0
+        val offsetMs = deviceProfileDao.getProfileByAddress(address)?.takeIf { it.isActive }?.bluetoothDelayMs ?: 0
         if (offsetMs > 0) delay(offsetMs.toLong())
         if (!mayResume(player)) return
         if (offsetMs < 0) player.seekTo((player.currentPosition + offsetMs).coerceAtLeast(0))
