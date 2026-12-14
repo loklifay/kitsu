@@ -22,12 +22,12 @@ class CastMediaServerTest {
     private val started = mutableListOf<Int>()
     private val stopped = mutableListOf<Int>()
 
-    private val server = CastMediaServer(scope, dispatcher) {
+    private val server = CastMediaServer(scope, dispatcher, mockk()) {
         val port = FIRST_PORT + started.size
         started += port
         RunningServer(HOST, port) { stopped += port }
     }
-    private val file = File("/music/track.flac")
+    private val source = CastSource.LocalFile(File("/music/track.flac"))
 
     @Test
     fun `a stop leaves the engine to unwind off the caller's thread`() {
@@ -46,7 +46,7 @@ class CastMediaServerTest {
 
         server.stop()
 
-        assertNull(server.urlFor(file))
+        assertNull(server.urlFor(source))
     }
 
     @Test
@@ -58,7 +58,7 @@ class CastMediaServerTest {
         scope.testScheduler.runCurrent()
 
         assertEquals(listOf(FIRST_PORT), stopped)
-        val url = checkNotNull(server.urlFor(file))
+        val url = checkNotNull(server.urlFor(source))
         assertTrue(url.startsWith("http://$HOST:${FIRST_PORT + 1}/media/"), url)
     }
 
@@ -66,11 +66,11 @@ class CastMediaServerTest {
     fun `releasing the cast side stops the server it started`() {
         server.start()
 
-        CastCoordinator(mockk<Context>(), server).release()
+        CastCoordinator(mockk<Context>(), server, mockk()).release()
         scope.testScheduler.runCurrent()
 
         assertEquals(listOf(FIRST_PORT), stopped)
-        assertNull(server.urlFor(file))
+        assertNull(server.urlFor(source))
     }
 
     private companion object {

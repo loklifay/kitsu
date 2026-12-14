@@ -32,7 +32,7 @@ import dev.loklifay.kitsu.service.PlaybackComponent
 import dev.loklifay.kitsu.service.PlaybackHost
 import dev.loklifay.kitsu.service.applyShuffleOrder
 import dev.loklifay.kitsu.service.cast.CastCoordinator
-import dev.loklifay.kitsu.service.cast.castCanPlay
+import dev.loklifay.kitsu.service.cast.CastSource
 import dev.loklifay.kitsu.service.mediaItems
 import dev.loklifay.kitsu.service.playback.CrossfadeService
 import dev.loklifay.kitsu.service.playback.NowPlayingFavorite
@@ -45,7 +45,6 @@ import dev.loklifay.kitsu.service.playbackOrder
 import dev.loklifay.kitsu.service.playerCommandName
 import dev.loklifay.kitsu.util.Constants
 import dev.loklifay.kitsu.util.KitsuLog
-import java.io.File
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -308,12 +307,12 @@ class SessionCommandCoordinator @Inject constructor(
     /** The queue is read on the looper, the files probed on IO. */
     private suspend fun warnAboutUncastableTracks() {
         val host = host ?: return
-        val paths = (0 until host.sessionPlayer.mediaItemCount).mapNotNull { index ->
-            host.sessionPlayer.getMediaItemAt(index).mediaMetadata.extras?.getString(Constants.EXTRA_FILE_PATH)
+        val sources = (0 until host.sessionPlayer.mediaItemCount).mapNotNull { index ->
+            CastSource.of(host.sessionPlayer.getMediaItemAt(index))
         }
         val unsupported = withContext(Dispatchers.IO) {
-            val verdicts = paths.distinct().associateWith { castCanPlay(File(it)) }
-            paths.count { verdicts[it] == false }
+            val verdicts = sources.distinct().associateWith(castCoordinator::canPlay)
+            sources.count { verdicts[it] == false }
         }
         if (unsupported == 0) return
 

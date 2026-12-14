@@ -41,6 +41,8 @@ object MediaItemMapper {
                 Bundle().apply {
                     putLong(Constants.EXTRA_TRACK_ID, id)
                     putString(Constants.EXTRA_FILE_PATH, filePath)
+                    // A document's URI has no extension to derive the type from.
+                    if (filePath.startsWith("content://")) putString(Constants.EXTRA_MIME_TYPE, mimeType)
                     putBoolean(Constants.EXTRA_IS_FAVORITE, isFavorite)
                     if (folderId != null) putLong(Constants.EXTRA_FOLDER_ID, folderId)
                     if (albumId != null) putLong(Constants.EXTRA_ALBUM_ID, albumId)
@@ -157,6 +159,7 @@ object MediaItemMapper {
             filePath = filePath,
             fileName = filePath.substringAfterLast('/'),
             fileSize = 0,
+            mimeType = extras?.getString(Constants.EXTRA_MIME_TYPE),
             artworkUri = mediaMetadata.artworkUri?.toString(),
             folderId = extras?.getLong(Constants.EXTRA_FOLDER_ID)?.takeIf { it != 0L },
             albumId = extras?.getLong(Constants.EXTRA_ALBUM_ID)?.takeIf { it != 0L },

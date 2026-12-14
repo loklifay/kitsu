@@ -3,6 +3,7 @@ package dev.loklifay.kitsu.util
 import android.content.ContentResolver
 import android.content.ContentValues
 import android.content.Context
+import android.content.res.AssetFileDescriptor
 import android.media.MediaExtractor
 import android.media.MediaMetadataRetriever
 import android.net.Uri
@@ -161,10 +162,16 @@ inline fun <T> withMetadataRetriever(path: String, block: (MediaMetadataRetrieve
     }
 }
 
-inline fun <T> withMediaExtractor(path: String, block: (MediaExtractor) -> T): T {
+inline fun <T> withMediaExtractor(path: String, block: (MediaExtractor) -> T): T =
+    withMediaExtractor({ it.setDataSource(path) }, block)
+
+inline fun <T> withMediaExtractor(descriptor: AssetFileDescriptor, block: (MediaExtractor) -> T): T =
+    withMediaExtractor({ it.setDataSource(descriptor) }, block)
+
+inline fun <T> withMediaExtractor(setSource: (MediaExtractor) -> Unit, block: (MediaExtractor) -> T): T {
     val extractor = MediaExtractor()
     try {
-        extractor.setDataSource(path)
+        setSource(extractor)
         return block(extractor)
     } finally {
         extractor.release()

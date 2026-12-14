@@ -73,6 +73,7 @@ object Constants {
 
     const val EXTRA_TRACK_ID = "track_id"
     const val EXTRA_FILE_PATH = "file_path"
+    const val EXTRA_MIME_TYPE = "mime_type"
     const val EXTRA_IS_FAVORITE = "is_favorite"
     const val EXTRA_FOLDER_ID = "folder_id"
     const val EXTRA_ALBUM_ID = "album_id"

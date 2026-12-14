@@ -29,6 +29,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 class CastCoordinator @Inject constructor(
     @param:ApplicationContext private val context: Context,
     private val mediaServer: CastMediaServer,
+    private val documents: CastDocuments,
 ) {
     private var sessionPlayer: ReceiverClippingPlayer? = null
     private var remotePlayer: RemoteCastPlayer? = null
@@ -117,10 +118,10 @@ class CastCoordinator @Inject constructor(
     private fun transfer(from: Player, to: Player) {
         val feeder = feeder
         if (feeder == null || to !== remotePlayer) {
-            feeder?.clear()
             val received = List(from.mediaItemCount, from::getMediaItemAt)
             val queue = feeder?.whole(received, from.currentMediaItemIndex)
                 ?: CastWindow(received, from.currentMediaItemIndex)
+            feeder?.clear()
             CastPlayer.TransferCallback.DEFAULT.transferState(ReturningPlayer(from, queue), to)
             return
         }
@@ -149,10 +150,17 @@ class CastCoordinator @Inject constructor(
         override fun getCurrentMediaItemIndex(): Int = queue.startIndex
 
         override fun getCurrentPosition(): Long {
+            queue.positionMs?.let { return it }
             val positionMs = receiver.currentPosition
             return receiverClip(receiver.currentTimeline, receiver.currentMediaItemIndex)
                 ?.trackPositionMs(positionMs) ?: positionMs
         }
+    }
+
+    /** Blocking: it can read the codec from the file. */
+    fun canPlay(source: CastSource): Boolean = when (source) {
+        is CastSource.LocalFile -> castCanPlay(source.file)
+        is CastSource.Document -> castCanPlay(source, documents)
     }
 
     /** Releases the remote half only: the local player belongs to the service, which releases it. */

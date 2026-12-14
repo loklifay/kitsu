@@ -7,7 +7,6 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.util.UnstableApi
 import com.google.android.gms.cast.MediaQueueItem
-import dev.loklifay.kitsu.util.Constants
 import java.io.File
 
 /**
@@ -48,16 +47,16 @@ class CastMediaItemConverter(private val server: CastMediaServer) : MediaItemCon
     }
 
     private fun MediaItem.forCasting(): MediaItem {
-        val filePath = mediaMetadata.extras?.getString(Constants.EXTRA_FILE_PATH)
-        val mediaUrl = filePath?.let { server.urlFor(File(it)) } ?: return this
+        val source = CastSource.of(this) ?: return this
+        val mediaUrl = server.urlFor(source) ?: return this
         val coverUrl = mediaMetadata.artworkUri
             ?.takeIf { it.scheme == "file" }
             ?.path
-            ?.let { server.urlFor(File(it)) }
+            ?.let { server.urlFor(CastSource.LocalFile(File(it))) }
 
         return buildUpon()
             .setUri(mediaUrl)
-            .setMimeType(castContentType(File(filePath)).toString())
+            .setMimeType(source.contentType.toString())
             .setMediaMetadata(
                 mediaMetadata.buildUpon()
                     .setArtworkUri(coverUrl?.toUri() ?: mediaMetadata.artworkUri)

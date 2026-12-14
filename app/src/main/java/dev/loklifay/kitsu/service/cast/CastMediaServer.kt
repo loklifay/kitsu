@@ -8,6 +8,7 @@ import dev.loklifay.kitsu.util.KitsuLog
 import dev.loklifay.kitsu.util.toHex
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.content.OutgoingContent
 import io.ktor.server.application.Application
 import io.ktor.server.application.install
 import io.ktor.server.cio.CIO
@@ -27,7 +28,9 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Serves queued files to a Cast device behind per-run tokens. Binds `0.0.0.0` because with an always-on
@@ -37,21 +40,23 @@ import kotlinx.coroutines.launch
 class CastMediaServer internal constructor(
     private val scope: CoroutineScope,
     private val ioDispatcher: CoroutineDispatcher,
+    private val documents: CastDocuments,
     private val bind: (module: Application.() -> Unit) -> RunningServer?,
 ) {
     @Inject
     constructor(
         @ApplicationScope scope: CoroutineScope,
         @IoDispatcher ioDispatcher: CoroutineDispatcher,
-    ) : this(scope, ioDispatcher, ::bindLan)
+        documents: CastDocuments,
+    ) : this(scope, ioDispatcher, documents, ::bindLan)
 
     @Volatile
     private var running: RunningServer? = null
     private var secret: String = ""
 
-    private val published = ConcurrentHashMap<String, File>()
+    private val published = ConcurrentHashMap<String, CastSource>()
 
-    /** Path → token: the converter runs on the main thread once per queued item, so each is hashed once. */
+    /** Source key to token. The converter runs on the main thread once per queued item. */
     private val tokens = ConcurrentHashMap<String, String>()
 
     /**
@@ -70,18 +75,28 @@ class CastMediaServer internal constructor(
             install(PartialContent)
             routing {
                 get("/media/{token}") {
-                    val file = published[call.parameters["token"]]
-                    if (file == null || !file.exists()) {
-                        call.respond(HttpStatusCode.NotFound)
-                        return@get
-                    }
-                    // Ktor's guess does not know flac or opus, and a wrong type plays as silence.
-                    call.respond(LocalFileContent(file, castContentType(file)))
+                    val content = call.parameters["token"]?.let(published::get)
+                        ?.let { contentOf(it, CoroutineScope(currentCoroutineContext() + ioDispatcher)) }
+                    call.respond(content ?: HttpStatusCode.NotFound)
                 }
             }
         }
         return running != null
     }
+
+    /** Null for an unreadable source. [scope] is the request's, so a dropped connection ends the reading. */
+    private suspend fun contentOf(source: CastSource, scope: CoroutineScope): OutgoingContent? =
+        withContext(ioDispatcher) {
+            when (source) {
+                // Ktor does not guess flac or opus.
+                is CastSource.LocalFile ->
+                    if (source.file.exists()) LocalFileContent(source.file, source.contentType) else null
+
+                is CastSource.Document -> documents.open(source.uri)?.use { it.length }?.let { length ->
+                    DocumentContent(length, source.contentType, scope) { documents.open(source.uri) }
+                }
+            }
+        }
 
     /**
      * Hands out no URL from now on; the engine unwinds on IO, which blocks for up to its grace period.
@@ -102,16 +117,16 @@ class CastMediaServer internal constructor(
      * Null when the server is not up. Does not touch the disk: it runs on the main thread per queued item,
      * and the route answers 404 for a missing file.
      */
-    fun urlFor(file: File): String? {
+    fun urlFor(source: CastSource): String? {
         val server = running ?: return null
-        val token = tokens.getOrPut(file.absolutePath) { tokenFor(file) }
-        published[token] = file
+        val token = tokens.getOrPut(source.key) { tokenFor(source.key) }
+        published[token] = source
         return "http://${server.host}:${server.port}/media/$token"
     }
 
-    /** Stable per file, so re-queuing the same track does not grow the table. */
-    private fun tokenFor(file: File): String = MessageDigest.getInstance("SHA-256")
-        .digest((secret + file.absolutePath).toByteArray())
+    /** Stable per source, so re-queuing the same track does not grow the table. */
+    private fun tokenFor(key: String): String = MessageDigest.getInstance("SHA-256")
+        .digest((secret + key).toByteArray())
         .copyOf(TOKEN_BYTES)
         .toHex()
 
@@ -173,7 +188,26 @@ private val CAST_CONTENT_TYPES = mapOf(
     "webm" to "audio/webm",
 )
 
-/** Cast receivers pick the decoder from the content type, so a wrong guess is silence. */
+/** Types reported by tag readers and other apps for what [CAST_CONTENT_TYPES] serves. */
+private val CAST_TYPES_BY_MIME = CAST_CONTENT_TYPES.values.associateWith { it } + mapOf(
+    "audio/mp3" to "audio/mpeg",
+    "audio/aac" to "audio/mp4",
+    "audio/aac-adts" to "audio/mp4",
+    "audio/mp4a-latm" to "audio/mp4",
+    "audio/x-m4a" to "audio/mp4",
+    "video/mp4" to "audio/mp4",
+    "audio/x-flac" to "audio/flac",
+    "audio/opus" to "audio/ogg",
+    "audio/vorbis" to "audio/ogg",
+    "application/ogg" to "audio/ogg",
+    "audio/x-wav" to "audio/wav",
+    "audio/vnd.wave" to "audio/wav",
+)
+
+/** Null for a type no Cast receiver plays. */
+internal fun castContentTypeOf(mimeType: String?): ContentType? =
+    CAST_TYPES_BY_MIME[mimeType?.lowercase()]?.let(ContentType::parse)
+
 fun castContentType(file: File): ContentType =
     ContentType.parse(CAST_CONTENT_TYPES[file.extension.lowercase()] ?: "application/octet-stream")
 
