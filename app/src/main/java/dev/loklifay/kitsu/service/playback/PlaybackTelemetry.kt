@@ -81,8 +81,11 @@ class PlaybackTelemetry @Inject constructor(
             newPosition: Player.PositionInfo,
             reason: Int,
         ) {
-            val sameItem = oldPosition.mediaItemIndex == newPosition.mediaItemIndex
-            if (pausedHere && sameItem && reason == Player.DISCONTINUITY_REASON_SEEK) moveResumePoint()
+            if (reason != Player.DISCONTINUITY_REASON_SEEK) return
+            if (oldPosition.mediaItemIndex != newPosition.mediaItemIndex) return
+            // The skip past leading silence never seeks to the start.
+            val toStart = newPosition.positionMs == 0L && host?.sessionPlayer?.playWhenReady == false
+            if (pausedHere || toStart) moveResumePoint()
         }
     }
 

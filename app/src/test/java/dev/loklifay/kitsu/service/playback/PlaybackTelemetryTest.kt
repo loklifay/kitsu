@@ -427,9 +427,20 @@ class PlaybackTelemetryTest {
         coVerify(exactly = 0) { trackStatsDao.updateSavedPosition(4L, any()) }
     }
 
+    @Test
+    fun `seeking to the start of a track skipped to while paused drops its resume point`() {
+        attachTelemetry()
+        every { player.currentMediaItem } returns item(4)
+        dispatch { onMediaItemTransition(item(4), Player.MEDIA_ITEM_TRANSITION_REASON_SEEK) }
+
+        seekTo(0L)
+
+        coVerify(exactly = 1) { trackStatsDao.clearSavedPosition(4L) }
+    }
+
     private fun seekTo(positionMs: Long) {
         every { player.currentPosition } returns positionMs
-        val position = mockk<Player.PositionInfo>(relaxed = true)
+        val position = Player.PositionInfo(null, 0, null, null, 0, positionMs, positionMs, -1, -1)
         dispatch { onPositionDiscontinuity(position, position, Player.DISCONTINUITY_REASON_SEEK) }
     }
 
