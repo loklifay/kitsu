@@ -7,6 +7,7 @@ import dev.loklifay.kitsu.data.datastore.UserPreferencesRepository
 import dev.loklifay.kitsu.domain.service.ActiveOutputPolicy
 import dev.loklifay.kitsu.domain.service.AudioDspSettings
 import dev.loklifay.kitsu.domain.service.EnergySavingManager
+import dev.loklifay.kitsu.domain.service.SleepTimerService
 import dev.loklifay.kitsu.service.PlaybackComponent
 import dev.loklifay.kitsu.service.PlaybackHost
 import javax.inject.Inject
@@ -28,6 +29,8 @@ class PlaybackSettingsBinder @Inject constructor(
     private val energySavingManager: EnergySavingManager,
     private val outputPolicy: ActiveOutputPolicy,
     private val dspSettings: AudioDspSettings,
+    private val sleepTimer: SleepTimerService,
+    private val abLoop: AbLoop,
     private val scope: CoroutineScope,
 ) : PlaybackComponent {
 
@@ -53,7 +56,10 @@ class PlaybackSettingsBinder @Inject constructor(
         scope.launch {
             combine(
                 userPreferencesRepository.playbackPreferences,
-                outputPolicy.policy.map { it.crossfades }.distinctUntilChanged(),
+                combine(outputPolicy.policy, sleepTimer.state, abLoop.state) { policy, timer, loop ->
+                    // No next track follows a timer's last track or an active loop.
+                    policy.crossfades && !timer.endsWithTrack && !loop.isActive
+                }.distinctUntilChanged(),
                 CrossfadeSettings::of,
             ).distinctUntilChanged().collect { crossfadeService.configure(it, host.exoPlayer) }
         }

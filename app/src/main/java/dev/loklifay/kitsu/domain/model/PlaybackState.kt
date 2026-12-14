@@ -28,6 +28,10 @@ data class PlaybackState(
     val progress: Float
         get() = if (durationMs > 0) positionMs.toFloat() / durationMs else 0f
 
+    /** Track starts plus the queue's ends: the last track's end starts nothing, and a repeat moves no index. */
+    val trackEnds: Int
+        get() = trackTransitions + queueEnds
+
     val isPlaying: Boolean
         get() = playbackStatus == PlaybackStatus.PLAYING
 }

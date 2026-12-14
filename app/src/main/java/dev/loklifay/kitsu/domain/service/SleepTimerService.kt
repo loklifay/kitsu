@@ -10,7 +10,6 @@ import androidx.core.app.NotificationCompat
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dev.loklifay.kitsu.MainActivity
 import dev.loklifay.kitsu.R
-import dev.loklifay.kitsu.domain.model.PlaybackState
 import dev.loklifay.kitsu.service.PlaybackManager
 import dev.loklifay.kitsu.util.ElapsedClock
 import dev.loklifay.kitsu.util.formatDuration
@@ -30,7 +29,10 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-/** Sleep timer countdown, fade-out and stop-after-N-tracks; a singleton so it outlives ViewModels. */
+/**
+ * Sleep timer countdown and stop-after-N-tracks; a singleton so it outlives ViewModels.
+ * The fade-out level is a function of the time left until playback stops.
+ */
 @Singleton
 class SleepTimerService @Inject constructor(
     @param:ApplicationContext private val context: Context,
@@ -42,6 +44,16 @@ class SleepTimerService @Inject constructor(
     private var countdownJob: Job? = null
     private var fadeOutJob: Job? = null
     private var tracksRemainingJob: Job? = null
+    private var restoreJob: Job? = null
+
+    /** The last level requested from the player. */
+    private var level = 1f
+
+    /** Length of the running fade, shorter when less time was left; null while nothing fades. */
+    private var fadeSpanMs: Long? = null
+
+    /** Track ends already counted, as `trackEnds` counts them. */
+    private var seenTrackEnds = 0
 
     private val notificationManager =
         context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -99,6 +111,7 @@ class SleepTimerService @Inject constructor(
             fadeOutDurationSec = fadeOutDurationSec,
         )
         startCountdown()
+        startFade()
     }
 
     fun startAfterTracks(
@@ -115,6 +128,7 @@ class SleepTimerService @Inject constructor(
             fadeOutDurationSec = fadeOutDurationSec,
         )
         startTrackCounter()
+        startFade()
     }
 
     fun startEndOfTrack(action: SleepTimerAction = SleepTimerAction.PAUSE, fadeOutDurationSec: Int = 0) {
@@ -126,8 +140,6 @@ class SleepTimerService @Inject constructor(
         if (!current.isActive || current.mode != SleepTimerMode.COUNTDOWN) return
 
         val extraMs = minutes * 60_000L
-        // Fading, the old deadline is behind: the added minutes count from now.
-        val resumed = stopFadeOut()
         deadlineMs += extraMs
         _state.update {
             it.copy(
@@ -135,37 +147,28 @@ class SleepTimerService @Inject constructor(
                 totalMs = it.totalMs + extraMs,
             )
         }
-        if (resumed) startCountdown()
+        updateFade()
     }
 
     fun extendByTracks(tracks: Int = 1) {
         val current = _state.value
         if (!current.isActive || current.mode != SleepTimerMode.AFTER_TRACKS) return
 
-        val resumed = stopFadeOut()
         _state.update { it.copy(tracksRemaining = it.tracksRemaining + tracks) }
-        if (resumed) startTrackCounter() else updateNotification(_state.value)
-    }
-
-    /** An extension during the fade takes the timer back to counting, at full volume; true when it did. */
-    private fun stopFadeOut(): Boolean {
-        if (!_state.value.isFadingOut) return false
-        fadeOutJob?.cancel()
-        fadeOutJob = null
-        playbackManager.setVolume(1f)
-        _state.update { it.copy(isFadingOut = false) }
-        return true
+        updateFade()
+        updateNotification(_state.value)
     }
 
     fun cancel() {
-        // A cut-short fade-out leaves the volume down; nothing else restores it.
-        if (_state.value.isFadingOut) playbackManager.setVolume(1f)
         countdownJob?.cancel()
         fadeOutJob?.cancel()
         tracksRemainingJob?.cancel()
+        restoreJob?.cancel()
         countdownJob = null
         fadeOutJob = null
         tracksRemainingJob = null
+        restoreJob = null
+        stopFade()
         dismissNotification()
         _state.value = SleepTimerState()
     }
@@ -185,7 +188,7 @@ class SleepTimerService @Inject constructor(
                 if (powerManager.isInteractive) updateNotification(_state.value)
                 delay(minOf(TICK_INTERVAL_MS, remaining))
             }
-            onTimerFinished()
+            executeAction()
         }
     }
 
@@ -211,65 +214,102 @@ class SleepTimerService @Inject constructor(
 
     private fun startTrackCounter() {
         tracksRemainingJob?.cancel()
+        seenTrackEnds = playbackManager.playbackState.value.trackEnds
         tracksRemainingJob = scope.launch {
-            // Track starts, not queue positions: repeating one track never moves currentIndex. The last
-            // track's end starts nothing, so the queue running out counts as well.
-            val finished = { state: PlaybackState -> state.trackTransitions + state.queueEnds }
-            var seen = finished(playbackManager.playbackState.value)
             playbackManager.playbackState
-                .map(finished)
+                .map { it.trackEnds }
                 .distinctUntilChanged()
                 .collect { transitions ->
                     // Several tracks can finish between two published states.
-                    val counted = (transitions - seen).coerceAtLeast(0)
-                    seen = transitions
+                    val counted = (transitions - seenTrackEnds).coerceAtLeast(0)
+                    seenTrackEnds = transitions
                     if (counted == 0) return@collect
                     val remaining = _state.value.tracksRemaining - counted
                     _state.update { it.copy(tracksRemaining = remaining) }
                     updateNotification(_state.value)
-                    if (remaining <= 0) {
-                        onTimerFinished()
-                        tracksRemainingJob?.cancel()
-                    }
+                    if (remaining <= 0) executeAction()
                 }
         }
         updateNotification(_state.value)
     }
 
-    private fun onTimerFinished() {
-        val current = _state.value
-        if (current.fadeOutDurationSec > 0 && current.action == SleepTimerAction.FADE_OUT_PAUSE) {
-            performFadeOut(current.fadeOutDurationSec)
-        } else {
-            executeAction()
+    /** Runs only while music plays: a pause restores the full level, and resuming continues the fade. */
+    private fun startFade() {
+        fadeOutJob?.cancel()
+        if (_state.value.fadeOutMs <= 0) return
+        fadeOutJob = scope.launch {
+            playbackManager.playbackState.map { it.isPlaying }.distinctUntilChanged().collectLatest { playing ->
+                if (!playing) {
+                    setLevel(1f)
+                    return@collectLatest
+                }
+                while (true) delay(updateFade())
+            }
         }
     }
 
-    private fun performFadeOut(durationSec: Int) {
-        fadeOutJob?.cancel()
-        _state.update { it.copy(isFadingOut = true) }
-        fadeOutJob = scope.launch {
-            val steps = durationSec * FADE_STEPS_PER_SECOND
-            val delayPerStep = 1000L / FADE_STEPS_PER_SECOND
-            // A new timer in the 500 ms after the pause cancels this job; the volume must come back anyway.
-            try {
-                for (i in steps downTo 0) {
-                    val volume = i.toFloat() / steps
-                    playbackManager.setVolume(volume)
-                    delay(delayPerStep)
-                }
-                executeAction()
-                delay(500)
-            } finally {
-                playbackManager.setVolume(1f)
-            }
+    /** Returns how long the level holds. */
+    private fun updateFade(): Long {
+        val timer = _state.value
+        val fadeMs = timer.fadeOutMs
+        if (fadeMs <= 0 || awaitsTrackCount(timer)) return FADE_STEP_MS
+        val leftMs = millisUntilStop(timer)
+        if (leftMs == null || leftMs >= fadeMs) {
+            stopFade()
+            return leftMs?.let { (it - fadeMs).coerceIn(FADE_STEP_MS, TICK_INTERVAL_MS) } ?: TICK_INTERVAL_MS
         }
+        if (timer.endsWithTrack && leftMs <= TRACK_TAIL_MS) executeAction() else lowerTo(leftMs)
+        return FADE_STEP_MS
+    }
+
+    private fun lowerTo(leftMs: Long) {
+        val spanMs = fadeSpanMs ?: leftMs.coerceAtLeast(1L).also { fadeSpanMs = it }
+        _state.update { it.copy(isFadingOut = true) }
+        if (playbackManager.playbackState.value.isPlaying) setLevel(leftMs.toFloat() / spanMs)
+    }
+
+    /** True when a track just ended and is not counted yet: the position already belongs to the next one. */
+    private fun awaitsTrackCount(timer: SleepTimerState): Boolean = timer.mode == SleepTimerMode.AFTER_TRACKS &&
+        seenTrackEnds != playbackManager.playbackState.value.trackEnds
+
+    /** Real time at the current speed; null while no stop is known. */
+    private fun millisUntilStop(timer: SleepTimerState): Long? {
+        if (timer.mode == SleepTimerMode.COUNTDOWN) return (deadlineMs - clock.elapsedMs()).coerceAtLeast(0L)
+        val playing = playbackManager.playbackState.value
+        if (!timer.endsWithTrack || playing.durationMs <= 0) return null
+        // The state's position can be a quarter of a second old.
+        val positionMs = playbackManager.livePosition()
+            ?.takeIf { it.mediaId == playing.currentTrack?.id?.toString() }?.positionMs ?: playing.positionMs
+        val speed = playing.playbackSpeed.takeIf { it > 0f } ?: 1f
+        return ((playing.durationMs - positionMs) / speed).toLong().coerceAtLeast(0L)
+    }
+
+    private fun stopFade() {
+        fadeSpanMs = null
+        setLevel(1f)
+        if (_state.value.isFadingOut) _state.update { it.copy(isFadingOut = false) }
+    }
+
+    private fun setLevel(value: Float) {
+        val wanted = value.coerceIn(0f, 1f)
+        if (wanted == level) return
+        level = wanted
+        playbackManager.setVolume(wanted)
     }
 
     private fun executeAction() {
         playbackManager.pause()
         dismissNotification()
         _state.value = SleepTimerState(lastFinishedAt = System.currentTimeMillis())
+        fadeSpanMs = null
+        // Delayed: audio already in the output would sound at full level.
+        restoreJob = scope.launch {
+            delay(RESTORE_DELAY_MS)
+            setLevel(1f)
+        }
+        countdownJob?.cancel()
+        tracksRemainingJob?.cancel()
+        fadeOutJob?.cancel()
     }
 
     private fun ensureNotificationChannel() {
@@ -348,7 +388,11 @@ class SleepTimerService @Inject constructor(
         /** Notification progress is reported in permille so the bar moves smoothly. */
         private const val PROGRESS_SCALE = 1000
         private const val TICK_INTERVAL_MS = 1000L
-        private const val FADE_STEPS_PER_SECOND = 10
+        private const val FADE_STEP_MS = 100L
+        private const val RESTORE_DELAY_MS = 500L
+
+        /** Stopping this close to the end leaves no time for the next track to start. */
+        private const val TRACK_TAIL_MS = 150L
         private const val SHAKE_EXTEND_MINUTES = 5
         private const val SHAKE_EXTEND_TRACKS = 1
         private const val NOTIFICATION_CHANNEL_ID = "kitsu_sleep_timer"
@@ -371,6 +415,14 @@ data class SleepTimerState(
     val isFadingOut: Boolean = false,
     val lastFinishedAt: Long = 0L,
 ) {
+    /** The playing track is the last one the timer lets through. */
+    val endsWithTrack: Boolean
+        get() = isActive && mode == SleepTimerMode.AFTER_TRACKS && tracksRemaining == 1
+
+    /** 0 when the timer does not run or stops without a fade. */
+    val fadeOutMs: Long
+        get() = if (isActive && action == SleepTimerAction.FADE_OUT_PAUSE) fadeOutDurationSec * 1000L else 0L
+
     val progress: Float
         get() = if (totalMs > 0) remainingMs.toFloat() / totalMs else 0f
 
