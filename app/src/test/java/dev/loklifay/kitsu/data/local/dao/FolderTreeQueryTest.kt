@@ -46,6 +46,10 @@ class FolderTreeQueryTest {
         givenFolder("$MUSIC/Ария/Hidden", tracks = 1)
         givenFolder("$VOLUME/Download/new", tracks = 1)
         givenFolder("$VOLUME/Download/empty upload target", tracks = 0)
+        givenFolder("$VOLUME/Podcasts/a/b", tracks = 0, dateModified = 30)
+        givenFolder("$VOLUME/Podcasts/a", tracks = 0, dateModified = 10)
+        givenFolder("$VOLUME/Podcasts/c/d", tracks = 0, dateModified = 20)
+        givenFolder("$VOLUME/Podcasts old", tracks = 0, dateModified = 40)
 
         writer = LibraryGraphWriter(
             trackDao = database.trackDao(),
@@ -76,6 +80,13 @@ class FolderTreeQueryTest {
             listOf("/storage/1234-5678/Music"),
             missingFolderAncestors(listOf("/storage/1234-5678/Music/Rock")),
         )
+    }
+
+    @Test
+    fun `an added folder takes the latest date below it, not a look-alike sibling's`() = runTest {
+        assertEquals(30L, dao.getByPath("$VOLUME/Podcasts")?.dateModified)
+        assertEquals(20L, dao.getByPath("$VOLUME/Podcasts/c")?.dateModified)
+        assertEquals(10L, dao.getByPath("$VOLUME/Podcasts/a")?.dateModified)
     }
 
     @Test
@@ -195,9 +206,14 @@ class FolderTreeQueryTest {
 
     private suspend fun folderId(path: String): Long = requireNotNull(dao.getByPath(path)).id
 
-    private suspend fun givenFolder(path: String, tracks: Int) {
+    private suspend fun givenFolder(path: String, tracks: Int, dateModified: Long = 0) {
         val folderId = dao.insert(
-            FolderEntity(path = path, name = path.substringAfterLast('/'), parentPath = path.substringBeforeLast('/')),
+            FolderEntity(
+                path = path,
+                name = path.substringAfterLast('/'),
+                parentPath = path.substringBeforeLast('/'),
+                dateModified = dateModified,
+            ),
         )
         repeat(tracks) { index ->
             val fileName = "track $index.mp3"

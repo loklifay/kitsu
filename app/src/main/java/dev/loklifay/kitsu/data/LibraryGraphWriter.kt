@@ -68,15 +68,15 @@ class LibraryGraphWriter @Inject constructor(
         val folders = folderDao.getAllOnce()
         val missing = missingFolderAncestors(folders.map { it.path })
         if (missing.isEmpty()) return 0
+        val latestBelow = latestDatesBelow(missing, folders)
         transactions.inTransaction {
             for (path in missing) {
-                val below = "$path/"
                 folderDao.insert(
                     FolderEntity(
                         path = path,
                         name = path.substringAfterLast('/'),
                         parentPath = path.substringBeforeLast('/').ifEmpty { null },
-                        dateModified = folders.filter { it.path.startsWith(below) }.maxOf { it.dateModified },
+                        dateModified = latestBelow[path] ?: 0L,
                     ),
                 )
             }
@@ -365,6 +365,19 @@ internal fun missingFolderAncestors(paths: Collection<String>): List<String> {
         }
     }
     return missing.toList()
+}
+
+private fun latestDatesBelow(paths: Collection<String>, folders: List<FolderEntity>): Map<String, Long> {
+    val wanted = paths.toHashSet()
+    val latest = HashMap<String, Long>()
+    for (folder in folders) {
+        var ancestor = folder.path.substringBeforeLast('/', missingDelimiterValue = "")
+        while (ancestor.isNotEmpty()) {
+            if (ancestor in wanted) latest[ancestor] = maxOf(latest[ancestor] ?: 0L, folder.dateModified)
+            ancestor = ancestor.substringBeforeLast('/', missingDelimiterValue = "")
+        }
+    }
+    return latest
 }
 
 fun albumIdentityOf(
