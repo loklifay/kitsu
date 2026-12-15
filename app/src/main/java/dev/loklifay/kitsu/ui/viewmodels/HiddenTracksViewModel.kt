@@ -49,13 +49,13 @@ class HiddenTracksViewModel @Inject constructor(
     private val settledQuery: Flow<String> = query.settledQuery()
 
     /**
-     * The open tab's rows, only what a row draws. Tracks are narrowed in SQL, since the hidden set can be most of the
-     * library; the few hidden folders are narrowed in Kotlin, by path as well as name.
+     * The open tab's rows; null until read, and the previous tab's until the new ones are.
+     * Tracks are filtered in SQL, the few hidden folders in Kotlin, by path as well as name.
      */
-    val rows: StateFlow<List<HiddenRow>> = combine(_kind, settledQuery, ::Pair)
+    val list: StateFlow<HiddenList?> = combine(_kind, settledQuery, ::Pair)
         .flatMapLatest { (kind, query) ->
             val glob = query.trim().takeIf { it.isNotEmpty() }?.let { "*" + it.toCaseFoldingGlob() + "*" }
-            when (kind) {
+            val rows = when (kind) {
                 HiddenKind.EVERYWHERE -> hiddenTracks.observeHiddenEverywhere(glob).map { it.map(::trackRow) }
 
                 HiddenKind.LIBRARY -> hiddenTracks.observeHiddenFromLibrary(glob).map { it.map(::trackRow) }
@@ -66,16 +66,20 @@ class HiddenTracksViewModel @Inject constructor(
                     }.map { HiddenRow(it.id, it.name, it.path, null) }
                 }
             }
+            rows.map { HiddenList(kind, it) }
         }
         .flowOn(Dispatchers.Default)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(SUBSCRIPTION_TIMEOUT_MS), emptyList())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(SUBSCRIPTION_TIMEOUT_MS), null)
 
     private val _selectedIds = MutableStateFlow<Set<Long>>(emptySet())
 
     /** Not in saved state: "select all" over a large hidden library exceeds what a Bundle takes. */
     val selectedIds: StateFlow<Set<Long>> = _selectedIds.asStateFlow()
 
-    fun toggleSelected(id: Long) = _selectedIds.update { if (id in it) it - id else it + id }
+    /** Ignored for a row of a tab already left. */
+    fun toggleSelected(id: Long, kind: HiddenKind) {
+        if (kind == _kind.value) _selectedIds.update { if (id in it) it - id else it + id }
+    }
 
     fun clearSelection() {
         _selectedIds.value = emptySet()
@@ -90,25 +94,23 @@ class HiddenTracksViewModel @Inject constructor(
         query.value = text
     }
 
-    /** Puts the tracks back the way the open tab took them away; [hidden] true is the undo. */
-    fun setTracksHidden(trackIds: Collection<Long>, hidden: Boolean, kind: HiddenKind = _kind.value) {
+    /** [hidden] true is the undo. */
+    fun setHidden(ids: Collection<Long>, hidden: Boolean, kind: HiddenKind) {
         applicationScope.launch {
             when (kind) {
-                HiddenKind.EVERYWHERE -> visibility.setHidden(trackIds, hidden)
-                HiddenKind.LIBRARY -> visibility.setHiddenFromLibrary(trackIds, hidden)
-                HiddenKind.FOLDERS -> Unit
+                HiddenKind.EVERYWHERE -> visibility.setHidden(ids, hidden)
+                HiddenKind.LIBRARY -> visibility.setHiddenFromLibrary(ids, hidden)
+                HiddenKind.FOLDERS -> ids.forEach { folderRepository.setHidden(it, hidden) }
             }
         }
-    }
-
-    fun setFoldersHidden(folderIds: Collection<Long>, hidden: Boolean) {
-        applicationScope.launch { folderIds.forEach { folderRepository.setHidden(it, hidden) } }
     }
 
     private companion object {
         const val SUBSCRIPTION_TIMEOUT_MS = 5_000L
     }
 }
+
+class HiddenList(val kind: HiddenKind, val rows: List<HiddenRow>)
 
 /** One row of the hidden list, whether a track ([subtitle] is its artist, blank when unknown) or a folder. */
 class HiddenRow(val id: Long, val title: String, val subtitle: String, val artworkUri: String?)

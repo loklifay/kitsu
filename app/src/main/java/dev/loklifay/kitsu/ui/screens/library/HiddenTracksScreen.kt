@@ -71,9 +71,11 @@ import dev.loklifay.kitsu.ui.viewmodels.HiddenTracksViewModel
 @Composable
 @Suppress("LongMethod")
 fun HiddenTracksScreen(onNavigateBack: () -> Unit = {}, viewModel: HiddenTracksViewModel = hiltViewModel()) {
-    val rows by viewModel.rows.collectAsStateWithLifecycle()
+    val list by viewModel.list.collectAsStateWithLifecycle()
     val selectedIds by viewModel.selectedIds.collectAsStateWithLifecycle()
     val kind by viewModel.kind.collectAsStateWithLifecycle()
+    val shown = list?.takeIf { it.kind == kind }
+    val rows = shown?.rows.orEmpty()
     val kinds = HiddenKind.entries
     val resources = LocalResources.current
     val undoLabel = stringResource(R.string.action_undo)
@@ -85,21 +87,11 @@ fun HiddenTracksScreen(onNavigateBack: () -> Unit = {}, viewModel: HiddenTracksV
         if (ids.isNotEmpty()) {
             val restoredKind = kind
             val set = ids.toSet()
-            if (restoredKind == HiddenKind.FOLDERS) {
-                viewModel.setFoldersHidden(set, hidden = false)
-            } else {
-                viewModel.setTracksHidden(set, hidden = false, kind = restoredKind)
-            }
+            viewModel.setHidden(set, hidden = false, kind = restoredKind)
             ToastManager.undoable(
                 resources.getQuantityString(R.plurals.hidden_restored, set.size, set.size),
                 undoLabel,
-            ) {
-                if (restoredKind == HiddenKind.FOLDERS) {
-                    viewModel.setFoldersHidden(set, hidden = true)
-                } else {
-                    viewModel.setTracksHidden(set, hidden = true, kind = restoredKind)
-                }
-            }
+            ) { viewModel.setHidden(set, hidden = true, kind = restoredKind) }
             viewModel.clearSelection()
         }
     }
@@ -184,22 +176,25 @@ fun HiddenTracksScreen(onNavigateBack: () -> Unit = {}, viewModel: HiddenTracksV
                 placeholder = stringResource(R.string.library_search_placeholder),
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
             )
-            HiddenList(
-                rows = rows,
-                isFolder = kind == HiddenKind.FOLDERS,
-                emptyIcon = kind.iconRes,
-                emptyMessage = stringResource(kind.emptyRes),
-                searching = query.text.isNotBlank(),
-                selectedIds = selectedIds,
-                onToggle = viewModel::toggleSelected,
-                onRestore = { id -> restore(listOf(id)) },
-            )
+            // Blank until the tab is read: an empty message would flash on every switch.
+            if (shown != null) {
+                HiddenRows(
+                    rows = rows,
+                    isFolder = kind == HiddenKind.FOLDERS,
+                    emptyIcon = kind.iconRes,
+                    emptyMessage = stringResource(kind.emptyRes),
+                    searching = query.text.isNotBlank(),
+                    selectedIds = selectedIds,
+                    onToggle = { id -> viewModel.toggleSelected(id, kind) },
+                    onRestore = { id -> restore(listOf(id)) },
+                )
+            }
         }
     }
 }
 
 @Composable
-private fun HiddenList(
+private fun HiddenRows(
     rows: List<HiddenRow>,
     isFolder: Boolean,
     @DrawableRes emptyIcon: Int,
