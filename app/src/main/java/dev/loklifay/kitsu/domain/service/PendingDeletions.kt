@@ -54,13 +54,13 @@ class PendingDeletions @Inject constructor(
     private val playlistShortcuts: PlaylistShortcutService,
     @param:ApplicationScope private val scope: CoroutineScope,
 ) {
-    /** Rows with a live token: [purgeLeftovers] must not take them from under their toast. */
-    private val pending = ConcurrentHashMap.newKeySet<Pair<DeletionKind, Long>>()
-
     /**
-     * Marking a row deleted and registering its token are one step for the leftover sweep.
-     * Between the two, the sweep would purge a deleted row whose toast is about to show.
+     * The latest delete of each row whose toast is open; [purgeLeftovers] skips these rows.
+     * An earlier delete of the same row, such as a station added again, no longer purges it.
      */
+    private val pending = ConcurrentHashMap<Pair<DeletionKind, Long>, Any>()
+
+    /** Marking a row deleted and registering its delete are one step, so no purge runs between them. */
     private val marking = Mutex()
 
     /**
@@ -69,13 +69,14 @@ class PendingDeletions @Inject constructor(
      */
     suspend fun delete(kind: DeletionKind, id: Long): PendingDeletion? {
         val key = kind to id
+        val generation = Any()
         val label = marking.withLock {
             when (kind) {
                 DeletionKind.PLAYLIST -> playlists.softDelete(id)?.name
                 DeletionKind.QUEUE -> queues.softDelete(id)?.name
                 DeletionKind.RADIO_STATION -> stations.softDelete(id)?.name
                 DeletionKind.BOOKMARK -> bookmarks.softDelete(id)?.label
-            }?.also { pending += key }
+            }?.also { pending[key] = generation }
         } ?: return null
         if (kind == DeletionKind.PLAYLIST) playlistShortcuts.refreshDynamicShortcuts()
         return PendingDeletion(
@@ -83,9 +84,21 @@ class PendingDeletions @Inject constructor(
             id = id,
             label = label,
             scope = scope,
-            onUndo = { settle(key) { restore(kind, id) } },
-            onCommit = { settle(key) { purge(kind, id) } },
+            onUndo = {
+                try {
+                    restore(kind, id)
+                } finally {
+                    pending.remove(key, generation)
+                }
+            },
+            onCommit = { commit(key, generation) },
         )
+    }
+
+    private suspend fun commit(key: Pair<DeletionKind, Long>, generation: Any) {
+        val (kind, id) = key
+        val purged = marking.withLock { pending.remove(key, generation) && purge(kind, id) }
+        if (purged && kind == DeletionKind.PLAYLIST) playlistCovers.deleteUnreferenced()
     }
 
     /** Called once per process from the launch work, for rows whose toast never got to decide. */
@@ -100,15 +113,7 @@ class PendingDeletions @Inject constructor(
     }
 
     private fun pendingIds(kind: DeletionKind): Set<Long> =
-        pending.filter { it.first == kind }.mapTo(mutableSetOf()) { it.second }
-
-    private suspend fun settle(key: Pair<DeletionKind, Long>, action: suspend () -> Unit) {
-        try {
-            action()
-        } finally {
-            pending -= key
-        }
-    }
+        pending.keys.filter { it.first == kind }.mapTo(mutableSetOf()) { it.second }
 
     private suspend fun restore(kind: DeletionKind, id: Long) {
         when (kind) {
@@ -125,12 +130,10 @@ class PendingDeletions @Inject constructor(
         }
     }
 
-    private suspend fun purge(kind: DeletionKind, id: Long) {
-        when (kind) {
-            DeletionKind.PLAYLIST -> if (playlists.purge(id)) playlistCovers.deleteUnreferenced()
-            DeletionKind.QUEUE -> queues.purge(id)
-            DeletionKind.RADIO_STATION -> stations.purge(id)
-            DeletionKind.BOOKMARK -> bookmarks.purge(id)
-        }
+    private suspend fun purge(kind: DeletionKind, id: Long): Boolean = when (kind) {
+        DeletionKind.PLAYLIST -> playlists.purge(id)
+        DeletionKind.QUEUE -> queues.purge(id)
+        DeletionKind.RADIO_STATION -> stations.purge(id)
+        DeletionKind.BOOKMARK -> bookmarks.purge(id)
     }
 }

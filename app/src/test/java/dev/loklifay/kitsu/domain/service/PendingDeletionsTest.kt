@@ -61,6 +61,26 @@ class PendingDeletionsTest {
         coVerify(exactly = 1) { covers.deleteUnreferenced() }
     }
 
+    /** A station added again reuses its row, so both deletes have one id. */
+    @Test
+    fun `an earlier delete of the same row no longer purges it`() = runTest {
+        coEvery { stations.softDelete(5) } returns RadioStation(5, "Radio", "https://r")
+        coEvery { playlists.purgeDeleted(any()) } returns emptyList()
+        val first = requireNotNull(deletions.delete(DeletionKind.RADIO_STATION, 5))
+        val second = requireNotNull(deletions.delete(DeletionKind.RADIO_STATION, 5))
+
+        first.commit()
+        scope.advanceUntilIdle()
+        deletions.purgeLeftovers()
+
+        coVerify(exactly = 0) { stations.purge(any()) }
+        coVerify { stations.purgeDeleted(setOf(5L)) }
+
+        second.commit()
+        scope.advanceUntilIdle()
+        coVerify(exactly = 1) { stations.purge(5) }
+    }
+
     @Test
     fun `the last queue gives no deletion to settle`() = runTest {
         coEvery { queues.softDelete(1) } returns null
