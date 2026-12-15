@@ -51,7 +51,6 @@ class PendingDeletions @Inject constructor(
     private val stations: RadioRepository,
     private val bookmarks: BookmarkRepository,
     private val playlistCovers: PlaylistCoverService,
-    private val playlistShortcuts: PlaylistShortcutService,
     @param:ApplicationScope private val scope: CoroutineScope,
 ) {
     /**
@@ -78,7 +77,6 @@ class PendingDeletions @Inject constructor(
                 DeletionKind.BOOKMARK -> bookmarks.softDelete(id)?.label
             }?.also { pending[key] = generation }
         } ?: return null
-        if (kind == DeletionKind.PLAYLIST) playlistShortcuts.refreshDynamicShortcuts()
         return PendingDeletion(
             kind = kind,
             id = id,
@@ -117,15 +115,9 @@ class PendingDeletions @Inject constructor(
 
     private suspend fun restore(kind: DeletionKind, id: Long) {
         when (kind) {
-            DeletionKind.PLAYLIST -> {
-                playlists.restore(id)
-                playlistShortcuts.refreshDynamicShortcuts()
-            }
-
+            DeletionKind.PLAYLIST -> playlists.restore(id)
             DeletionKind.QUEUE -> queues.restore(id)
-
             DeletionKind.RADIO_STATION -> stations.restore(id)
-
             DeletionKind.BOOKMARK -> bookmarks.restore(id)
         }
     }

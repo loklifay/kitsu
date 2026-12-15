@@ -1496,6 +1496,7 @@
     <string name="queue_add_to_playlist">Add to playlist…</string>
     <string name="playlist_add_shortcut">Add to home screen</string>
     <string name="playlist_shortcut_unsupported">This launcher does not support shortcuts</string>
+    <string name="playlist_shortcut_gone">This playlist has been deleted</string>
 
     <!-- Smart playlist rules -->
     <string name="smart_refresh">Refresh</string>

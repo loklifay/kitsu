@@ -1536,6 +1536,7 @@
     <string name="queue_add_to_playlist">Добавить в плейлист…</string>
     <string name="playlist_add_shortcut">Ярлык на рабочий стол</string>
     <string name="playlist_shortcut_unsupported">Этот лаунчер не поддерживает ярлыки</string>
+    <string name="playlist_shortcut_gone">Этот плейлист удалён</string>
 
     <!-- Smart playlist rules -->
     <string name="smart_refresh">Обновить</string>

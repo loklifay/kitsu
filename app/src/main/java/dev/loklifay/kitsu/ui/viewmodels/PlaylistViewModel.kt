@@ -295,10 +295,7 @@ class PlaylistViewModel @Inject constructor(
     }
 
     fun setPinned(playlistId: Long, pinned: Boolean) {
-        viewModelScope.launch {
-            playlistRepository.setPinned(playlistId, pinned)
-            shortcutService.refreshDynamicShortcuts()
-        }
+        viewModelScope.launch { playlistRepository.setPinned(playlistId, pinned) }
     }
 
     fun addHomeScreenShortcut(playlistId: Long) {

@@ -306,6 +306,27 @@ interface PlaylistDao {
     @Query("SELECT * FROM playlists WHERE is_deleted = 0 ORDER BY updated_at DESC LIMIT :limit OFFSET :offset")
     suspend fun getPlaylistsPage(limit: Int, offset: Int): List<PlaylistEntity>
 
+    /** Pinned first, then recently changed; only the columns a launcher shortcut shows. */
+    @Query(
+        """
+        SELECT id, name, cover_uri AS coverUri, icon, is_smart AS isSmart FROM playlists
+        WHERE is_deleted = 0
+        ORDER BY is_pinned DESC, updated_at DESC, id DESC
+        LIMIT :limit
+    """,
+    )
+    fun observeShortcutPlaylists(limit: Int): Flow<List<PlaylistShortcut>>
+
+    @Query(
+        "SELECT id, name, cover_uri AS coverUri, icon, is_smart AS isSmart FROM playlists " +
+            "WHERE id = :id AND is_deleted = 0",
+    )
+    suspend fun getShortcutPlaylist(id: Long): PlaylistShortcut?
+
+    /** Includes playlists pending an undo. */
+    @Query("SELECT id FROM playlists")
+    fun observeStoredIds(): Flow<List<Long>>
+
     @Query("SELECT * FROM playlists WHERE name = :name AND is_deleted = 0 LIMIT 1")
     suspend fun getByName(name: String): PlaylistEntity?
 
@@ -321,3 +342,11 @@ data class PlaylistEntryRef(val entryId: Long, val trackId: Long)
 data class EntryPosition(val id: Long, val position: Int)
 
 data class PlaylistCover(val id: Long, val coverUri: String)
+
+data class PlaylistShortcut(
+    val id: Long,
+    val name: String,
+    val coverUri: String?,
+    val icon: String,
+    val isSmart: Boolean,
+)

@@ -2,6 +2,8 @@ package dev.loklifay.kitsu.domain.service
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ShortcutInfo
+import android.content.pm.ShortcutManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -14,7 +16,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import dev.loklifay.kitsu.MainActivity
 import dev.loklifay.kitsu.R
 import dev.loklifay.kitsu.data.local.dao.PlaylistDao
-import dev.loklifay.kitsu.data.local.entity.PlaylistEntity
+import dev.loklifay.kitsu.data.local.dao.PlaylistShortcut
 import dev.loklifay.kitsu.domain.model.CollectionIcon
 import dev.loklifay.kitsu.util.DecodePolicy
 import dev.loklifay.kitsu.util.KitsuLog
@@ -24,6 +26,8 @@ import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
@@ -39,7 +43,7 @@ class PlaylistShortcutService @Inject constructor(
     fun canPin(): Boolean = ShortcutManagerCompat.isRequestPinShortcutSupported(context)
 
     suspend fun pinToHomeScreen(playlistId: Long): Boolean {
-        val playlist = playlistDao.getByIdOnce(playlistId) ?: return false
+        val playlist = playlistDao.getShortcutPlaylist(playlistId) ?: return false
         if (!canPin()) return false
         val shortcut = withContext(Dispatchers.IO) { buildShortcut(playlist) }
         return runCatching { ShortcutManagerCompat.requestPinShortcut(context, shortcut, null) }
@@ -47,19 +51,33 @@ class PlaylistShortcutService @Inject constructor(
             .getOrDefault(false)
     }
 
-    /** Keeps the app-icon long-press menu in sync: pinned playlists first, then the recent ones. */
-    suspend fun refreshDynamicShortcuts() {
-        val playlists = withContext(Dispatchers.IO) {
-            playlistDao.getAllPlaylistsList()
-                .sortedWith(compareByDescending<PlaylistEntity> { it.isPinned }.thenByDescending { it.updatedAt })
-                .take(MAX_DYNAMIC_SHORTCUTS)
-        }
-        val shortcuts = withContext(Dispatchers.IO) { playlists.map { buildShortcut(it) } }
-        runCatching { ShortcutManagerCompat.setDynamicShortcuts(context, shortcuts) }
+    /** Keeps launcher and pinned shortcuts in step with the stored playlists; runs until cancelled. */
+    suspend fun followPlaylists(): Unit = withContext(Dispatchers.IO) {
+        launch { playlistDao.observeShortcutPlaylists(MAX_DYNAMIC_SHORTCUTS).distinctUntilChanged().collect(::publish) }
+        launch { playlistDao.observeStoredIds().distinctUntilChanged().collect { disableGone(it.toSet()) } }
+    }
+
+    private fun publish(playlists: List<PlaylistShortcut>) {
+        runCatching { ShortcutManagerCompat.setDynamicShortcuts(context, playlists.map(::buildShortcut)) }
+            .onSuccess { accepted -> if (!accepted) KitsuLog.w(TAG, "The playlist shortcuts were rate-limited") }
             .onFailure { KitsuLog.w(TAG, "The launcher refused the playlist shortcuts", it) }
     }
 
-    private fun buildShortcut(playlist: PlaylistEntity): ShortcutInfoCompat {
+    /** An app cannot remove a pinned shortcut, only disable it with a message. */
+    private fun disableGone(storedIds: Set<Long>) {
+        runCatching {
+            val gone = context.getSystemService(ShortcutManager::class.java).pinnedShortcuts
+                .filter { it.isEnabled && it.playlistId?.let { id -> id !in storedIds } == true }
+                .map { it.id }
+            if (gone.isEmpty()) return
+            ShortcutManagerCompat.disableShortcuts(context, gone, context.getString(R.string.playlist_shortcut_gone))
+        }.onFailure { KitsuLog.w(TAG, "Could not disable the icons of deleted playlists", it) }
+    }
+
+    private val ShortcutInfo.playlistId: Long?
+        get() = id.takeIf { it.startsWith(SHORTCUT_PREFIX) }?.removePrefix(SHORTCUT_PREFIX)?.toLongOrNull()
+
+    private fun buildShortcut(playlist: PlaylistShortcut): ShortcutInfoCompat {
         // Not ACTION_VIEW: the activity treats VIEW as "open this audio file" and errors without a data URI.
         val intent = Intent(context, MainActivity::class.java).apply {
             action = ACTION_OPEN_PLAYLIST
@@ -75,14 +93,14 @@ class PlaylistShortcutService @Inject constructor(
             .build()
     }
 
-    private fun shortcutIcon(playlist: PlaylistEntity): IconCompat {
+    private fun shortcutIcon(playlist: PlaylistShortcut): IconCompat {
         val bitmap = playlist.coverUri?.let(::loadBitmap) ?: glyphBitmap(playlist)
         return bitmap?.let(IconCompat::createWithAdaptiveBitmap)
             ?: IconCompat.createWithResource(context, R.mipmap.ic_launcher)
     }
 
     /** The playlist's own glyph on the launcher icon's white, sized to the adaptive safe zone. */
-    private fun glyphBitmap(playlist: PlaylistEntity): Bitmap? {
+    private fun glyphBitmap(playlist: PlaylistShortcut): Bitmap? {
         val glyph = ContextCompat.getDrawable(
             context,
             CollectionIcon.forPlaylist(playlist.icon, playlist.isSmart).drawable,

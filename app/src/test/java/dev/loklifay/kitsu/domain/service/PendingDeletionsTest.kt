@@ -32,9 +32,8 @@ class PendingDeletionsTest {
     private val stations = mockk<RadioRepository>(relaxed = true)
     private val bookmarks = mockk<BookmarkRepository>(relaxed = true)
     private val covers = mockk<PlaylistCoverService>(relaxed = true)
-    private val shortcuts = mockk<PlaylistShortcutService>(relaxed = true)
     private val scope = TestScope()
-    private val deletions = PendingDeletions(playlists, queues, stations, bookmarks, covers, shortcuts, scope)
+    private val deletions = PendingDeletions(playlists, queues, stations, bookmarks, covers, scope)
 
     @Test
     fun `the first of undo and commit wins and the other does nothing`() = runTest {

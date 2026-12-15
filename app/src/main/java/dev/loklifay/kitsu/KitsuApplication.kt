@@ -196,11 +196,11 @@ class KitsuApplication :
                 "on_start" in userPreferencesRepository.scannerPreferences.first().effectiveAutoScanModes
             // A scan re-evaluates the smart playlists itself when it finishes.
             if (scans) MediaScanWorker.enqueueStartupScan(this@KitsuApplication)
-            runCatching {
-                if (!scans) playlistRepository.refreshAllSmartPlaylists()
-                playlistShortcutService.refreshDynamicShortcuts()
-            }.onFailure { KitsuLog.w("KitsuApplication", "Smart playlist refresh failed", it) }
+            if (scans) return@launch
+            runCatching { playlistRepository.refreshAllSmartPlaylists() }
+                .onFailure { KitsuLog.w("KitsuApplication", "Smart playlist refresh failed", it) }
         }
+        applicationScope.launch { playlistShortcutService.followPlaylists() }
     }
 
     private suspend fun detachFolderNamedAlbumsOnce() {
