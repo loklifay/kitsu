@@ -118,6 +118,8 @@ android {
         unitTests {
             isIncludeAndroidResources = true
             isReturnDefaultValues = true
+            // Every Robolectric test keeps its application alive, which exhausts the default 512 MB.
+            all { it.maxHeapSize = "2g" }
         }
     }
 
