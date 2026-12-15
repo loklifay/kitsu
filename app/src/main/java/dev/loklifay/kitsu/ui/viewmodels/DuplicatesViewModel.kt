@@ -8,12 +8,15 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import dev.loklifay.kitsu.di.DefaultDispatcher
 import dev.loklifay.kitsu.domain.model.Track
 import dev.loklifay.kitsu.domain.repository.TrackRepository
+import dev.loklifay.kitsu.domain.service.CheckedCopies
+import dev.loklifay.kitsu.domain.service.CheckedCopy
 import dev.loklifay.kitsu.domain.service.DuplicateFinder
 import dev.loklifay.kitsu.domain.service.FileVersion
 import dev.loklifay.kitsu.domain.service.KeepRule
 import dev.loklifay.kitsu.domain.service.copiesToDelete
 import dev.loklifay.kitsu.domain.service.copyFolders
 import dev.loklifay.kitsu.service.PlaybackManager
+import java.io.File
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -40,7 +43,15 @@ data class DuplicateScanState(val running: Boolean = false, val done: Int = 0, v
 data class DuplicateGroup(val key: Long, val tracks: List<Track>)
 
 /** Copies a keep rule marked for deletion, still open to correction one copy at a time. */
-data class DeletionPlan(val rule: KeepRule, val folder: String?, val marked: Set<Long>)
+data class DeletionPlan(val rule: KeepRule, val folder: String?, val marked: Set<Long>) {
+
+    /** The marks that still apply to [groups]; a group without kept copies loses its marks. */
+    fun within(groups: List<DuplicateGroup>): DeletionPlan = copy(
+        marked = groups.map { group -> group.tracks.map(Track::id) }
+            .filterNot(marked::containsAll)
+            .flatMapTo(HashSet()) { ids -> ids.filter { it in marked } },
+    )
+}
 
 @HiltViewModel
 class DuplicatesViewModel @Inject constructor(
@@ -76,12 +87,9 @@ class DuplicatesViewModel @Inject constructor(
 
     private val proposedPlan = MutableStateFlow<DeletionPlan?>(null)
 
-    /** The plan, less the copies that have already left the library. */
+    /** The proposed plan limited to the groups that are left. */
     val plan: StateFlow<DeletionPlan?> = combine(proposedPlan, groups) { plan, current ->
-        plan?.let {
-            val present = current.flatMap { group -> group.tracks.map(Track::id) }.toHashSet()
-            it.copy(marked = it.marked.filterTo(HashSet()) { id -> id in present })
-        }
+        plan?.within(current)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), null)
 
     /** The folders copies live in, for "keep the copy in this folder". */
@@ -97,7 +105,7 @@ class DuplicatesViewModel @Inject constructor(
 
     /** Flips one copy's mark; the last unmarked copy of a group cannot be marked, so a group never empties. */
     fun toggleMark(group: DuplicateGroup, trackId: Long) {
-        val plan = proposedPlan.value ?: return
+        val plan = proposedPlan.value?.within(groups.value) ?: return
         val marked = plan.marked
         val next = when {
             trackId in marked -> marked - trackId
@@ -139,30 +147,35 @@ class DuplicatesViewModel @Inject constructor(
     }
 
     /**
-     * Hands [tracks] to [delete], except in a search by file the copies of a group that no longer has identical
-     * bytes; [onChanged] gets how many were kept back.
+     * Hands [tracks] to [delete], except copies that are the last on disk or, in a file search, no longer identical.
+     * [onChanged] gets how many were kept back.
      */
-    fun deleteCopies(
-        tracks: List<Track>,
-        delete: (List<Track>, Map<String, FileVersion>) -> Unit,
-        onChanged: (Int) -> Unit,
-    ) {
-        if (_mode.value != DuplicateMode.CONTENT) {
-            delete(tracks, emptyMap())
-            return
-        }
+    fun deleteCopies(tracks: List<Track>, delete: (List<Track>, CheckedCopies) -> Unit, onChanged: (Int) -> Unit) {
+        val mode = _mode.value
         val going = tracks.mapTo(HashSet(), Track::id)
         val affected = groups.value.filter { group -> group.tracks.any { it.id in going } }
         viewModelScope.launch {
-            // The compared versions go along; the delete rechecks them under each file's lock and keeps a trimmed copy.
-            val checked = withContext(Dispatchers.IO) {
-                affected.mapNotNull { group -> duplicateFinder.identicalVersions(group.tracks)?.let { group to it } }
-            }
-            val confirmed = checked.flatMap { (group, _) -> group.tracks.filter { it.id in going } }
+            // The delete compares these versions again before each file goes.
+            val checked = withContext(Dispatchers.IO) { affected.mapNotNull { checkedCopies(it, going, mode) } }
+            val confirmedIds = checked.flatten().mapTo(HashSet()) { it.trackId }
+            val confirmed = tracks.filter { it.id in confirmedIds }
             if (confirmed.size < tracks.size) onChanged(tracks.size - confirmed.size)
-            val versions = checked.fold(emptyMap<String, FileVersion>()) { all, (_, group) -> all + group }
-            if (confirmed.isNotEmpty()) delete(confirmed, versions)
+            if (confirmed.isNotEmpty()) delete(confirmed, CheckedCopies(checked))
         }
+    }
+
+    /** Null when [going] would leave no copy of [group] on disk. */
+    private suspend fun checkedCopies(
+        group: DuplicateGroup,
+        going: Set<Long>,
+        mode: DuplicateMode,
+    ): List<CheckedCopy>? {
+        if (group.tracks.none { it.id !in going && File(it.filePath).isFile }) return null
+        val versions = when (mode) {
+            DuplicateMode.TAGS -> group.tracks.associate { it.filePath to FileVersion.of(File(it.filePath)) }
+            DuplicateMode.CONTENT -> duplicateFinder.identicalVersions(group.tracks) ?: return null
+        }
+        return group.tracks.map { CheckedCopy(it.id, it.filePath, versions.getValue(it.filePath)) }
     }
 
     override fun onCleared() {

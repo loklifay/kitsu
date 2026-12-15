@@ -3,11 +3,15 @@ package dev.loklifay.kitsu.ui.viewmodels
 import android.net.Uri
 import app.cash.turbine.test
 import dev.loklifay.kitsu.domain.model.Track
+import dev.loklifay.kitsu.domain.service.CheckedCopies
+import dev.loklifay.kitsu.domain.service.CheckedCopy
 import dev.loklifay.kitsu.domain.service.DeleteJournal
+import dev.loklifay.kitsu.domain.service.FileVersion
 import dev.loklifay.kitsu.domain.service.TrackDeletion
 import dev.loklifay.kitsu.ui.ConsentKind
 import dev.loklifay.kitsu.ui.ConsentOutcome
 import dev.loklifay.kitsu.ui.MediaStoreConsent
+import dev.loklifay.kitsu.ui.askInBatches
 import dev.loklifay.kitsu.util.SharedStorage
 import io.mockk.MockKMatcherScope
 import io.mockk.coEvery
@@ -40,6 +44,7 @@ class TrackDeleteViewModelTest {
     }
     private val journalDir = Files.createTempDirectory("kitsu-delete-journal").toFile()
     private val consent = mockk<MediaStoreConsent>()
+    private val uris = HashMap<Uri, Track>()
     private val storage = mockk<SharedStorage> {
         every { deletesDirectly() } returns false
         every { audioContentUriOf(INDEXED.filePath) } returns INDEXED_URI
@@ -72,11 +77,11 @@ class TrackDeleteViewModelTest {
         val viewModel = viewModel()
 
         viewModel.events.test {
-            viewModel.delete(listOf(INDEXED, UNINDEXED), emptyMap())
+            viewModel.delete(listOf(INDEXED, UNINDEXED), CheckedCopies())
 
             assertEquals(TrackDeleteEvent.Deleted(2), awaitItem())
         }
-        coVerify(exactly = 1) { trackDeletion.delete(listOf(INDEXED.id, UNINDEXED.id), emptyMap()) }
+        coVerify(exactly = 1) { trackDeletion.delete(listOf(INDEXED.id, UNINDEXED.id), any()) }
         verify(exactly = 0) { storage.audioContentUriOf(any()) }
         coVerify(exactly = 0) { consent.ask(any(), any(), any()) }
     }
@@ -85,7 +90,7 @@ class TrackDeleteViewModelTest {
     fun `a refused consent leaves the files outside MediaStore alone`() = runTest(dispatcher) {
         coEvery { consent.ask(ConsentKind.DELETE, any(), any()) } returns ConsentOutcome(emptyList(), refused = true)
 
-        viewModel().delete(listOf(INDEXED, UNINDEXED), emptyMap())
+        viewModel().delete(listOf(INDEXED, UNINDEXED), CheckedCopies())
         testScheduler.advanceUntilIdle()
 
         coVerify(exactly = 0) { trackDeletion.delete(any(), any()) }
@@ -99,7 +104,7 @@ class TrackDeleteViewModelTest {
         val viewModel = viewModel()
 
         viewModel.events.test {
-            viewModel.delete(listOf(INDEXED, SECOND_INDEXED, UNINDEXED), emptyMap())
+            viewModel.delete(listOf(INDEXED, SECOND_INDEXED, UNINDEXED), CheckedCopies())
 
             assertEquals(TrackDeleteEvent.Partly(deleted = 1, total = 3), awaitItem())
         }
@@ -114,19 +119,19 @@ class TrackDeleteViewModelTest {
         val viewModel = viewModel()
 
         viewModel.events.test {
-            viewModel.delete(listOf(INDEXED, UNINDEXED), emptyMap())
+            viewModel.delete(listOf(INDEXED, UNINDEXED), CheckedCopies())
 
             assertEquals(TrackDeleteEvent.Deleted(2), awaitItem())
         }
         coVerify(exactly = 1) { trackDeletion.forgetDeleted(mapOf(INDEXED.id to INDEXED.filePath)) }
-        coVerify(exactly = 1) { trackDeletion.delete(listOf(UNINDEXED.id), emptyMap()) }
+        coVerify(exactly = 1) { trackDeletion.delete(listOf(UNINDEXED.id), any()) }
     }
 
     @Test
     fun `files no system dialog covers wait for Kitsu's own confirmation`() = runTest(dispatcher) {
         val viewModel = viewModel()
 
-        viewModel.delete(listOf(UNINDEXED), emptyMap())
+        viewModel.delete(listOf(UNINDEXED), CheckedCopies())
         testScheduler.advanceUntilIdle()
 
         coVerify(exactly = 0) { trackDeletion.delete(any(), any()) }
@@ -135,7 +140,7 @@ class TrackDeleteViewModelTest {
         viewModel.confirm()
         testScheduler.advanceUntilIdle()
 
-        coVerify(exactly = 1) { trackDeletion.delete(listOf(UNINDEXED.id), emptyMap()) }
+        coVerify(exactly = 1) { trackDeletion.delete(listOf(UNINDEXED.id), any()) }
     }
 
     @Test
@@ -147,7 +152,7 @@ class TrackDeleteViewModelTest {
             ConsentOutcome(listOf(listOf(INDEXED_URI)), refused = false)
         }
 
-        viewModel().delete(listOf(INDEXED), emptyMap())
+        viewModel().delete(listOf(INDEXED), CheckedCopies())
         testScheduler.advanceUntilIdle()
 
         assertEquals(1, journalledDuringAsk)
@@ -163,11 +168,97 @@ class TrackDeleteViewModelTest {
             ConsentOutcome(emptyList(), refused = true)
         }
 
-        viewModel().delete(listOf(INDEXED), emptyMap())
+        viewModel().delete(listOf(INDEXED), CheckedCopies())
         testScheduler.advanceUntilIdle()
 
         assertTrue(asked)
         assertEquals(0, journalEntries())
+    }
+
+    @Test
+    fun `the second batch of a group is asked for after the first took its copy`() = runTest(dispatcher) {
+        val copies = givenCopies()
+        val asked = askEachBatch { batch -> batch.forEach { File(it.filePath).delete() } }
+
+        viewModel().delete(copies.drop(1), checked(copies))
+        testScheduler.advanceUntilIdle()
+
+        assertEquals(copies.drop(1).map { listOf(it.id) }, asked)
+    }
+
+    @Test
+    fun `a kept copy gone during the first dialog stops the second`() = runTest(dispatcher) {
+        val copies = givenCopies()
+        val asked = askEachBatch { batch -> (batch + copies.first()).forEach { File(it.filePath).delete() } }
+        val viewModel = viewModel()
+
+        viewModel.events.test {
+            viewModel.delete(copies.drop(1), checked(copies))
+
+            assertEquals(TrackDeleteEvent.ChangedKept(1), awaitItem())
+            assertEquals(TrackDeleteEvent.Partly(deleted = 1, total = 2), awaitItem())
+        }
+        assertEquals(listOf(listOf(copies[1].id)), asked)
+    }
+
+    @Test
+    fun `an agreed file that is still there and was rewritten stops the next batch`() = runTest(dispatcher) {
+        val copies = givenCopies()
+        val asked = askEachBatch { batch -> batch.forEach { File(it.filePath).writeText("rewritten") } }
+
+        viewModel().delete(copies.drop(1), checked(copies))
+        testScheduler.advanceUntilIdle()
+
+        assertEquals(listOf(listOf(copies[1].id)), asked)
+    }
+
+    @Test
+    fun `the direct part of a group passes its check after the system took the rest`() = runTest(dispatcher) {
+        val copies = givenCopies()
+        every { storage.audioContentUriOf(copies.last().filePath) } returns null
+        askEachBatch { batch -> batch.forEach { File(it.filePath).delete() } }
+        var held = false
+        coEvery { trackDeletion.delete(listOf(copies.last().id), any()) } answers {
+            held = secondArg<CheckedCopies>().stillHold(listOf(copies.last().id))
+            setOf(copies.last().id)
+        }
+
+        viewModel().delete(copies.drop(1), checked(copies))
+        testScheduler.advanceUntilIdle()
+
+        assertTrue(held)
+    }
+
+    /** Three equal files in MediaStore, the first one kept. */
+    private fun givenCopies(): List<Track> = (1L..3L).map { id ->
+        val file = File(journalDir, "copy-$id.flac").also { it.writeText("audio") }
+        INDEXED.copy(id = id, filePath = file.path, fileName = file.name).also { copy ->
+            val uri = mockk<Uri>()
+            uris[uri] = copy
+            every { storage.audioContentUriOf(copy.filePath) } returns uri
+        }
+    }
+
+    private fun checked(copies: List<Track>) = CheckedCopies(
+        listOf(copies.map { CheckedCopy(it.id, it.filePath, FileVersion.of(File(it.filePath))) }),
+    )
+
+    /** Agrees to one file per dialog and runs [onAgreed]. Returns the batches. */
+    private fun askEachBatch(onAgreed: (List<Track>) -> Unit): List<List<Long>> {
+        val asked = mutableListOf<List<Long>>()
+        coEvery { consent.ask(ConsentKind.DELETE, any(), any()) } coAnswers {
+            val beforeEach = thirdArg<suspend (List<Uri>) -> Boolean>()
+            askInBatches(secondArg<Collection<Uri>>(), batchSize = 1) { batch ->
+                beforeEach(batch).also { goesOn ->
+                    if (goesOn) {
+                        val tracks = batch.map(uris::getValue)
+                        asked += tracks.map { it.id }
+                        onAgreed(tracks)
+                    }
+                }
+            }
+        }
+        return asked
     }
 
     private fun journalEntries() = File(journalDir, "journal").list().orEmpty().size

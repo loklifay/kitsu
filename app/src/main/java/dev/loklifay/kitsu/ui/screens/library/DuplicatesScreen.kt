@@ -384,7 +384,7 @@ private fun PlanBar(
             )
         }
     }
-    if (confirm) {
+    if (confirm && marked.isNotEmpty()) {
         KitsuDialog(
             onDismiss = { confirm = false },
             title = stringResource(R.string.duplicates_delete_marked_title),

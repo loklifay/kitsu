@@ -15,6 +15,31 @@ data class FileVersion(val length: Long, val lastModified: Long) {
     }
 }
 
+/** State of one copy of a duplicate group when the group was checked. */
+data class CheckedCopy(val trackId: Long, val path: String, val version: FileVersion)
+
+/**
+ * Duplicate groups checked before a delete.
+ * A copy may go only while every other copy is unchanged; copies removed by this delete leave their group.
+ */
+class CheckedCopies(groups: List<List<CheckedCopy>> = emptyList()) {
+
+    private val groupOf: Map<Long, MutableList<CheckedCopy>> =
+        groups.map { it.toMutableList() }.flatMap { group -> group.map { it.trackId to group } }.toMap()
+
+    /** Files that must stay unchanged while [trackId] is deleted. */
+    fun filesAround(trackId: Long): List<File> = groupOf[trackId].orEmpty().map { File(it.path) }
+
+    /** False once another writer has rewritten, moved or removed a file in the groups of [trackIds]. */
+    fun stillHold(trackIds: Collection<Long>): Boolean = trackIds.mapNotNull(groupOf::get).distinct().flatten()
+        .all { FileVersion.of(File(it.path)) == it.version }
+
+    /** Removes those of [trackIds] whose files are gone from their groups. */
+    fun dropGone(trackIds: Collection<Long>) = trackIds.forEach { trackId ->
+        groupOf[trackId]?.removeAll { it.trackId == trackId && !File(it.path).exists() }
+    }
+}
+
 /**
  * Deletes tracks for the app and the Wi-Fi client; the path is reread under the file's hold,
  * so a racing move is followed.
@@ -27,11 +52,9 @@ class TrackDeletion @Inject constructor(
     private val deletedTracks: DeletedTracks,
 ) {
 
-    /**
-     * The ids whose files and rows are gone; [unchanged] files are rechecked under their hold, and any change aborts.
-     */
-    suspend fun delete(trackIds: Collection<Long>, unchanged: Map<String, FileVersion> = emptyMap()): Set<Long> {
-        val deleted = trackIds.filterTo(LinkedHashSet()) { deleteOne(it, unchanged) }
+    /** Returns the ids deleted. A track's group in [checked] is locked and compared before its file goes. */
+    suspend fun delete(trackIds: Collection<Long>, checked: CheckedCopies = CheckedCopies()): Set<Long> {
+        val deleted = trackIds.filterTo(LinkedHashSet()) { deleteOne(it, checked) }
         settle(deleted)
         return deleted
     }
@@ -53,19 +76,24 @@ class TrackDeletion @Inject constructor(
         return forgotten
     }
 
-    private suspend fun deleteOne(trackId: Long, unchanged: Map<String, FileVersion>): Boolean {
+    private suspend fun deleteOne(trackId: Long, checked: CheckedCopies): Boolean {
         repeat(MAX_ATTEMPTS) {
             val path = trackDao.getTrackById(trackId)?.takeIf { it.cue == null }?.filePath ?: return false
             val file = File(path)
-            val deleted = fileMutations.of(file) {
+            val deleted = fileMutations.ofAll(checked.filesAround(trackId) + file) {
                 when (trackDao.getTrackById(trackId)?.filePath) {
                     null -> false
 
-                    path -> if (!stillAsChecked(unchanged)) {
+                    path -> if (!checked.stillHold(listOf(trackId))) {
                         KitsuLog.i(TAG, "Kept ${file.name}: a file it was checked against changed since")
                         false
                     } else {
-                        deleteFile(file).also { if (it) trackDao.deleteById(trackId) }
+                        deleteFile(file).also { gone ->
+                            if (gone) {
+                                trackDao.deleteById(trackId)
+                                checked.dropGone(listOf(trackId))
+                            }
+                        }
                     }
 
                     // Moved while this waited for the file: the next attempt goes after its new path.
@@ -76,9 +104,6 @@ class TrackDeletion @Inject constructor(
         }
         return false
     }
-
-    private fun stillAsChecked(unchanged: Map<String, FileVersion>): Boolean =
-        unchanged.all { (path, version) -> FileVersion.of(File(path)) == version }
 
     /** True once the file is gone, including one that was already missing. */
     private fun deleteFile(file: File): Boolean = try {

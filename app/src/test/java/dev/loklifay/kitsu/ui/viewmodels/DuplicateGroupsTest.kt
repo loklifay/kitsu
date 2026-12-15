@@ -9,6 +9,9 @@ import dev.loklifay.kitsu.domain.service.KeepRule
 import dev.loklifay.kitsu.service.PlaybackManager
 import io.mockk.every
 import io.mockk.mockk
+import java.io.File
+import java.nio.file.Files
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -92,6 +95,55 @@ class DuplicateGroupsTest {
         }
     }
 
+    @Test
+    fun `a group whose kept copy left the library loses its marks, and the others keep theirs`() = runTest {
+        val viewModel = viewModel()
+        backgroundScope.launch { viewModel.plan.collect {} }
+        runCurrent()
+        viewModel.groups.test {
+            var groups = awaitItem()
+            while (groups.size < 2) groups = awaitItem()
+            viewModel.planBy(KeepRule.OLDEST)
+            assertEquals(setOf(2L, 3L, 5L), viewModel.plan.value?.marked)
+
+            libraryIds.value = listOf(2L, 3L, 4L, 5L)
+            groups = awaitItem()
+            assertEquals(setOf(5L), viewModel.plan.value?.marked)
+
+            viewModel.toggleMark(groups.first(), 2L)
+            viewModel.toggleMark(groups.first(), 3L)
+            assertEquals(setOf(2L, 5L), viewModel.plan.value?.marked)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `copies whose kept file is gone from disk are held back, its row still there or not`() = runTest {
+        val folder = Files.createTempDirectory("kitsu-duplicates").toFile()
+        val copies = (1L..3L).map { id -> track(id).copy(filePath = File(folder, "$id.mp3").path) }
+        val pair = (4L..5L).map { id -> track(id).copy(filePath = File(folder, "$id.mp3").path) }
+        (copies + pair).forEach { File(it.filePath).writeText("audio") }
+        every { duplicateFinder.groupByTags(any(), any()) } returns listOf(copies, pair)
+        val viewModel = viewModel()
+        viewModel.groups.test {
+            while (awaitItem().size < 2) Unit
+            File(copies.first().filePath).delete()
+            val deleted = CompletableDeferred<List<Long>>()
+            var kept = 0
+
+            viewModel.deleteCopies(
+                tracks = copies.drop(1) + pair.last(),
+                delete = { tracks, _ -> deleted.complete(tracks.map { it.id }) },
+                onChanged = { kept = it },
+            )
+
+            assertEquals(listOf(5L), deleted.await())
+            assertEquals(2, kept)
+            cancelAndIgnoreRemainingEvents()
+        }
+        folder.deleteRecursively()
+    }
+
     private fun viewModel() = DuplicatesViewModel(
         context = mockk<Context>(relaxed = true),
         trackRepository = trackRepository,
@@ -107,6 +159,7 @@ class DuplicateGroupsTest {
         duration = 200_000L,
         filePath = "/music/$id.mp3",
         fileName = "$id.mp3",
+        dateAdded = id,
         fileSize = 1024L,
     )
 }

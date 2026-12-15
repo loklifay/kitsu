@@ -63,11 +63,11 @@ class TrackDeletionTest {
     fun `a copy rewritten after the duplicate check is kept`() = runTest {
         val copy = File(musicDir, "copy.flac").also { it.writeText("audio") }
         val kept = File(musicDir, "kept.flac").also { it.writeText("audio") }
-        val checked = mapOf(copy.absolutePath to FileVersion.of(copy), kept.absolutePath to FileVersion.of(kept))
+        val checked = CheckedCopies(listOf(listOf(checked(TRACK_ID, copy), checked(KEPT_ID, kept))))
         copy.writeText("trimmed audio")
         coEvery { trackDao.getTrackById(TRACK_ID) } returns row(copy)
 
-        assertTrue(deletion.delete(listOf(TRACK_ID), unchanged = checked).isEmpty())
+        assertTrue(deletion.delete(listOf(TRACK_ID), checked).isEmpty())
 
         assertTrue(copy.exists())
         coVerify(exactly = 0) { trackDao.deleteById(any()) }
@@ -77,12 +77,57 @@ class TrackDeletionTest {
     fun `a copy whose files are as checked is deleted`() = runTest {
         val copy = File(musicDir, "copy.flac").also { it.writeText("audio") }
         val kept = File(musicDir, "kept.flac").also { it.writeText("audio") }
-        val checked = mapOf(copy.absolutePath to FileVersion.of(copy), kept.absolutePath to FileVersion.of(kept))
+        val checked = CheckedCopies(listOf(listOf(checked(TRACK_ID, copy), checked(KEPT_ID, kept))))
         coEvery { trackDao.getTrackById(TRACK_ID) } returns row(copy)
 
-        assertEquals(setOf(TRACK_ID), deletion.delete(listOf(TRACK_ID), unchanged = checked))
+        assertEquals(setOf(TRACK_ID), deletion.delete(listOf(TRACK_ID), checked))
 
         assertFalse(copy.exists())
+    }
+
+    @Test
+    fun `the marked copies of several groups all go, each delete leaving the next one its check`() = runTest {
+        val first = givenCopies("first", ids = 1L..3L)
+        val second = givenCopies("second", ids = 4L..5L)
+
+        val deleted = deletion.delete(listOf(2L, 3L, 5L), CheckedCopies(listOf(first, second)))
+
+        assertEquals(setOf(2L, 3L, 5L), deleted)
+        assertEquals(setOf("first-1.flac", "second-4.flac"), musicDir.list().orEmpty().toSet())
+    }
+
+    @Test
+    fun `a kept copy gone while the marked ones were deleted saves the rest of its group and no other`() = runTest {
+        val first = givenCopies("first", ids = 1L..3L)
+        val second = givenCopies("second", ids = 4L..5L)
+        coEvery { trackDao.deleteById(2L) } answers { File(first.first().path).delete() }
+
+        val deleted = deletion.delete(listOf(2L, 3L, 5L), CheckedCopies(listOf(first, second)))
+
+        assertEquals(setOf(2L, 5L), deleted)
+        assertEquals(setOf("first-3.flac", "second-4.flac"), musicDir.list().orEmpty().toSet())
+    }
+
+    @Test
+    fun `a marked copy replaced between two deletes is kept`() = runTest {
+        val copies = givenCopies("copy", ids = 1L..3L)
+        coEvery { trackDao.deleteById(2L) } answers { File(copies.last().path).writeText("another recording") }
+
+        assertEquals(setOf(2L), deletion.delete(listOf(2L, 3L), CheckedCopies(listOf(copies))))
+
+        assertTrue(File(copies.last().path).exists())
+    }
+
+    @Test
+    fun `a checked copy that moved is kept at its new path`() = runTest {
+        val copies = givenCopies("copy", ids = 1L..2L)
+        val moved = File(musicDir, "moved.flac")
+        check(File(copies.last().path).renameTo(moved))
+        coEvery { trackDao.getTrackById(2L) } returns row(moved).copy(id = 2L)
+
+        assertTrue(deletion.delete(listOf(2L), CheckedCopies(listOf(copies))).isEmpty())
+
+        assertTrue(moved.exists())
     }
 
     @Test
@@ -132,6 +177,14 @@ class TrackDeletionTest {
 
         coVerify(exactly = 1) { trackDao.deleteById(TRACK_ID) }
     }
+
+    private fun givenCopies(name: String, ids: LongRange): List<CheckedCopy> = ids.map { id ->
+        val file = File(musicDir, "$name-$id.flac").also { it.writeText(name) }
+        coEvery { trackDao.getTrackById(id) } returns row(file).copy(id = id)
+        checked(id, file)
+    }
+
+    private fun checked(trackId: Long, file: File) = CheckedCopy(trackId, file.absolutePath, FileVersion.of(file))
 
     private fun row(file: File) = TrackEntity(
         id = TRACK_ID,

@@ -14,7 +14,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.composables.icons.lucide.R as Lucide
 import dev.loklifay.kitsu.R
 import dev.loklifay.kitsu.domain.model.Track
-import dev.loklifay.kitsu.domain.service.FileVersion
+import dev.loklifay.kitsu.domain.service.CheckedCopies
 import dev.loklifay.kitsu.ui.components.common.DialogAction
 import dev.loklifay.kitsu.ui.components.common.DialogMessage
 import dev.loklifay.kitsu.ui.components.common.KitsuDialog
@@ -24,25 +24,22 @@ import dev.loklifay.kitsu.ui.components.common.lucide
 import dev.loklifay.kitsu.ui.viewmodels.TrackDeleteEvent
 import dev.loklifay.kitsu.ui.viewmodels.TrackDeleteViewModel
 
-/**
- * Deletes tracks' files; supplied by [TrackDeleterHost]. [unchanged] are files whose state the delete
- * depends on, as `TrackDeletion.delete` takes them.
- */
+/** Deletes tracks' files; supplied by [TrackDeleterHost]. [CheckedCopies] are passed to `TrackDeletion.delete`. */
 interface TrackDeleter {
     /** True when no system dialog asks first, so the caller shows its own confirmation before [delete]. */
     val confirmsInApp: Boolean
 
-    fun delete(tracks: List<Track>, unchanged: Map<String, FileVersion>)
+    fun delete(tracks: List<Track>, checked: CheckedCopies)
 }
 
-fun TrackDeleter.delete(tracks: List<Track>) = delete(tracks, emptyMap())
+fun TrackDeleter.delete(tracks: List<Track>) = delete(tracks, CheckedCopies())
 
 operator fun TrackDeleter.invoke(track: Track) = delete(listOf(track))
 
 val LocalTrackDeleter = staticCompositionLocalOf<TrackDeleter> {
     object : TrackDeleter {
         override val confirmsInApp = false
-        override fun delete(tracks: List<Track>, unchanged: Map<String, FileVersion>) = Unit
+        override fun delete(tracks: List<Track>, checked: CheckedCopies) = Unit
     }
 }
 
@@ -53,8 +50,7 @@ fun TrackDeleterHost(viewModel: TrackDeleteViewModel = hiltViewModel(), content:
     val deleter = remember(viewModel) {
         object : TrackDeleter {
             override val confirmsInApp get() = viewModel.confirmsInApp
-            override fun delete(tracks: List<Track>, unchanged: Map<String, FileVersion>) =
-                viewModel.delete(tracks, unchanged)
+            override fun delete(tracks: List<Track>, checked: CheckedCopies) = viewModel.delete(tracks, checked)
         }
     }
     LaunchedEffect(viewModel) {
