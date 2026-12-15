@@ -18,6 +18,7 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
 import java.io.File
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -30,6 +31,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -46,6 +48,7 @@ class TagEditRowWriteTest {
     private lateinit var databaseFile: File
     private lateinit var database: KitsuDatabase
     private lateinit var service: TagEditorService
+    private lateinit var resolver: ContentResolver
     private val fileTagWriter = mockk<FileTagWriter>()
     private val cueTagWriter = mockk<CueTagWriter>(relaxed = true)
     private val fileMutations = FileMutations()
@@ -63,7 +66,7 @@ class TagEditRowWriteTest {
             databaseFile.absolutePath,
         ).build()
 
-        val resolver = mockk<ContentResolver> {
+        resolver = mockk<ContentResolver> {
             every { query(any(), any(), any(), any(), any()) } answers {
                 MatrixCursor(arrayOf(MediaStore.Audio.Media._ID)).apply { addRow(arrayOf<Any>(1L)) }
             }
@@ -107,6 +110,7 @@ class TagEditRowWriteTest {
     fun tearDown() {
         database.close()
         databaseFile.delete()
+        musicDir.listFiles().orEmpty().forEach { it.setWritable(true) }
         musicDir.deleteRecursively()
     }
 
@@ -232,6 +236,33 @@ class TagEditRowWriteTest {
     }
 
     @Test
+    fun `a batch with a file that needs consent writes nothing before it`() = runTest {
+        val writable = givenTrack(1)
+        val refused = givenTrack(2)
+        givenConsentNeededFor(refused)
+
+        val result = service.batchUpdate(listOf(writable.id, refused.id), TrackMetadataUpdate(artist = "One Artist"))
+
+        assertEquals(1, (result as BatchTagEditResult.NeedsConsent).uris.size)
+        coVerify(exactly = 0) { fileTagWriter.write(any(), any(), any(), any(), any()) }
+        coVerify(exactly = 0) { cueTagWriter.write(any(), any()) }
+        verify(exactly = 0) { resolver.update(any(), any(), any(), any()) }
+        verify(exactly = 0) { resolver.openFileDescriptor(any(), match { it != "rw" }) }
+        assertEquals(writable.artist, database.trackDao().getTrackById(writable.id)?.artist)
+    }
+
+    @Test
+    fun `an edit of the cover alone asks for the consent it needs`() = runTest {
+        val track = givenTrack(1)
+        givenConsentNeededFor(track)
+
+        val result = service.updateMetadata(track.id, opened = null, TrackMetadataUpdate(), removeArtwork = true)
+
+        assertTrue(result is TagEditResult.NeedsConsent)
+        coVerify(exactly = 0) { fileTagWriter.write(any(), any(), any(), any(), any()) }
+    }
+
+    @Test
     fun `a cleared album goes back to no album, as a scan stores a missing tag`() = runTest {
         val track = givenTrack(1)
         database.trackDao().update(track.copy(album = "Record", genre = "Rock"))
@@ -293,6 +324,11 @@ class TagEditRowWriteTest {
             dateModified = 0L,
         )
         return track.copy(id = database.trackDao().insert(track))
+    }
+
+    private fun givenConsentNeededFor(track: TrackEntity) {
+        check(File(track.filePath).setWritable(false))
+        every { resolver.openFileDescriptor(any(), "rw") } throws SecurityException("consent first")
     }
 
     /** What a Wi-Fi rename does: the file and its row move together, the file's version stays. */

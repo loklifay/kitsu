@@ -40,6 +40,7 @@ import dev.loklifay.kitsu.util.audioContentUriOf
 import dev.loklifay.kitsu.util.decodeSampledBitmap
 import dev.loklifay.kitsu.util.encodeScaled
 import dev.loklifay.kitsu.util.musicBrainzQuery
+import dev.loklifay.kitsu.util.needsWriteConsent
 import dev.loklifay.kitsu.util.withMetadataRetriever
 import java.io.File
 import java.io.IOException
@@ -209,7 +210,7 @@ class TagEditorService @Inject constructor(
 
     /**
      * Writes one track's tags to the index, then the container; the row is left to [applyToLibrary].
-     * The index write goes first: on Android 11+ it is the cheap way to learn that consent is needed.
+     * Consent is probed first, as a cover edit makes no index write that could be refused.
      */
     // MediaMetadataRetriever and the resolver throw unchecked; the edit reports failure instead.
     @Suppress("TooGenericExceptionCaught")
@@ -224,6 +225,7 @@ class TagEditorService @Inject constructor(
         val values = updates.toIndexValues()
         when {
             mediaUri == null -> TagWrite.Stopped(TagEditFailure.NOT_INDEXED)
+            context.needsWriteConsent(File(filePath), mediaUri) -> TagWrite.NeedsConsent(mediaUri)
             values.size() > 0 && !writeIndexValues(mediaUri, values) -> TagWrite.NeedsConsent(mediaUri)
             else -> writeFile(trackId, filePath, mediaUri, updates, artwork, removeArtwork)
         }
@@ -324,12 +326,14 @@ class TagEditorService @Inject constructor(
     }
 
     /**
-     * A refused batch returns one [BatchTagEditResult.NeedsConsent] for all refused files; re-run after
-     * consent. Cue tracks are edited in their sheets, one write per sheet.
+     * Writes nothing while any file needs consent; [BatchTagEditResult.NeedsConsent] names them all.
+     * Cue tracks are edited in their sheets, one write per sheet.
      */
     suspend fun batchUpdate(trackIds: List<Long>, updates: TrackMetadataUpdate): BatchTagEditResult =
         withContext(Dispatchers.IO) {
             val (cueTracks, fileTracks) = tracksOf(trackIds).partition { it.cueTrack > 0 }
+            val unconsented = urisNeedingConsent(cueTracks, fileTracks)
+            if (unconsented.isNotEmpty()) return@withContext BatchTagEditResult.NeedsConsent(unconsented)
             val held = ArrayList<HeldWrites>()
             var pending = fileTracks
             var attempts = 0
@@ -349,6 +353,12 @@ class TagEditorService @Inject constructor(
                 total = fileTracks.size + cueTracks.size,
             )
         }
+
+    /** A sheet beside its image needs no consent; one embedded in the image takes the image's. */
+    private fun urisNeedingConsent(cueTracks: List<TrackEntity>, fileTracks: List<TrackEntity>): List<Uri> =
+        (fileTracks + cueTracks.filter { it.cueSheet == it.filePath }).map { it.filePath }.distinct()
+            .filterNot { File(it).canWrite() }
+            .mapNotNull { path -> findMediaStoreUri(path)?.takeIf { context.needsWriteConsent(File(path), it) } }
 
     /**
      * A file is held from its write until its row is stored, as a single edit holds it, a few at a time.

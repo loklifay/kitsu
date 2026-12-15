@@ -29,6 +29,7 @@ import dev.loklifay.kitsu.util.appMusicFolder
 import dev.loklifay.kitsu.util.audioContentUriOf
 import dev.loklifay.kitsu.util.audioMimeTypeOf
 import dev.loklifay.kitsu.util.insertPending
+import dev.loklifay.kitsu.util.needsWriteConsent
 import dev.loklifay.kitsu.util.newShareFolder
 import dev.loklifay.kitsu.util.pathOfContentUri
 import dev.loklifay.kitsu.util.selectFirstAudioTrack
@@ -183,7 +184,7 @@ class AudioTrimmer @Inject constructor(
 
             replacing && engine == Engine.REENCODE -> TrimResult.Failed(TrimFailure.REPLACE_NEEDS_LOSSLESS)
 
-            replacing && !source.canWrite() -> mediaUri?.takeIf(::needsWriteConsent)?.let {
+            replacing -> mediaUri?.takeIf { context.needsWriteConsent(source, it) }?.let {
                 TrimResult.NeedsConsent(it)
             }
 
@@ -288,14 +289,6 @@ class AudioTrimmer @Inject constructor(
     } catch (e: Exception) {
         KitsuLog.e(TAG, "Trimming ${source.name} failed", e, category = ErrorCategory.FILE_SYSTEM)
         TrimResult.Failed(TrimFailure.WRITE_FAILED)
-    }
-
-    private fun needsWriteConsent(uri: Uri): Boolean = try {
-        context.contentResolver.openFileDescriptor(uri, "rw")?.close()
-        false
-    } catch (e: SecurityException) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) throw e
-        true
     }
 
     /** Through [FileReplacer], which never leaves the source half written; it throws when it could not. */

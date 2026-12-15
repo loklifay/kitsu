@@ -3,7 +3,6 @@ package dev.loklifay.kitsu.domain.service
 import android.content.Context
 import android.media.MediaScannerConnection
 import android.net.Uri
-import android.os.Build
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dev.loklifay.kitsu.data.LibraryGraphWriter
 import dev.loklifay.kitsu.data.datastore.UserPreferencesRepository
@@ -31,6 +30,7 @@ import dev.loklifay.kitsu.domain.service.tags.ReplayGainTagKeys
 import dev.loklifay.kitsu.domain.service.tags.ReplayGainTagKeys.TRACK_PREFIX
 import dev.loklifay.kitsu.util.KitsuLog
 import dev.loklifay.kitsu.util.audioContentUriOf
+import dev.loklifay.kitsu.util.needsWriteConsent
 import dev.loklifay.kitsu.util.readCapped
 import java.io.File
 import java.io.IOException
@@ -236,25 +236,12 @@ class CueTagWriter @Inject constructor(
 
         override suspend fun write(text: String): SheetWrite {
             val mediaUri = context.audioContentUriOf(image)
-            if (mediaUri != null && !File(image).canWrite() && !canWriteThrough(mediaUri)) {
+            if (mediaUri != null && context.needsWriteConsent(File(image), mediaUri)) {
                 return SheetWrite.NeedsConsent(mediaUri)
             }
             val written = fileTagWriter.writeCueSheet(image, mediaUri, text)
             MediaScannerConnection.scanFile(context, arrayOf(image), null, null)
             return if (written is FileTagWriteResult.Written) SheetWrite.Done else SheetWrite.Failed
-        }
-    }
-
-    /** Android 11+ refuses a write to another app's media until the user consents; opening is the cheap way to ask. */
-    private fun canWriteThrough(uri: Uri): Boolean {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return true
-        return try {
-            context.contentResolver.openFileDescriptor(uri, "rw")?.close()
-            true
-        } catch (_: SecurityException) {
-            false
-        } catch (_: IOException) {
-            true
         }
     }
 

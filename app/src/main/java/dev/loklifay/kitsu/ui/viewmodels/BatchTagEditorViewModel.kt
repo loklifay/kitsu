@@ -42,10 +42,16 @@ class BatchTagEditorViewModel @Inject constructor(
                 consent.ask(ConsentKind.WRITE, first.uris).allGranted -> tagEditorService.batchUpdate(trackIds, updates)
                 else -> null
             }
-            if (outcome is BatchTagEditResult.NeedsConsent) {
-                KitsuLog.w(TAG, "${outcome.uris.size} files still refused the write after consent")
+            _result.value = when (outcome) {
+                is BatchTagEditResult.Applied -> outcome
+
+                is BatchTagEditResult.NeedsConsent -> {
+                    KitsuLog.w(TAG, "${outcome.uris.size} files still refused the write after consent")
+                    BatchTagEditResult.Applied(succeeded = 0, total = trackIds.size)
+                }
+
+                null -> null
             }
-            _result.value = outcome as? BatchTagEditResult.Applied
             _running.value = false
         }
     }

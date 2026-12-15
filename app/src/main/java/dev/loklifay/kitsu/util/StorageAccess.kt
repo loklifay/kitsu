@@ -10,6 +10,7 @@ import android.provider.MediaStore
 import androidx.core.content.ContextCompat
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
+import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -45,6 +46,22 @@ fun Context.audioContentUriOf(filePath: String): Uri? {
         }
     }
     return null
+}
+
+/**
+ * True when Android 11+ requires consent to rewrite [file] through [mediaUri].
+ * The probe opens the file without truncating it.
+ */
+fun Context.needsWriteConsent(file: File, mediaUri: Uri): Boolean {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || file.canWrite()) return false
+    return try {
+        contentResolver.openFileDescriptor(mediaUri, "rw")?.close()
+        false
+    } catch (_: SecurityException) {
+        true
+    } catch (_: IOException) {
+        false
+    }
 }
 
 /** What decides how a file is deleted, held so the decision can be tested off the device. */
