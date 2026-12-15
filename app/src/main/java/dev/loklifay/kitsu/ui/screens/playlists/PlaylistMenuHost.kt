@@ -44,6 +44,8 @@ fun PlaylistMenuHost(
     onEditRules: (Long) -> Unit,
     onDelete: () -> Unit = {},
     onGoToPlaying: (() -> Unit)? = null,
+    /** The list on screen, in its order; an open playlist plays, exports and copies it. */
+    shownIds: LongArray? = null,
     viewModel: PlaylistViewModel = hiltViewModel(),
 ) {
     val resources = LocalResources.current
@@ -55,12 +57,18 @@ fun PlaylistMenuHost(
     var exportChoice by remember { mutableStateOf<Playlist?>(null) }
     // Saved: the process may die while the system file picker is in front. The launcher names the format.
     var exportingId by rememberSaveable { mutableStateOf<Long?>(null) }
+    // Not saved: a long list exceeds the Bundle limit.
+    var exportingIds by remember { mutableStateOf<LongArray?>(null) }
 
     val exportLaunchers = PlaylistFormat.entries.associateWith { format ->
         rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(format.mimeType)) { uri: Uri? ->
             val playlistId = exportingId
             exportingId = null
-            if (uri != null && playlistId != null) viewModel.exportById(playlistId, uri, format)
+            if (uri != null &&
+                playlistId != null
+            ) {
+                viewModel.exportById(playlistId, uri, format, exportingIds ?: shownIds)
+            }
         }
     }
 
@@ -70,7 +78,7 @@ fun PlaylistMenuHost(
             collectionActions.performOnIds(
                 action = collectionAction,
                 source = playlist.playbackSource(),
-                loadIds = { viewModel.idsOf(playlist) },
+                loadIds = { shownIds ?: viewModel.idsOf(playlist) },
             )
         }
         when (action) {
@@ -157,12 +165,10 @@ fun PlaylistMenuHost(
     cover?.let { playlist ->
         PlaylistCoverSheet(
             playlist = playlist,
-            onLoadArtwork = { target, onLoaded ->
-                viewModel.withTracks(target) { tracks -> onLoaded(tracks.mapNotNull { it.artworkUri }.distinct()) }
-            },
+            onLoadArtwork = viewModel::coverChoices,
             onPickFromTrack = { uri -> viewModel.setCoverFromTrackArt(playlist.id, uri) },
             onPickFromGallery = { uri -> viewModel.setCoverFromGallery(playlist.id, uri) },
-            onGenerateMosaic = { viewModel.generateMosaicCover(playlist) },
+            onGenerateMosaic = { viewModel.generateMosaicCover(playlist.id) },
             onReset = { viewModel.resetCover(playlist.id) },
             onDismiss = { cover = null },
         )
@@ -191,7 +197,7 @@ fun PlaylistMenuHost(
             onDismiss = { converting = null },
             onConfirm = { name ->
                 converting = null
-                viewModel.convertSmartToRegular(playlist.id, name)
+                viewModel.convertSmartToRegular(playlist.id, name, shownIds)
             },
         )
     }
@@ -200,6 +206,7 @@ fun PlaylistMenuHost(
         PlaylistExportFormatSheet(
             onSelect = { format ->
                 exportingId = playlist.id
+                exportingIds = shownIds
                 exportLaunchers.getValue(format).launch("${playlist.name}.${format.extension}")
             },
             onDismiss = { exportChoice = null },
@@ -213,17 +220,16 @@ private class PlaylistEdit(val opened: Playlist, val draft: PlaylistDraft)
 @Composable
 fun PlaylistCoverSheet(
     playlist: Playlist,
-    onLoadArtwork: (Playlist, (List<String>) -> Unit) -> Unit,
+    onLoadArtwork: suspend (playlistId: Long) -> List<String>,
     onPickFromTrack: (String) -> Unit,
     onPickFromGallery: (Uri) -> Unit,
     onGenerateMosaic: () -> Unit,
     onReset: () -> Unit,
     onDismiss: () -> Unit,
-    trackArtwork: List<String> = emptyList(),
 ) {
-    var artworks by remember(playlist.id) { mutableStateOf(trackArtwork) }
+    var artworks by remember(playlist.id) { mutableStateOf(emptyList<String>()) }
     val loadArtwork by rememberUpdatedState(onLoadArtwork)
-    LaunchedEffect(playlist.id) { loadArtwork(playlist) { artworks = it } }
+    LaunchedEffect(playlist.id) { artworks = loadArtwork(playlist.id) }
     CoverPickerSheet(
         trackArtworkUris = artworks,
         currentCoverUri = playlist.coverUri,

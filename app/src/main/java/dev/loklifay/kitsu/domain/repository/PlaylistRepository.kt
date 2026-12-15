@@ -23,8 +23,8 @@ interface PlaylistRepository {
     /** The playlists that already hold every one of [trackIds]; empty for an empty selection. */
     suspend fun playlistIdsContainingAll(trackIds: Collection<Long>): Set<Long>
 
-    /** The covers a generated mosaic of a regular playlist draws, in its order. */
-    suspend fun mosaicArtworkOf(playlistId: Long): List<String>
+    /** The first [limit] distinct covers of a playlist's stored entries, in their order. */
+    suspend fun artworkOf(playlistId: Long, limit: Int): List<String>
 
     /** Up to four artwork URIs per playlist, for the auto mosaic shown without a custom cover. */
     fun observePlaylistArtwork(): Flow<Map<Long, List<String>>>
@@ -89,7 +89,9 @@ interface PlaylistRepository {
 
     /** The rules' result as ids, in the rules' order; its rows are never read. */
     suspend fun evaluateSmartPlaylistIds(ruleGroup: SmartPlaylistRuleGroup): List<Long>
-    suspend fun convertSmartToRegular(playlistId: Long, name: String): Long
+
+    /** Copies a smart playlist into a regular one with [trackIds], or with the result of its rules when null. */
+    suspend fun convertSmartToRegular(playlistId: Long, name: String, trackIds: List<Long>? = null): Long
 
     /** Re-evaluates the rules and stores the result, so the playlist has real rows everywhere. */
     suspend fun refreshSmartPlaylist(playlistId: Long): List<Long>

@@ -68,8 +68,8 @@ class PlaylistRepositoryImpl @Inject constructor(
         return holding.orEmpty()
     }
 
-    override suspend fun mosaicArtworkOf(playlistId: Long): List<String> =
-        playlistDao.getMosaicArtwork(playlistId, MOSAIC_TILES)
+    override suspend fun artworkOf(playlistId: Long, limit: Int): List<String> =
+        playlistDao.getMosaicArtwork(playlistId, limit)
 
     override fun observePlaylistArtwork(): Flow<Map<Long, List<String>>> = playlistDao.observePlaylistArtwork()
         .map { rows ->
@@ -341,10 +341,10 @@ class PlaylistRepositoryImpl @Inject constructor(
         return buildSmartQuery(ruleGroup, System.currentTimeMillis(), composers, columns)
     }
 
-    override suspend fun convertSmartToRegular(playlistId: Long, name: String): Long {
+    override suspend fun convertSmartToRegular(playlistId: Long, name: String, trackIds: List<Long>?): Long {
         val source = playlistDao.getByIdOnce(playlistId) ?: return -1
         val ruleGroup = source.smartRules?.let(SmartRulesJson::decode) ?: return -1
-        val trackIds = evaluateSmartPlaylistIds(ruleGroup)
+        val content = trackIds ?: evaluateSmartPlaylistIds(ruleGroup)
         return transactions.inTransaction {
             val newId = playlistDao.insert(
                 PlaylistEntity(
@@ -355,7 +355,7 @@ class PlaylistRepositoryImpl @Inject constructor(
                     sortMode = source.sortMode,
                 ),
             )
-            insertAt(newId, trackIds, firstPosition = 0)
+            insertAt(newId, content, firstPosition = 0)
             playlistDao.refreshCounts(newId)
             newId
         }

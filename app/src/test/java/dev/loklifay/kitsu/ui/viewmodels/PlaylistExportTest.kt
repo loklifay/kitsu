@@ -8,6 +8,7 @@ import dev.loklifay.kitsu.domain.model.RuleSortField
 import dev.loklifay.kitsu.domain.model.SmartPlaylistRuleGroup
 import dev.loklifay.kitsu.domain.model.Track
 import dev.loklifay.kitsu.domain.repository.PlaylistRepository
+import dev.loklifay.kitsu.domain.repository.TrackRepository
 import dev.loklifay.kitsu.domain.service.PlaylistExportService
 import dev.loklifay.kitsu.domain.service.PlaylistFormat
 import io.mockk.coEvery
@@ -32,6 +33,7 @@ class PlaylistExportTest {
 
     private val dispatcher = StandardTestDispatcher()
     private val playlists = mockk<PlaylistRepository>(relaxed = true)
+    private val tracks = mockk<TrackRepository>(relaxed = true)
     private val exportService = mockk<PlaylistExportService>(relaxed = true)
     private val uri = mockk<Uri>()
 
@@ -47,7 +49,7 @@ class PlaylistExportTest {
 
     private fun viewModel() = PlaylistViewModel(
         playlistRepository = playlists,
-        trackRepository = mockk(relaxed = true),
+        trackRepository = tracks,
         preferencesRepository = mockk(relaxed = true),
         exportService = exportService,
         coverService = mockk(relaxed = true),
@@ -74,6 +76,25 @@ class PlaylistExportTest {
             assertEquals(PlaylistEvent.ExportSuccess, awaitItem())
         }
         coVerify(exactly = 1) { exportService.exportTracks(tracks, uri, PlaylistFormat.M3U8) }
+    }
+
+    @Test
+    fun `an open playlist is exported as the list on screen`() = runTest(dispatcher) {
+        val shown = listOf(3L, 1L, 3L)
+        val rows = listOf(1L, 3L).map { id -> mockk<Track> { every { this@mockk.id } returns id } }
+        every { playlists.getById(7L) } returns flowOf(Playlist(id = 7L, name = "Smart", isSmart = true))
+        coEvery { tracks.getByIds(shown) } returns rows
+        val playlistViewModel = viewModel()
+
+        playlistViewModel.events.test {
+            playlistViewModel.exportById(7L, uri, PlaylistFormat.M3U8, shown.toLongArray())
+
+            assertEquals(PlaylistEvent.ExportSuccess, awaitItem())
+        }
+        coVerify(exactly = 1) {
+            exportService.exportTracks(listOf(rows[1], rows[0], rows[1]), uri, PlaylistFormat.M3U8)
+        }
+        coVerify(exactly = 0) { playlists.evaluateSmartPlaylist(any()) }
     }
 
     @Test

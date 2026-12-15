@@ -16,6 +16,7 @@ import dev.loklifay.kitsu.domain.model.Playlist
 import dev.loklifay.kitsu.domain.model.SystemPlaylistCounts
 import dev.loklifay.kitsu.domain.model.Track
 import dev.loklifay.kitsu.domain.model.TrackOrder
+import dev.loklifay.kitsu.domain.model.inIdOrder
 import dev.loklifay.kitsu.domain.model.knownStats
 import dev.loklifay.kitsu.domain.repository.PlaylistRepository
 import dev.loklifay.kitsu.domain.repository.TrackOrderRepository
@@ -333,21 +334,14 @@ class PlaylistViewModel @Inject constructor(
         }
     }
 
-    fun withTracks(playlist: Playlist, action: (List<Track>) -> Unit) {
-        viewModelScope.launch { action(resolveTracks(playlist)) }
-    }
+    /** Covers offered for the playlist; a smart playlist's come from its stored result. */
+    suspend fun coverChoices(playlistId: Long): List<String> = playlistRepository.artworkOf(playlistId, COVER_CHOICES)
 
     /** For a menu that plays or queues the whole playlist: a smart playlist's rules are run for ids alone. */
     suspend fun idsOf(playlist: Playlist): LongArray = if (playlist.isSmart) {
         playlist.smartRules?.let { playlistRepository.evaluateSmartPlaylistIds(it) }.orEmpty().toLongArray()
     } else {
         playlistRepository.getVisibleTrackIds(playlist.id).toLongArray()
-    }
-
-    private suspend fun resolveTracks(playlist: Playlist): List<Track> = if (playlist.isSmart) {
-        playlist.smartRules?.let { playlistRepository.evaluateSmartPlaylist(it) }.orEmpty()
-    } else {
-        playlistRepository.getTracksForPlaylist(playlist.id).first()
     }
 
     fun setCoverFromGallery(playlistId: Long, uri: Uri) {
@@ -364,16 +358,10 @@ class PlaylistViewModel @Inject constructor(
         }
     }
 
-    /** Smart playlists have no stored rows, so their artwork comes from evaluating the rules. */
-    fun generateMosaicCover(playlist: Playlist) {
+    fun generateMosaicCover(playlistId: Long) {
         viewModelScope.launch {
-            // A smart playlist's tracks are computed anyway; a regular one is never read whole for four covers.
-            val artworks = if (playlist.isSmart) {
-                resolveTracks(playlist).mapNotNull { it.artworkUri }.distinct()
-            } else {
-                playlistRepository.mosaicArtworkOf(playlist.id)
-            }
-            val result = coverService.generateMosaic(artworks, playlist.id)
+            val artworks = playlistRepository.artworkOf(playlistId, MOSAIC_TILES)
+            val result = coverService.generateMosaic(artworks, playlistId)
             _events.emit(if (result != null) PlaylistEvent.CoverUpdated else PlaylistEvent.CoverFailed)
         }
     }
@@ -390,9 +378,10 @@ class PlaylistViewModel @Inject constructor(
         viewModelScope.launch { playlistRepository.refreshSmartPlaylist(playlistId) }
     }
 
-    fun convertSmartToRegular(playlistId: Long, name: String) {
+    /** [shownIds] is the list on screen; when null, the rules are run. */
+    fun convertSmartToRegular(playlistId: Long, name: String, shownIds: LongArray? = null) {
         viewModelScope.launch {
-            val newId = playlistRepository.convertSmartToRegular(playlistId, name)
+            val newId = playlistRepository.convertSmartToRegular(playlistId, name, shownIds?.asList())
             if (newId > 0) {
                 _events.emit(PlaylistEvent.Converted(newId, name))
             } else {
@@ -425,18 +414,22 @@ class PlaylistViewModel @Inject constructor(
         }
     }
 
-    /** Reads the playlist as it is now: the request may come back after the process was restarted. */
-    fun exportById(playlistId: Long, uri: Uri, format: PlaylistFormat) {
+    /** Exports [shownIds], the list on screen, or the current playlist when null, as after a process restart. */
+    fun exportById(playlistId: Long, uri: Uri, format: PlaylistFormat, shownIds: LongArray? = null) {
         viewModelScope.launch {
             val playlist = playlistRepository.getById(playlistId).first()
             if (playlist == null) {
                 _events.emit(PlaylistEvent.Error(R.string.playlist_export_missing))
                 return@launch
             }
-            val smartTracks = if (playlist.isSmart) resolveTracks(playlist) else null
+            val tracks = when {
+                shownIds != null -> shownIds.asList().let { trackRepository.getByIds(it).inIdOrder(it) }
+                playlist.isSmart -> playlist.smartRules?.let { playlistRepository.evaluateSmartPlaylist(it) }.orEmpty()
+                else -> null
+            }
             val written = userFile("PlaylistViewModel", "Playlist export") {
-                if (smartTracks != null) {
-                    exportService.exportTracks(smartTracks, uri, format)
+                if (tracks != null) {
+                    exportService.exportTracks(tracks, uri, format)
                 } else {
                     exportService.exportPlaylist(playlist.id, uri, format)
                 }
@@ -486,5 +479,7 @@ sealed interface PlaylistEvent {
 }
 
 private const val EVENT_BUFFER = 8
+private const val MOSAIC_TILES = 4
+private const val COVER_CHOICES = 20
 private const val TOP_OF_PERIOD_LIMIT = 100
 private const val STOP_TIMEOUT_MS = 5000L

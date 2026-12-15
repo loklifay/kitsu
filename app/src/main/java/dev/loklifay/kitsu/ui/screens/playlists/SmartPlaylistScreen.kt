@@ -157,6 +157,7 @@ fun SmartPlaylistScreen(
         onEditRules = onNavigateToEditor,
         onDelete = onNavigateBack,
         onGoToPlaying = goToPlaying.takeIf { currentIndex >= 0 },
+        shownIds = order?.ids,
     )
 }
 

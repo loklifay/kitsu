@@ -28,10 +28,7 @@ class PlaylistExportService @Inject constructor(
         exportTracks(playlistRepository.getTracksForPlaylist(playlistId).first(), uri, format)
     }
 
-    /**
-     * For smart playlists, whose contents are computed. Written line by line: a whole-library list is never
-     * built as one string.
-     */
+    /** For a list that differs from the stored playlist. Written line by line, as it can hold the whole library. */
     suspend fun exportTracks(tracks: List<Track>, uri: Uri, format: PlaylistFormat) = withContext(Dispatchers.IO) {
         val stream = context.contentResolver.requireOutputStream(uri)
         // UTF-8: the Latin-1 default of .m3u/.pls cannot hold Cyrillic. The importer tries UTF-8 first.

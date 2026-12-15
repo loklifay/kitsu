@@ -47,6 +47,19 @@ class SmartPlaylistCacheTest {
     }
 
     @Test
+    fun `a copy of the list on screen takes its tracks without running the rules again`() = runTest {
+        coEvery { dao.getByIdOnce(1) } returns smartPlaylist(1, rockRules)
+        coEvery { dao.insert(any()) } returns 2L
+        val entries = slot<List<PlaylistTrackEntity>>()
+
+        repository.convertSmartToRegular(1, "Copy", listOf(11L, 10L))
+
+        coVerify { dao.addTracksToPlaylist(capture(entries)) }
+        assertEquals(listOf(11L, 10L), entries.captured.map { it.trackId })
+        coVerify(exactly = 0) { dao.querySmartIds(any()) }
+    }
+
+    @Test
     fun `a track deleted after the rules were evaluated is left out of the stored result`() = runTest {
         coEvery { dao.getByIdOnce(1) } returns smartPlaylist(1, rockRules)
         coEvery { dao.querySmartIds(any()) } returns listOf(12L, 10L, 11L)

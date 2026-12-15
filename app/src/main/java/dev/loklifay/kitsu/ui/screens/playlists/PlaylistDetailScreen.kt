@@ -505,6 +505,7 @@ fun PlaylistDetailScreen(
         onEditRules = {},
         onDelete = onNavigateBack,
         onGoToPlaying = goToPlaying.takeIf { currentIndex >= 0 },
+        shownIds = order?.ids,
     )
 
     if (showSortMenu) {

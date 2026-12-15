@@ -111,8 +111,7 @@ fun CoverPickerSheet(
                 }
             }
 
-            val choices = trackArtworkUris.distinct().take(TRACK_ART_LIMIT)
-            if (currentCoverUri != null || choices.isNotEmpty()) {
+            if (currentCoverUri != null || trackArtworkUris.isNotEmpty()) {
                 GroupLabel(stringResource(R.string.cover_from_tracks))
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(TILE_GAP),
@@ -123,7 +122,7 @@ fun CoverPickerSheet(
                     currentCoverUri?.let { uri ->
                         CoverTile(uri = uri, current = true, onClick = onDismiss, modifier = Modifier.weight(1f))
                     }
-                    choices.forEach { uri ->
+                    trackArtworkUris.forEach { uri ->
                         CoverTile(
                             uri = uri,
                             current = false,
@@ -132,7 +131,7 @@ fun CoverPickerSheet(
                         )
                     }
                     // Keeps the last row's tiles the same size as the full rows.
-                    val filled = choices.size + if (currentCoverUri != null) 1 else 0
+                    val filled = trackArtworkUris.size + if (currentCoverUri != null) 1 else 0
                     repeat((TILES_PER_ROW - filled % TILES_PER_ROW) % TILES_PER_ROW) {
                         Box(modifier = Modifier.weight(1f))
                     }
@@ -181,6 +180,5 @@ private fun CoverTile(uri: String, current: Boolean, onClick: () -> Unit, modifi
     }
 }
 
-private const val TRACK_ART_LIMIT = 20
 private const val TILES_PER_ROW = 4
 private val TILE_GAP = 8.dp

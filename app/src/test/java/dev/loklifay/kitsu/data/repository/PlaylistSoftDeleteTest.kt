@@ -168,6 +168,20 @@ class PlaylistSoftDeleteTest {
         assertEquals(updatedAt, playlist?.updatedAt)
     }
 
+    @Test
+    fun `a mosaic follows the first entries left, whatever positions they hold`() = runTest {
+        database.trackDao().insertAll((4L..12L).map(::track) + track(13).copy(artworkUri = null))
+        val id = repository.createWithEntries("Road trip", listOf(13L) + (1L..12L))
+        val entries = database.playlistDao().getAllEntries(id)
+
+        repository.removeEntries(id, entries.subList(1, 9).map { it.id })
+        database.trackDao().setHidden(listOf(9L), true)
+
+        val covers = (10L..12L).map { "file:///covers/$it.jpg" }
+        assertEquals(mapOf(id to covers), repository.observePlaylistArtwork().first())
+        assertEquals(covers.take(2), repository.artworkOf(id, limit = 2))
+    }
+
     private fun track(id: Long) = TrackEntity(
         id = id,
         title = "Track $id",
