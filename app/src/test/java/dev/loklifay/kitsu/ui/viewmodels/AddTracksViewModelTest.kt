@@ -102,16 +102,36 @@ class AddTracksViewModelTest {
     }
 
     @Test
-    fun `tracks already in the playlist are still reported as the picked count`() = runTest(dispatcher) {
+    fun `tracks that left the library before the write are not counted and offer no undo`() = runTest(dispatcher) {
         coEvery { playlists.addTracksToPlaylist(PLAYLIST_ID, listOf(1L, 2L)) } returns emptyList()
+        val adding = picked(backgroundScope)
+        var reported: Pair<Int, (() -> Unit)?>? = null
+
+        adding.addSelected(PLAYLIST_ID) { count, undo -> reported = count to undo }
+        testScheduler.runCurrent()
+
+        assertEquals(0 to null, reported)
+        assertTrue(adding.selected.value.isEmpty())
+    }
+
+    @Test
+    fun `tracks picked during the write stay selected`() = runTest(dispatcher) {
+        val stored = CompletableDeferred<Unit>()
+        coEvery { playlists.addTracksToPlaylist(PLAYLIST_ID, listOf(1L, 2L)) } coAnswers {
+            stored.await()
+            listOf(100L, 101L)
+        }
         val adding = picked(backgroundScope)
         var reported = -1
 
         adding.addSelected(PLAYLIST_ID) { count, _ -> reported = count }
         testScheduler.runCurrent()
+        adding.toggle(3L)
+        stored.complete(Unit)
+        testScheduler.runCurrent()
 
         assertEquals(2, reported)
-        assertTrue(adding.selected.value.isEmpty())
+        assertEquals(setOf(3L), adding.selected.value)
     }
 
     private companion object {

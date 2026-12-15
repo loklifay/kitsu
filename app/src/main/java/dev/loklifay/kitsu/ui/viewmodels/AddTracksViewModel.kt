@@ -160,22 +160,29 @@ class AddTracksViewModel @Inject constructor(
     }
 
     private val submission = SingleSubmission()
+    val adding: StateFlow<Boolean> = submission.busy
 
     /**
-     * Adds the picked tracks on the application scope; [onDone] gets their count and an undo that removes exactly
-     * those entries. The submission stays busy until the write finished.
+     * Runs on the application scope. Tracks picked during the write stay selected.
+     * [onDone] gets the number added and an undo of exactly those entries, null when there are none.
      */
-    fun addSelected(playlistId: Long, onDone: (count: Int, undo: () -> Unit) -> Unit) {
+    fun addSelected(playlistId: Long, onDone: (count: Int, undo: (() -> Unit)?) -> Unit) {
         val ids = _selected.value.toList()
         if (ids.isEmpty()) return
         submission.launchIn(viewModelScope) {
+            var added: List<Long>? = null
             val undo = startUndoable(
                 applicationScope,
-                change = { playlistRepository.addTracksToPlaylist(playlistId, ids) },
-                restore = { added -> playlistRepository.removeEntries(playlistId, added) },
-            ).await() ?: return@launchIn
-            _selected.value = emptySet()
-            onDone(ids.size, undo)
+                change = {
+                    playlistRepository.addTracksToPlaylist(playlistId, ids).also {
+                        added = it
+                    }.takeIf { it.isNotEmpty() }
+                },
+                restore = { entryIds -> playlistRepository.removeEntries(playlistId, entryIds) },
+            ).await()
+            val count = added?.size ?: return@launchIn
+            deselectAll(ids)
+            onDone(count, undo)
         }
     }
 

@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
@@ -71,6 +72,7 @@ import dev.loklifay.kitsu.ui.viewmodels.AddTracksContent
 import dev.loklifay.kitsu.ui.viewmodels.AddTracksViewModel
 import dev.loklifay.kitsu.ui.viewmodels.GroupType
 import dev.loklifay.kitsu.ui.viewmodels.TrackGroup
+import dev.loklifay.kitsu.ui.viewmodels.rememberNoTracksToast
 
 /**
  * Track picker for a playlist. Tracks already in it stay selectable;
@@ -93,6 +95,8 @@ fun AddTracksScreen(
     // Opening a group clears the query, so the field restarts with it.
     var query by rememberSaveable(openGroup) { mutableStateOf(viewModel.query.value) }
     val existing by viewModel.existingTrackIds.collectAsStateWithLifecycle()
+    val adding by viewModel.adding.collectAsStateWithLifecycle()
+    val noTracks = rememberNoTracksToast()
     val resources = LocalResources.current
 
     val pages = viewModel.pages.collectAsLazyPagingItems()
@@ -163,15 +167,25 @@ fun AddTracksScreen(
                 ExtendedFloatingActionButton(
                     onClick = {
                         viewModel.addSelected(playlistId) { count, undo ->
-                            ToastManager.undoable(
-                                resources.getQuantityString(R.plurals.playlist_tracks_added_count, count, count),
-                                undoLabel,
-                                onUndo = undo,
-                            )
-                            onNavigateBack()
+                            if (undo == null) {
+                                noTracks()
+                            } else {
+                                ToastManager.undoable(
+                                    resources.getQuantityString(R.plurals.playlist_tracks_added_count, count, count),
+                                    undoLabel,
+                                    onUndo = undo,
+                                )
+                                if (viewModel.selected.value.isEmpty()) onNavigateBack()
+                            }
                         }
                     },
-                    icon = { Icon(lucide(Lucide.drawable.lucide_ic_list_checks), contentDescription = null) },
+                    icon = {
+                        if (adding) {
+                            CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
+                        } else {
+                            Icon(lucide(Lucide.drawable.lucide_ic_list_checks), contentDescription = null)
+                        }
+                    },
                     text = { Text(stringResource(R.string.playlist_add_selected, selected.size)) },
                     modifier = Modifier.padding(bottom = LocalBottomOverlayPadding.current),
                 )
