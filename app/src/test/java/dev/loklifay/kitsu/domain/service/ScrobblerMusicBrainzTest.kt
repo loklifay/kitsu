@@ -77,8 +77,8 @@ class ScrobblerMusicBrainzTest {
         val submitted = mutableListOf<ListenBrainzSubmission>()
         coEvery { api.submitListen(any(), capture(submitted)) } returns mockk(relaxed = true)
 
-        scrobbler.onTrackStarted(track)
-        scrobbler.onTrackHeard()
+        scrobbler.onTrackStarted(track, STARTED_AT_MS)
+        scrobbler.onTrackHeard(STARTED_AT_MS)
 
         coVerify(timeout = TIMEOUT_MS, exactly = 2) { api.submitListen(any(), any()) }
         val info = submitted.single { it.listenType == "single" }.payload.single().trackMetadata.additionalInfo
@@ -93,8 +93,8 @@ class ScrobblerMusicBrainzTest {
         coEvery { api.submitListen(any(), match { it.listenType == "single" }) } throws IOException("offline")
         val queued = slot<ScrobbleQueueEntity>()
 
-        scrobbler.onTrackStarted(track)
-        scrobbler.onTrackHeard()
+        scrobbler.onTrackStarted(track, STARTED_AT_MS)
+        scrobbler.onTrackHeard(STARTED_AT_MS)
 
         coVerify(timeout = TIMEOUT_MS, exactly = 1) { queue.insert(capture(queued)) }
         assertEquals(RECORDING, queued.captured.recordingMbid)
@@ -103,6 +103,7 @@ class ScrobblerMusicBrainzTest {
 
     private companion object {
         const val TIMEOUT_MS = 5_000L
+        const val STARTED_AT_MS = 1_700_000_000_000L
         const val RECORDING = "b1c2f6d9-1f6d-4b6a-9b0c-6a1e8c1d4e7f"
         const val RELEASE = "0f3c1a9e-5d2b-4c8a-8e7f-2b9d6c4a1e3b"
         const val ARTIST = "4e1a2b3c-6d7e-4f80-9a1b-2c3d4e5f6a7b"

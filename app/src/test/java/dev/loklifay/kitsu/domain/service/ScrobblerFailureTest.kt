@@ -74,8 +74,8 @@ class ScrobblerFailureTest {
     fun `a listen that could not reach the server stays queued`() {
         coEvery { api.submitListen(any(), match { it.isListen() }) } throws IOException("offline")
 
-        scrobbler.onTrackStarted(track)
-        scrobbler.onTrackHeard()
+        scrobbler.onTrackStarted(track, STARTED_AT_MS)
+        scrobbler.onTrackHeard(STARTED_AT_MS)
 
         coVerify(timeout = TIMEOUT_MS, exactly = 1) { api.submitListen(any(), match { it.isListen() }) }
         Thread.sleep(SETTLE_MS)
@@ -87,8 +87,8 @@ class ScrobblerFailureTest {
         val submitted = mutableListOf<ListenBrainzSubmission>()
         coEvery { api.submitListen(any(), capture(submitted)) } returns mockk(relaxed = true)
 
-        scrobbler.onTrackStarted(track.copy(duration = 200_499L))
-        scrobbler.onTrackHeard()
+        scrobbler.onTrackStarted(track.copy(duration = 200_499L), STARTED_AT_MS)
+        scrobbler.onTrackHeard(STARTED_AT_MS)
 
         coVerify(timeout = TIMEOUT_MS, exactly = 1) { api.submitListen(any(), match { it.isListen() }) }
         val info = submitted.single { it.isListen() }.payload.single().trackMetadata.additionalInfo
@@ -99,8 +99,8 @@ class ScrobblerFailureTest {
     fun `a listen refused for its token waits for the next token`() {
         coEvery { api.submitListen("Token token", match { it.isListen() }) } throws unauthorized()
 
-        scrobbler.onTrackStarted(track)
-        scrobbler.onTrackHeard()
+        scrobbler.onTrackStarted(track, STARTED_AT_MS)
+        scrobbler.onTrackHeard(STARTED_AT_MS)
         coVerify(timeout = TIMEOUT_MS, exactly = 1) { api.submitListen("Token token", match { it.isListen() }) }
         Thread.sleep(SETTLE_MS)
         assertEquals(1, pending.size)
@@ -117,8 +117,8 @@ class ScrobblerFailureTest {
     fun `a refused token is reported until a new token replaces it`() = runBlocking {
         coEvery { api.submitListen("Token token", match { it.isListen() }) } throws unauthorized()
 
-        scrobbler.onTrackStarted(track)
-        scrobbler.onTrackHeard()
+        scrobbler.onTrackStarted(track, STARTED_AT_MS)
+        scrobbler.onTrackHeard(STARTED_AT_MS)
         withTimeout(TIMEOUT_MS) { scrobbler.tokenRejected.first { it } }
 
         integration.value = integration.value.copy(listenbrainzToken = "fresh")
@@ -130,8 +130,8 @@ class ScrobblerFailureTest {
     @Test
     fun `turning ListenBrainz off clears a refused token`() = runBlocking {
         coEvery { api.submitListen(any(), match { it.isListen() }) } throws unauthorized()
-        scrobbler.onTrackStarted(track)
-        scrobbler.onTrackHeard()
+        scrobbler.onTrackStarted(track, STARTED_AT_MS)
+        scrobbler.onTrackHeard(STARTED_AT_MS)
         withTimeout(TIMEOUT_MS) { scrobbler.tokenRejected.first { it } }
 
         integration.value = integration.value.copy(listenbrainzEnabled = false)
@@ -143,8 +143,8 @@ class ScrobblerFailureTest {
     @Test
     fun `a reset clears a refused token before it wipes the queue`() = runBlocking {
         coEvery { api.submitListen(any(), match { it.isListen() }) } throws unauthorized()
-        scrobbler.onTrackStarted(track)
-        scrobbler.onTrackHeard()
+        scrobbler.onTrackStarted(track, STARTED_AT_MS)
+        scrobbler.onTrackHeard(STARTED_AT_MS)
         withTimeout(TIMEOUT_MS) { scrobbler.tokenRejected.first { it } }
 
         val rejectedDuringReset = scrobbler.stoppedFor {
@@ -164,8 +164,8 @@ class ScrobblerFailureTest {
             delay(SETTLE_MS)
             throw IOException("offline")
         }
-        scrobbler.onTrackStarted(track)
-        scrobbler.onTrackHeard()
+        scrobbler.onTrackStarted(track, STARTED_AT_MS)
+        scrobbler.onTrackHeard(STARTED_AT_MS)
         withTimeout(TIMEOUT_MS) { sending.await() }
 
         scrobbler.stoppedFor { pending.clear() }
@@ -212,8 +212,8 @@ class ScrobblerFailureTest {
     fun `a listen heard after a reset is still submitted`() = runBlocking {
         scrobbler.stoppedFor { pending.clear() }
 
-        scrobbler.onTrackStarted(track)
-        scrobbler.onTrackHeard()
+        scrobbler.onTrackStarted(track, STARTED_AT_MS)
+        scrobbler.onTrackHeard(STARTED_AT_MS)
 
         coVerify(timeout = TIMEOUT_MS, exactly = 1) { api.submitListen(any(), match { it.isListen() }) }
     }
@@ -224,10 +224,24 @@ class ScrobblerFailureTest {
             runBlocking { scrobbler.stoppedFor { throw IOException("disk full") } }
         }
 
-        scrobbler.onTrackStarted(track)
-        scrobbler.onTrackHeard()
+        scrobbler.onTrackStarted(track, STARTED_AT_MS)
+        scrobbler.onTrackHeard(STARTED_AT_MS)
 
         coVerify(timeout = TIMEOUT_MS, exactly = 1) { api.submitListen(any(), match { it.isListen() }) }
+    }
+
+    @Test
+    fun `only the listen a track was announced for is submitted, once, with its own date`() {
+        scrobbler.onTrackStarted(track, STARTED_AT_MS)
+
+        scrobbler.onTrackHeard(STARTED_AT_MS + 60_000L)
+        scrobbler.onTrackHeard(STARTED_AT_MS)
+        scrobbler.onTrackHeard(STARTED_AT_MS)
+
+        coVerify(timeout = TIMEOUT_MS) { queue.insert(any()) }
+        Thread.sleep(SETTLE_MS)
+        coVerify(exactly = 1) { queue.insert(match { it.timestamp == STARTED_AT_MS / 1_000L }) }
+        coVerify(exactly = 1) { queue.insert(any()) }
     }
 
     private fun ListenBrainzSubmission.isListen() = listenType == "single"
@@ -236,6 +250,7 @@ class ScrobblerFailureTest {
 
     private companion object {
         const val TIMEOUT_MS = 5_000L
+        const val STARTED_AT_MS = 1_700_000_000_000L
         const val SETTLE_MS = 300L
         const val QUEUED = 3
         const val HTTP_UNAUTHORIZED = 401

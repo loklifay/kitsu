@@ -126,27 +126,26 @@ class ScrobblerService @Inject constructor(
     private fun connectivity(): Flow<Boolean> =
         networkService.observeNetworkState().map { it.isConnected }.distinctUntilChanged()
 
-    fun onTrackStarted(track: Track) {
+    /** [startedAtMs] identifies the listen for [onTrackHeard]. */
+    fun onTrackStarted(track: Track, startedAtMs: Long) {
         // ListenBrainz keys a listen on the artist name, and the app stores a missing tag as empty.
         if (track.artist.isBlank()) {
             currentTrack = null
             return
         }
         currentTrack = track
-        trackStartTime = System.currentTimeMillis()
+        trackStartTime = startedAtMs
 
         owner.launch { sendNowPlaying(track) }
     }
 
-    /** The track this service is holding was heard long enough to count; submit it once. */
-    fun onTrackHeard() {
-        val track = currentTrack ?: return
-        val startedAt = trackStartTime
-        if (startedAt == 0L) return
+    /** Submits, once, the listen started at [startedAtMs]. */
+    fun onTrackHeard(startedAtMs: Long) {
+        val track = currentTrack?.takeIf { startedAtMs == trackStartTime } ?: return
         currentTrack = null
         trackStartTime = 0L
         owner.launch {
-            if (enqueue(track, startedAt / MILLIS_PER_SECOND)) wakeSender?.trySend(Unit)
+            if (enqueue(track, startedAtMs / MILLIS_PER_SECOND)) wakeSender?.trySend(Unit)
         }
     }
 

@@ -45,7 +45,6 @@ class PlaybackTelemetry @Inject constructor(
 
     private var host: PlaybackHost? = null
 
-    private var privacyPrefs = PrivacyPreferences()
     private var playbackPrefs = PlaybackPreferences()
 
     private var restoreJob: Job? = null
@@ -94,7 +93,9 @@ class PlaybackTelemetry @Inject constructor(
         host.sessionPlayer.addListener(playerListener)
 
         scope.launch {
-            userPreferencesRepository.privacyPreferences.collect { privacyPrefs = it }
+            userPreferencesRepository.privacyPreferences.collect {
+                listeningTimer.permissions = ListenPermissions(recordsHistory(it), recordsStatistics(it))
+            }
         }
         scope.launch {
             userPreferencesRepository.playbackPreferences.collect { playbackPrefs = it }
@@ -142,11 +143,14 @@ class PlaybackTelemetry @Inject constructor(
         }
     }
 
-    /** One row serves both settings: each marks which of the two it belongs to, and with both off none is written. */
+    /**
+     * One row serves both settings and marks which of the two it belongs to; with both off none is written.
+     * [MIN_HISTORY_PLAY_MS] applies to skips only, so a short track heard through counts.
+     */
     private fun recordHistory(listen: ListeningTimer.Listen) {
-        val inHistory = recordsHistory(privacyPrefs)
-        val inStatistics = recordsStatistics(privacyPrefs)
-        if (listen.playedMs < MIN_HISTORY_PLAY_MS || !(inHistory || inStatistics)) return
+        val (inHistory, inStatistics) = listen.permissions
+        if (!inHistory && !inStatistics) return
+        if (!listen.heard && listen.playedMs < MIN_HISTORY_PLAY_MS) return
 
         write("history", listen.trackId) {
             playbackHistoryDao.insert(
@@ -165,7 +169,7 @@ class PlaybackTelemetry @Inject constructor(
 
     /** A play is a track that was heard, not one that was started: a skip must not top the charts. */
     private fun countPlay(listen: ListeningTimer.Listen) {
-        if (!listen.heard || !recordsStatistics(privacyPrefs)) return
+        if (!listen.heard || !listen.permissions.statistics) return
         write("play count", listen.trackId) { trackStatsDao.incrementPlayCount(listen.trackId, listen.startedAtMs) }
     }
 
@@ -206,7 +210,7 @@ class PlaybackTelemetry @Inject constructor(
     internal companion object {
         private const val TAG = "PlaybackTelemetry"
 
-        /** A track has to play this long before it counts as "listened" in the history. */
+        /** A skip shorter than this leaves no row. */
         const val MIN_HISTORY_PLAY_MS = 5_000L
 
         private val IGNORES_RESUME_POINT = setOf(

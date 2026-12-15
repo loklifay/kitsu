@@ -2,6 +2,7 @@ package dev.loklifay.kitsu.service.playback
 
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaLibraryService.MediaLibrarySession
@@ -47,7 +48,12 @@ class ListeningTimerTest {
         every { player.addListener(capture(listener)) } returns Unit
         every { player.playbackState } returns Player.STATE_READY
         every { player.isPlaying } returns true
+        every { player.playbackParameters } returns PlaybackParameters.DEFAULT
 
+        attachTimer()
+    }
+
+    private fun attachTimer() {
         timer = ListeningTimer(clock = WallClock { now }, elapsed = ElapsedClock { elapsed })
         timer.attach(
             PlaybackHost(
@@ -65,10 +71,14 @@ class ListeningTimerTest {
         .build()
 
     private fun startTrack(id: Long, durationMs: Long = 0L) {
-        listener.captured.onMediaItemTransition(
-            item(id, durationMs),
-            Player.MEDIA_ITEM_TRANSITION_REASON_AUTO,
-        )
+        val started = item(id, durationMs)
+        every { player.currentMediaItem } returns started
+        listener.captured.onMediaItemTransition(started, Player.MEDIA_ITEM_TRANSITION_REASON_AUTO)
+    }
+
+    private fun setPlaying(playing: Boolean) {
+        every { player.isPlaying } returns playing
+        listener.captured.onIsPlayingChanged(playing)
     }
 
     @Test
@@ -127,14 +137,51 @@ class ListeningTimerTest {
 
     /** Nothing is heard until the player says it is playing, whatever the queue was filled with. */
     @Test
-    fun `a track queued but never played counts nothing`() {
+    fun `a track queued but never played is no listen`() {
         every { player.isPlaying } returns false
 
         startTrack(1)
         advance(60_000)
         startTrack(2)
 
-        assertEquals(0L, timer.lastListen?.playedMs)
+        assertNull(timer.lastListen)
+    }
+
+    @Test
+    fun `a track chosen while paused starts its listen at the first sound`() {
+        every { player.isPlaying } returns false
+        startTrack(1)
+        advance(3_600_000)
+        val firstSoundAt = now
+        setPlaying(true)
+        advance(30_000)
+        setPlaying(false)
+        advance(60_000)
+        setPlaying(true)
+        advance(10_000)
+
+        assertEquals(firstSoundAt, timer.current()?.startedAtMs)
+        assertEquals(40_000L, timer.current()?.playedMs)
+        assertEquals(1, timer.listensOpened)
+    }
+
+    /** Play at the end of the queue seeks within the item, which is no transition. */
+    @Test
+    fun `playing the last track again after the queue ended is another listen`() {
+        startTrack(1, durationMs = 200_000L)
+        advance(200_000)
+        listener.captured.onPlaybackStateChanged(Player.STATE_ENDED)
+        setPlaying(false)
+        advance(60_000)
+        val againAt = now
+        setPlaying(true)
+        advance(200_000)
+        listener.captured.onPlaybackStateChanged(Player.STATE_ENDED)
+
+        assertEquals(1L, timer.lastListen?.trackId)
+        assertEquals(againAt, timer.lastListen?.startedAtMs)
+        assertEquals(200_000L, timer.lastListen?.playedMs)
+        assertTrue(timer.lastListen?.heard == true)
     }
 
     @Test
@@ -182,6 +229,41 @@ class ListeningTimerTest {
     fun `a fifth of a track does not`() {
         startTrack(1, durationMs = 300_000L)
         advance(60_000)
+        startTrack(2)
+
+        assertFalse(timer.lastListen?.heard == true)
+    }
+
+    @Test
+    fun `half a track is measured in the track, listening time in real time`() {
+        startTrack(1, durationMs = 300_000L)
+        advance(20_000)
+        listener.captured.onPlaybackParametersChanged(PlaybackParameters(2f))
+        advance(65_000)
+        startTrack(2)
+
+        assertEquals(85_000L, timer.lastListen?.playedMs)
+        assertEquals(150_000L, timer.lastListen?.trackMs)
+        assertTrue(timer.lastListen?.heard == true)
+    }
+
+    /** The speed may be set before the timer is attached, with no change event. */
+    @Test
+    fun `the speed the player already has counts from the first listen`() {
+        every { player.playbackParameters } returns PlaybackParameters(2f)
+        attachTimer()
+        startTrack(1, durationMs = 300_000L)
+        advance(80_000)
+
+        assertEquals(160_000L, timer.current()?.trackMs)
+        assertTrue(timer.current()?.heard == true)
+    }
+
+    @Test
+    fun `the four minutes stay real time at any speed`() {
+        listener.captured.onPlaybackParametersChanged(PlaybackParameters(2f))
+        startTrack(1, durationMs = 3_600_000L)
+        advance(180_000)
         startTrack(2)
 
         assertFalse(timer.lastListen?.heard == true)

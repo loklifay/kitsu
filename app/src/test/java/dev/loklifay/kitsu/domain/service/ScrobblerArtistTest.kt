@@ -53,10 +53,10 @@ class ScrobblerArtistTest {
     fun `a track without an artist tag is not submitted`() {
         val submitted = slot<ListenBrainzSubmission>()
 
-        scrobbler.onTrackStarted(track(""))
-        scrobbler.onTrackHeard()
+        scrobbler.onTrackStarted(track(""), STARTED_AT_MS)
+        scrobbler.onTrackHeard(STARTED_AT_MS)
         // The next track is the barrier: once its "playing now" arrives, the blank one had its turn.
-        scrobbler.onTrackStarted(track("Kavinsky"))
+        scrobbler.onTrackStarted(track("Kavinsky"), STARTED_AT_MS)
 
         // Captured from the recorded call: a slot filled by the stub's answer may still be empty when
         // the verification already sees the call.
@@ -67,3 +67,4 @@ class ScrobblerArtistTest {
 }
 
 private const val TIMEOUT_MS = 5_000L
+private const val STARTED_AT_MS = 1_700_000_000_000L

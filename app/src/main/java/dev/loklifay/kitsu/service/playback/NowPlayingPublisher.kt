@@ -74,7 +74,10 @@ class NowPlayingPublisher @Inject constructor(
 
     private var lyricsJob: Job? = null
 
-    private val startedTrack = MutableStateFlow<Track?>(null)
+    private val shownTrack = MutableStateFlow<Track?>(null)
+
+    /** [ListeningTimer.listensOpened] at the last announcement to the scrobbler. */
+    private var announcedListens = 0
 
     @Volatile
     private var lyrics = WidgetLyrics()
@@ -82,7 +85,8 @@ class NowPlayingPublisher @Inject constructor(
     private val playerListener = object : Player.Listener {
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             scrobbleIfHeard(listeningTimer.lastListen)
-            if (mediaItem != null) onTrackStarted(mediaItem)
+            if (mediaItem != null) showLyricsOf(mediaItem)
+            announceNewListen(mediaItem)
             publish()
         }
 
@@ -93,6 +97,7 @@ class NowPlayingPublisher @Inject constructor(
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
+            announceNewListen(host?.sessionPlayer?.currentMediaItem)
             publish()
             retimePositionTicker()
         }
@@ -130,7 +135,7 @@ class NowPlayingPublisher @Inject constructor(
 
     /** The bar a listen has to clear lives in [ListeningTimer.Listen]; the scrobbler only obeys. */
     private fun scrobbleIfHeard(listen: ListeningTimer.Listen?) {
-        if (listen?.heard == true) scrobblerService.get().onTrackHeard()
+        if (listen?.heard == true) scrobblerService.get().onTrackHeard(listen.startedAtMs)
     }
 
     fun publish() {
@@ -191,19 +196,30 @@ class NowPlayingPublisher @Inject constructor(
         return line?.text.orEmpty() to (translation ?: lines.getOrNull(index + 1)?.text.orEmpty())
     }
 
-    private fun onTrackStarted(mediaItem: MediaItem) {
-        val track = mediaItem.toTrack(durationMs = host?.sessionPlayer?.duration?.coerceAtLeast(0) ?: 0L)
-        scrobblerService.get().onTrackStarted(track)
+    /** Announced on the first sound: a track chosen while paused is not playing yet. */
+    private fun announceNewListen(mediaItem: MediaItem?) {
+        val opened = listeningTimer.listensOpened
+        if (opened == announcedListens) return
+        announcedListens = opened
+        val startedAtMs = listeningTimer.current()?.startedAtMs ?: return
+        if (mediaItem != null) scrobblerService.get().onTrackStarted(mediaItem.toPlayingTrack(), startedAtMs)
+    }
+
+    private fun MediaItem.toPlayingTrack(): Track =
+        toTrack(durationMs = host?.sessionPlayer?.duration?.coerceAtLeast(0) ?: 0L)
+
+    private fun showLyricsOf(mediaItem: MediaItem) {
+        val track = mediaItem.toPlayingTrack()
         // A repeated track keeps its lyrics: the flow below emits only for a different one.
-        if (track == startedTrack.value) return
+        if (track == shownTrack.value) return
         lyrics = WidgetLyrics()
-        startedTrack.value = track
+        shownTrack.value = track
     }
 
     /** Read only while a 4×4 widget, the one that prints them, is placed; placing one loads them at once. */
     @OptIn(ExperimentalCoroutinesApi::class)
     private suspend fun followWidgetLyrics() {
-        combine(startedTrack, widgetPublisher.lyricsWidgetPlaced) { track, placed -> track.takeIf { placed } }
+        combine(shownTrack, widgetPublisher.lyricsWidgetPlaced) { track, placed -> track.takeIf { placed } }
             .flatMapLatest { track -> track?.let(::widgetLyricsOf) ?: flowOf(WidgetLyrics()) }
             .collect {
                 if (it == lyrics) return@collect

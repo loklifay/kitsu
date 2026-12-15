@@ -2,6 +2,7 @@ package dev.loklifay.kitsu.service.playback
 
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaLibraryService.MediaLibrarySession
@@ -24,7 +25,11 @@ import io.mockk.mockk
 import io.mockk.verify
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -50,6 +55,7 @@ class PlaybackTelemetryTest {
     private val player = mockk<Player>(relaxed = true)
 
     private var privacy = PrivacyPreferences(privateMode = false, saveHistory = true, saveStatistics = true)
+    private var privacyChanges: Flow<PrivacyPreferences>? = null
     private var playback = PlaybackPreferences(rememberPosition = 0)
 
     /** Both components listen, and the timer is attached first, exactly as the service does it. */
@@ -60,6 +66,7 @@ class PlaybackTelemetryTest {
         every { player.addListener(capture(listeners)) } returns Unit
         every { player.playbackState } returns Player.STATE_READY
         every { player.isPlaying } returns true
+        every { player.playbackParameters } returns PlaybackParameters.DEFAULT
     }
 
     private lateinit var serviceScope: TestScope
@@ -67,7 +74,7 @@ class PlaybackTelemetryTest {
     private fun attachTelemetry(writeDispatcher: TestDispatcher = UnconfinedTestDispatcher()): PlaybackTelemetry {
         serviceScope = TestScope(UnconfinedTestDispatcher(writeDispatcher.scheduler))
         val preferences = mockk<UserPreferencesRepository> {
-            every { privacyPreferences } returns flowOf(privacy)
+            every { privacyPreferences } returns (privacyChanges ?: flowOf(privacy))
             every { playbackPreferences } returns flowOf(playback)
         }
         val timer = ListeningTimer(clock = WallClock { now }, elapsed = ElapsedClock { now })
@@ -282,6 +289,98 @@ class PlaybackTelemetryTest {
         startTrack(2)
 
         coVerify(exactly = 0) { historyDao.insert(any()) }
+    }
+
+    @Test
+    fun `a track partly heard in private mode leaves nothing behind once the mode is off`() {
+        val settings = MutableStateFlow(privacy.copy(privateMode = true))
+        privacyChanges = settings
+        attachTelemetry()
+
+        startTrack(1, durationMs = 100_000L)
+        now += 60_000
+        settings.value = privacy
+        now += 40_000
+        startTrack(2, durationMs = 100_000L)
+        now += 60_000
+        startTrack(3)
+
+        coVerify(exactly = 0) { historyDao.insert(match { it.trackId == 1L }) }
+        coVerify(exactly = 0) { trackStatsDao.incrementPlayCount(1L, any()) }
+        coVerify(exactly = 1) { historyDao.insert(match { it.trackId == 2L && it.inHistory && it.inStatistics }) }
+    }
+
+    @Test
+    fun `a setting off for part of a track keeps the track out of that setting alone`() {
+        val settings = MutableStateFlow(privacy)
+        privacyChanges = settings
+        attachTelemetry()
+
+        startTrack(1, durationMs = 100_000L)
+        now += 30_000
+        settings.value = privacy.copy(saveHistory = false)
+        now += 10_000
+        settings.value = privacy
+        now += 60_000
+        startTrack(2)
+
+        coVerify(exactly = 1) { historyDao.insert(match { !it.inHistory && it.inStatistics }) }
+        coVerify(exactly = 1) { trackStatsDao.incrementPlayCount(1L, any()) }
+    }
+
+    @Test
+    fun `private mode tried during a pause takes nothing from the track`() {
+        val settings = MutableStateFlow(privacy)
+        privacyChanges = settings
+        attachTelemetry()
+
+        startTrack(1, durationMs = 100_000L)
+        now += 30_000
+        dispatch { onIsPlayingChanged(false) }
+        settings.value = privacy.copy(privateMode = true)
+        settings.value = privacy
+        dispatch { onIsPlayingChanged(true) }
+        now += 30_000
+        startTrack(2)
+
+        coVerify(exactly = 1) { historyDao.insert(match { it.durationPlayed == 60_000L && it.inHistory }) }
+    }
+
+    @Test
+    fun `a listen is not written before the settings are read, and obeys them once they are`() {
+        val settings = MutableSharedFlow<PrivacyPreferences>()
+        privacyChanges = settings
+        attachTelemetry()
+
+        startTrack(1, durationMs = 100_000L)
+        now += 60_000
+        startTrack(2, durationMs = 100_000L)
+        now += 30_000
+        dispatch { onIsPlayingChanged(false) }
+        serviceScope.launch { settings.emit(privacy.copy(privateMode = true)) }
+        serviceScope.launch { settings.emit(privacy) }
+        dispatch { onIsPlayingChanged(true) }
+        now += 60_000
+        startTrack(3, durationMs = 100_000L)
+        now += 60_000
+        startTrack(4)
+
+        coVerify(exactly = 1) { historyDao.insert(any()) }
+        coVerify(exactly = 1) { historyDao.insert(match { it.trackId == 3L }) }
+    }
+
+    @Test
+    fun `a short track heard through is written down`() {
+        attachTelemetry()
+
+        startTrack(1, durationMs = 4_000L)
+        now += 4_000
+        startTrack(2)
+
+        coVerify(exactly = 1) {
+            historyDao.insert(match { it.durationPlayed == 4_000L && it.heard && it.inHistory && it.inStatistics })
+        }
+        coVerify(exactly = 1) { trackStatsDao.incrementPlayCount(1L, any()) }
     }
 
     @Test
