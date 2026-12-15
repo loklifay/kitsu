@@ -115,7 +115,9 @@
                 <data android:mimeType="application/itunes" />
             </intent-filter>
 
-            <!-- Open files by extension when the source omits a mime type. -->
+            <!-- By extension, for a source with a wrong mime type or none: a filter with any type never matches a
+                 missing one. Below Android 12 a pathPattern stops at the first dot of the path, so each earlier dot
+                 takes its own pattern. -->
             <intent-filter android:label="@string/app_name">
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -124,6 +126,20 @@
                 <data android:scheme="file" />
                 <data android:host="*" />
                 <data android:mimeType="*/*" />
+                <data android:pathSuffix=".mp3" />
+                <data android:pathSuffix=".flac" />
+                <data android:pathSuffix=".m4a" />
+                <data android:pathSuffix=".aac" />
+                <data android:pathSuffix=".ogg" />
+                <data android:pathSuffix=".opus" />
+                <data android:pathSuffix=".wav" />
+                <data android:pathSuffix=".MP3" />
+                <data android:pathSuffix=".FLAC" />
+                <data android:pathSuffix=".M4A" />
+                <data android:pathSuffix=".AAC" />
+                <data android:pathSuffix=".OGG" />
+                <data android:pathSuffix=".OPUS" />
+                <data android:pathSuffix=".WAV" />
                 <data android:pathPattern=".*\\.mp3" />
                 <data android:pathPattern=".*\\.flac" />
                 <data android:pathPattern=".*\\.m4a" />
@@ -134,9 +150,75 @@
                 <data android:pathPattern=".*\\.MP3" />
                 <data android:pathPattern=".*\\.FLAC" />
                 <data android:pathPattern=".*\\.M4A" />
+                <data android:pathPattern=".*\\.AAC" />
                 <data android:pathPattern=".*\\.OGG" />
                 <data android:pathPattern=".*\\.OPUS" />
                 <data android:pathPattern=".*\\.WAV" />
+                <data android:pathPattern=".*\\..*\\.mp3" />
+                <data android:pathPattern=".*\\..*\\.flac" />
+                <data android:pathPattern=".*\\..*\\.m4a" />
+                <data android:pathPattern=".*\\..*\\.aac" />
+                <data android:pathPattern=".*\\..*\\.ogg" />
+                <data android:pathPattern=".*\\..*\\.opus" />
+                <data android:pathPattern=".*\\..*\\.wav" />
+                <data android:pathPattern=".*\\..*\\..*\\.mp3" />
+                <data android:pathPattern=".*\\..*\\..*\\.flac" />
+                <data android:pathPattern=".*\\..*\\..*\\.m4a" />
+                <data android:pathPattern=".*\\..*\\..*\\.aac" />
+                <data android:pathPattern=".*\\..*\\..*\\.ogg" />
+                <data android:pathPattern=".*\\..*\\..*\\.opus" />
+                <data android:pathPattern=".*\\..*\\..*\\.wav" />
+            </intent-filter>
+
+            <intent-filter android:label="@string/app_name">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:host="*" />
+                <data android:pathSuffix=".mp3" />
+                <data android:pathSuffix=".flac" />
+                <data android:pathSuffix=".m4a" />
+                <data android:pathSuffix=".aac" />
+                <data android:pathSuffix=".ogg" />
+                <data android:pathSuffix=".opus" />
+                <data android:pathSuffix=".wav" />
+                <data android:pathSuffix=".MP3" />
+                <data android:pathSuffix=".FLAC" />
+                <data android:pathSuffix=".M4A" />
+                <data android:pathSuffix=".AAC" />
+                <data android:pathSuffix=".OGG" />
+                <data android:pathSuffix=".OPUS" />
+                <data android:pathSuffix=".WAV" />
+                <data android:pathPattern=".*\\.mp3" />
+                <data android:pathPattern=".*\\.flac" />
+                <data android:pathPattern=".*\\.m4a" />
+                <data android:pathPattern=".*\\.aac" />
+                <data android:pathPattern=".*\\.ogg" />
+                <data android:pathPattern=".*\\.opus" />
+                <data android:pathPattern=".*\\.wav" />
+                <data android:pathPattern=".*\\.MP3" />
+                <data android:pathPattern=".*\\.FLAC" />
+                <data android:pathPattern=".*\\.M4A" />
+                <data android:pathPattern=".*\\.AAC" />
+                <data android:pathPattern=".*\\.OGG" />
+                <data android:pathPattern=".*\\.OPUS" />
+                <data android:pathPattern=".*\\.WAV" />
+                <data android:pathPattern=".*\\..*\\.mp3" />
+                <data android:pathPattern=".*\\..*\\.flac" />
+                <data android:pathPattern=".*\\..*\\.m4a" />
+                <data android:pathPattern=".*\\..*\\.aac" />
+                <data android:pathPattern=".*\\..*\\.ogg" />
+                <data android:pathPattern=".*\\..*\\.opus" />
+                <data android:pathPattern=".*\\..*\\.wav" />
+                <data android:pathPattern=".*\\..*\\..*\\.mp3" />
+                <data android:pathPattern=".*\\..*\\..*\\.flac" />
+                <data android:pathPattern=".*\\..*\\..*\\.m4a" />
+                <data android:pathPattern=".*\\..*\\..*\\.aac" />
+                <data android:pathPattern=".*\\..*\\..*\\.ogg" />
+                <data android:pathPattern=".*\\..*\\..*\\.opus" />
+                <data android:pathPattern=".*\\..*\\..*\\.wav" />
             </intent-filter>
 
             <intent-filter android:label="@string/app_name">
