@@ -179,14 +179,14 @@ interface PlaybackHistoryDao {
     @Query("SELECT MIN(played_at) FROM playback_history WHERE in_statistics = 1 AND $OF_VISIBLE_TRACK")
     fun observeEarliestCountedPlayAt(): Flow<Long?>
 
-    @RawQuery(observedEntities = [PlaybackHistoryEntity::class])
-    fun getPlaysInWindows(query: SupportSQLiteQuery): Flow<List<PlaybackHistoryEntity>>
+    @RawQuery(observedEntities = [PlaybackHistoryEntity::class, TrackEntity::class])
+    fun getTracksPlayedInWindows(query: SupportSQLiteQuery): Flow<List<TrackEntity>>
 
     /**
-     * Same calendar day in earlier years, as `played_at` ranges in [todayStartMs]'s zone;
-     * `strftime(…, 'localtime')` uses the C library's zone and bypasses the index on `played_at`.
+     * Visible tracks played on this calendar day in earlier years, last played first.
+     * `strftime(..., 'localtime')` uses the C library's zone and bypasses the index on `played_at`.
      */
-    fun getOnThisDay(month: Int, day: Int, todayStartMs: Long): Flow<List<PlaybackHistoryEntity>> = flow {
+    fun getOnThisDay(month: Int, day: Int, todayStartMs: Long, limit: Int): Flow<List<TrackEntity>> = flow {
         val earliest = getEarliestPlayedAt()
         val windows = earliest?.let { dayWindows(month, day, it, todayStartMs) }.orEmpty()
         if (windows.isEmpty()) {
@@ -194,13 +194,15 @@ interface PlaybackHistoryDao {
             return@flow
         }
 
-        val clause = windows.joinToString(" OR ") { "played_at BETWEEN ? AND ?" }
-        val args = windows.flatMap { listOf<Any>(it.first, it.last) }.toTypedArray()
+        val clause = windows.joinToString(" OR ") { "h.played_at BETWEEN ? AND ?" }
+        val args = windows.flatMap { listOf<Any>(it.first, it.last) } + limit
         emitAll(
-            getPlaysInWindows(
+            getTracksPlayedInWindows(
                 SimpleSQLiteQuery(
-                    "SELECT * FROM playback_history WHERE in_history = 1 AND ($clause) ORDER BY played_at DESC",
-                    args,
+                    "SELECT t.* FROM tracks t INNER JOIN playback_history h ON t.id = h.track_id " +
+                        "WHERE t.is_hidden = 0 AND h.in_history = 1 AND ($clause) " +
+                        "GROUP BY t.id ORDER BY MAX(h.played_at) DESC LIMIT ?",
+                    args.toTypedArray(),
                 ),
             ),
         )

@@ -14,6 +14,7 @@ import dev.loklifay.kitsu.domain.model.SelectionSummary
 import dev.loklifay.kitsu.domain.model.SystemPlaylistCounts
 import dev.loklifay.kitsu.domain.model.Track
 import dev.loklifay.kitsu.domain.model.TrackMatch
+import dev.loklifay.kitsu.domain.model.inIdOrder
 import dev.loklifay.kitsu.domain.repository.ComposerWithCount
 import dev.loklifay.kitsu.domain.repository.GenreWithCount
 import dev.loklifay.kitsu.domain.repository.TrackRepository
@@ -22,6 +23,7 @@ import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
@@ -54,6 +56,11 @@ class TrackRepositoryImpl @Inject constructor(
     override suspend fun getByIds(ids: List<Long>): List<Track> = withContext(Dispatchers.Default) {
         trackDao.getTracksIn(ids).map { it.toDomain() }
     }
+
+    override fun observeByIds(ids: List<Long>): Flow<List<Track>> = trackDao.observeTracksByIds(ids.distinct())
+        .mapListToDomain { it.toDomain() }
+        .map { it.inIdOrder(ids) }
+        .distinctUntilChanged()
 
     override fun getFavorites(limit: Int): Flow<List<Track>> =
         trackDao.getFavorites(limit).mapListToDomain { it.toDomain() }

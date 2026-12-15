@@ -124,12 +124,7 @@ fun HomeScreen(
     val onPlayNow: (Track) -> Unit = remember(viewModel) {
         { track ->
             val row = menuRow.value
-            val index = row?.tracks?.indexOfFirst { it.id == track.id } ?: -1
-            when {
-                row == null || index < 0 -> viewModel.playTrack(track)
-                row.play != null -> row.play.invoke(index)
-                else -> viewModel.playTracks(row.tracks, index, row.source)
-            }
+            if (row == null) viewModel.playTrack(track) else viewModel.playFrom(row, track)
         }
     }
     val trackActions = rememberTrackScreenActions(
@@ -143,27 +138,13 @@ fun HomeScreen(
 
     fun rowOf(section: HomeSection): TrackRow? = when (section) {
         HomeSection.CONTINUE_PLAYBACK -> TrackRow(continuePlayback, PlaybackSource.Library)
-
         HomeSection.RECENTLY_PLAYED -> TrackRow(recentlyPlayed, section.source())
-
         HomeSection.MOST_PLAYED -> TrackRow(mostPlayed, section.source())
-
         HomeSection.RECENTLY_ADDED -> TrackRow(recentlyAdded, section.source())
-
         HomeSection.FAVORITES -> TrackRow(favorites, section.source())
-
         HomeSection.DAILY_MIX -> TrackRow(dailyMix, PlaybackSource.Library)
-
         HomeSection.ON_THIS_DAY -> TrackRow(onThisDay, PlaybackSource.Library)
-
         HomeSection.RANDOM_TRACK -> randomTrack?.let { TrackRow(listOf(it), PlaybackSource.Library) }
-
-        HomeSection.QUEUE_PREVIEW -> TrackRow(
-            tracks = queuePreview.map { it.track },
-            source = PlaybackSource.Library,
-            play = { index -> queuePreview.getOrNull(index)?.let { viewModel.skipToQueueItem(it.timelineIndex) } },
-        )
-
         else -> null
     }
 
@@ -237,10 +218,10 @@ fun HomeScreen(
                         when (section) {
                             HomeSection.CONTINUE_PLAYBACK -> {
                                 header()
-                                val continueRow = TrackRow(continuePlayback, PlaybackSource.Library)
+                                val continueRow = row ?: return@Column
                                 ContinuePlaybackRow(
-                                    tracks = continuePlayback,
-                                    onTrackClick = { viewModel.playTrack(it) },
+                                    tracks = continueRow.tracks,
+                                    onTrackClick = { viewModel.playFrom(continueRow, it) },
                                     onTrackLongClick = { openTrackMenu(continueRow, it) },
                                 )
                             }
@@ -253,10 +234,7 @@ fun HomeScreen(
                                 TrackCarousel(
                                     tracks = trackRow.tracks,
                                     currentTrackId = currentTrackId,
-                                    onTrackClick = { track ->
-                                        val rowTracks = trackRow.tracks
-                                        viewModel.playTracks(rowTracks, rowTracks.indexOf(track), trackRow.source)
-                                    },
+                                    onTrackClick = { viewModel.playFrom(trackRow, it) },
                                     onTrackLongClick = { openTrackMenu(trackRow, it) },
                                 )
                             }
@@ -283,8 +261,13 @@ fun HomeScreen(
                                 header()
                                 QueuePreviewCard(
                                     upcoming = queuePreview,
-                                    onTrackClick = { viewModel.skipToQueueItem(it.timelineIndex) },
-                                    onTrackLongClick = { entry -> row?.let { openTrackMenu(it, entry.track) } },
+                                    onTrackClick = viewModel::playUpcoming,
+                                    onTrackLongClick = { entry ->
+                                        val entryRow = TrackRow(listOf(entry.track), PlaybackSource.Library) {
+                                            viewModel.playUpcoming(entry)
+                                        }
+                                        openTrackMenu(entryRow, entry.track)
+                                    },
                                 )
                             }
 
@@ -337,7 +320,16 @@ fun HomeScreen(
 }
 
 /** A Home row's tracks and where playing them leads back to; [play] overrides the default of playing the list. */
-private class TrackRow(val tracks: List<Track>, val source: PlaybackSource, val play: ((index: Int) -> Unit)? = null)
+private class TrackRow(val tracks: List<Track>, val source: PlaybackSource, val play: (() -> Unit)? = null)
+
+private fun HomeViewModel.playFrom(row: TrackRow, track: Track) {
+    val index = row.tracks.indexOfFirst { it.id == track.id }
+    when {
+        row.play != null -> row.play.invoke()
+        index < 0 -> playTrack(track)
+        else -> playTracks(row.tracks, index, row.source)
+    }
+}
 
 /** Rows that stand for a list of their own, so ▶/🔀 and the collection menu make sense for them. */
 private val HomeSection.playsAsList: Boolean

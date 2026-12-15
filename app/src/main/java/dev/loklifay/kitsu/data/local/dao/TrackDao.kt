@@ -642,6 +642,10 @@ interface TrackDao {
     @Query("SELECT * FROM tracks WHERE id IN (:ids)")
     suspend fun getTracksByIds(ids: List<Long>): List<TrackEntity>
 
+    /** Follows a few [ids], hidden rows included, in no particular order. */
+    @Query("SELECT * FROM tracks WHERE id IN (:ids)")
+    fun observeTracksByIds(ids: List<Long>): Flow<List<TrackEntity>>
+
     /** Any number of [ids], read in [SQL_BIND_CHUNK] batches: each found row once, in no particular order. */
     suspend fun getTracksIn(ids: Collection<Long>): List<TrackEntity> =
         ids.distinct().chunked(SQL_BIND_CHUNK).flatMap { getTracksByIds(it) }

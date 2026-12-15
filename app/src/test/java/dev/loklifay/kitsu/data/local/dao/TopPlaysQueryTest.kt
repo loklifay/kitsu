@@ -12,6 +12,8 @@ import dev.loklifay.kitsu.data.local.entity.TrackArtistEntity
 import dev.loklifay.kitsu.data.local.entity.TrackEntity
 import dev.loklifay.kitsu.domain.model.creditedArtists
 import java.io.File
+import java.time.LocalDate
+import java.time.ZoneId
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -219,6 +221,25 @@ class TopPlaysQueryTest {
             assertEquals(3, awaitItem().single().plays)
             cancelAndIgnoreRemainingEvents()
         }
+    }
+
+    @Test
+    fun `on this day lists the visible tracks as they are now, last played first`() = runTest {
+        val first = givenTrack("First", artist = "X")
+        val second = givenTrack("Second", artist = "X")
+        val lastYear = LocalDate.of(2025, 6, 14).atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val today = LocalDate.of(2026, 6, 14).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        givenPlays(first, times = 1, at = lastYear)
+        givenPlays(second, times = 2, at = lastYear + 10)
+
+        dao.getOnThisDay(month = 6, day = 14, todayStartMs = today, limit = 10).test {
+            assertEquals(listOf("Second", "First"), awaitItem().map { it.title })
+
+            database.trackDao().setHidden(listOf(second), true)
+            assertEquals(listOf("First"), awaitItem().map { it.title })
+            cancelAndIgnoreRemainingEvents()
+        }
+        assertEquals(1, dao.getOnThisDay(month = 6, day = 14, todayStartMs = today, limit = 1).first().size)
     }
 
     private suspend fun givenTrack(title: String, artist: String, albumId: Long? = null): Long {

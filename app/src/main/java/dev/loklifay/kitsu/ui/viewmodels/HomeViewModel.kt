@@ -8,6 +8,8 @@ import dev.loklifay.kitsu.data.datastore.PlaylistPreferences
 import dev.loklifay.kitsu.data.datastore.PreferenceKeys
 import dev.loklifay.kitsu.data.datastore.UserPreferencesRepository
 import dev.loklifay.kitsu.data.local.dao.PlaybackHistoryDao
+import dev.loklifay.kitsu.data.local.entity.toDomain
+import dev.loklifay.kitsu.data.repository.mapListToDomain
 import dev.loklifay.kitsu.di.ApplicationScope
 import dev.loklifay.kitsu.domain.model.PlaybackSource
 import dev.loklifay.kitsu.domain.model.PlaybackState
@@ -18,8 +20,9 @@ import dev.loklifay.kitsu.domain.service.window
 import dev.loklifay.kitsu.service.PlaybackManager
 import dev.loklifay.kitsu.ui.screens.home.HomeSection
 import dev.loklifay.kitsu.ui.screens.home.movedHomeSection
-import java.time.ZonedDateTime
-import java.util.Calendar
+import dev.loklifay.kitsu.util.CalendarDays
+import java.time.Instant
+import java.time.LocalDate
 import javax.inject.Inject
 import kotlin.random.Random
 import kotlinx.coroutines.CoroutineScope
@@ -52,6 +55,7 @@ class HomeViewModel @Inject constructor(
     private val preferencesRepository: UserPreferencesRepository,
     private val playbackManager: PlaybackManager,
     private val playbackHistoryDao: PlaybackHistoryDao,
+    private val calendarDays: CalendarDays,
     @param:ApplicationScope private val applicationScope: CoroutineScope,
 ) : ViewModel() {
 
@@ -92,7 +96,8 @@ class HomeViewModel @Inject constructor(
 
     val recentlyAdded: StateFlow<List<Track>> = section({ it.recentlyAdded }, emptyList()) {
         playlistPrefs.flatMapLatest { prefs ->
-            trackRepository.getRecentlyAdded(prefs.recentlyAddedSince() ?: 0L, ROW_SIZE)
+            val since = prefs.recentlyAddedSince()
+            if (since == null) flowOf(emptyList()) else trackRepository.getRecentlyAdded(since, ROW_SIZE)
         }
     }
 
@@ -103,15 +108,11 @@ class HomeViewModel @Inject constructor(
     // Daily mix: the day-seeded shuffle applied to ids alone, so scan inserts do not map the full track list.
     // Room re-emits the ids on any write to `tracks`; an unchanged list is skipped.
     val dailyMix: StateFlow<List<Track>> = section({ it.dailyMix }, emptyList()) {
-        trackRepository.getLibraryTrackIds()
+        combine(trackRepository.getLibraryTrackIds().distinctUntilChanged(), calendarDays.observe()) { ids, now ->
+            ids.shuffled(Random(daySeed(now.toLocalDate()))).take(ROW_SIZE)
+        }
             .distinctUntilChanged()
-            .map { ids ->
-                val daySeed = Calendar.getInstance()
-                    .let { it.get(Calendar.YEAR) * DAYS_PER_YEAR_SLOT + it.get(Calendar.DAY_OF_YEAR) }
-                val picked = ids.shuffled(Random(daySeed.toLong())).take(ROW_SIZE)
-                val byId = trackRepository.getByIds(picked).associateBy { it.id }
-                picked.mapNotNull(byId::get)
-            }
+            .flatMapLatest(trackRepository::observeByIds)
             .flowOn(Dispatchers.Default)
     }
 
@@ -123,56 +124,47 @@ class HomeViewModel @Inject constructor(
 
     // The ranges stay open at the top so plays after the view model's creation are counted.
     val listeningStats: StateFlow<ListeningStats> = section({ it.stats }, ListeningStats()) {
-        val now = ZonedDateTime.now()
-        val todayStart = StatsPeriod.TODAY.window(now).startMs
-        val weekStart = StatsPeriod.WEEK.window(now).startMs
-        combine(
-            playbackHistoryDao.getListeningTimeInRange(weekStart, Long.MAX_VALUE),
-            playbackHistoryDao.getUniqueTrackCountInRange(todayStart, Long.MAX_VALUE),
-            trackRepository.getTrackCount(),
-        ) { weeklyTime, todayTracks, totalTracks ->
-            ListeningStats(
-                totalListeningTimeMs = weeklyTime,
-                tracksPlayedToday = todayTracks,
-                totalTracks = totalTracks,
-            )
+        calendarDays.observe().flatMapLatest { now ->
+            val todayStart = StatsPeriod.TODAY.window(now).startMs
+            val weekStart = StatsPeriod.WEEK.window(now).startMs
+            combine(
+                playbackHistoryDao.getListeningTimeInRange(weekStart, Long.MAX_VALUE),
+                playbackHistoryDao.getUniqueTrackCountInRange(todayStart, Long.MAX_VALUE),
+                trackRepository.getTrackCount(),
+            ) { weeklyTime, todayTracks, totalTracks ->
+                ListeningStats(
+                    totalListeningTimeMs = weeklyTime,
+                    tracksPlayedToday = todayTracks,
+                    totalTracks = totalTracks,
+                )
+            }
         }
     }
 
-    /** Plays per local day over the last 30 days, keyed by the day's midnight. */
+    /**
+     * Plays per local day over the last 30 days, keyed by midnight.
+     * Today is always present, so the map changes and the grid moves on with a new day.
+     */
     val activityCalendar: StateFlow<Map<Long, Int>> = section({ it.activityCalendar }, emptyMap()) {
-        playbackHistoryDao.observePlayTimesSince(
-            System.currentTimeMillis() - 30L * 24 * 60 * 60 * 1000,
-        ).map { playedAt ->
-            val cal = Calendar.getInstance()
-            playedAt.groupingBy { at ->
-                cal.timeInMillis = at
-                cal.set(Calendar.HOUR_OF_DAY, 0)
-                cal.set(Calendar.MINUTE, 0)
-                cal.set(Calendar.SECOND, 0)
-                cal.set(Calendar.MILLISECOND, 0)
-                cal.timeInMillis
-            }.eachCount()
+        calendarDays.observe().flatMapLatest { now ->
+            val today = now.toLocalDate()
+            fun startOf(day: LocalDate) = day.atStartOfDay(now.zone).toInstant().toEpochMilli()
+            playbackHistoryDao.observePlayTimesSince(startOf(today.minusDays(CALENDAR_DAYS))).map { playedAt ->
+                mapOf(startOf(today) to 0) +
+                    playedAt.groupingBy { startOf(Instant.ofEpochMilli(it).atZone(now.zone).toLocalDate()) }.eachCount()
+            }
         }.flowOn(Dispatchers.Default)
     }
 
     val onThisDay: StateFlow<List<Track>> = section({ it.onThisDay }, emptyList()) {
-        val cal = Calendar.getInstance()
-        val month = cal.get(Calendar.MONTH) + 1
-        val day = cal.get(Calendar.DAY_OF_MONTH)
-        cal.set(Calendar.HOUR_OF_DAY, 0)
-        cal.set(Calendar.MINUTE, 0)
-        cal.set(Calendar.SECOND, 0)
-        cal.set(Calendar.MILLISECOND, 0)
-        val todayStartMs = cal.timeInMillis
-        playbackHistoryDao.getOnThisDay(month, day, todayStartMs)
-            .map { historyEntries ->
-                // One query per day; a single day can hold hundreds of plays.
-                val ids = historyEntries.map { it.trackId }.distinct()
-                val byId = trackRepository.getByIds(ids).associateBy { it.id }
-                ids.mapNotNull(byId::get).take(ON_THIS_DAY_LIMIT)
-            }
-            .flowOn(Dispatchers.IO)
+        calendarDays.observe().flatMapLatest { now ->
+            playbackHistoryDao.getOnThisDay(
+                month = now.monthValue,
+                day = now.dayOfMonth,
+                todayStartMs = StatsPeriod.TODAY.window(now).startMs,
+                limit = ON_THIS_DAY_LIMIT,
+            )
+        }.mapListToDomain { it.toDomain() }
     }
 
     private val randomPicks = MutableStateFlow(0)
@@ -194,17 +186,28 @@ class HomeViewModel @Inject constructor(
             .map { _ -> playbackManager.queue.upcomingEntries(QUEUE_PREVIEW_SIZE) }
             .flowOn(Dispatchers.Main.immediate) // upstream MediaController access stays on Main
             .distinctUntilChanged()
-            .map { entries ->
-                val byId = trackRepository.getByIds(entries.map { it.trackId }).associateBy { it.id }
-                entries.mapNotNull { entry -> byId[entry.trackId]?.let { UpcomingTrack(it, entry.timelineIndex) } }
+            .flatMapLatest { entries ->
+                trackRepository.observeByIds(entries.map { it.trackId }.distinct()).map { rows ->
+                    val byId = rows.associateBy { it.id }
+                    entries.mapNotNull { entry -> byId[entry.trackId]?.let { UpcomingTrack(it, entry.timelineIndex) } }
+                }
             }
             .flowOn(Dispatchers.IO) // applies only to the Room-resolving map above
 
     /** Empty while the section is off; the walk above is costly on a long queue. */
     val queuePreview: StateFlow<List<UpcomingTrack>> = section({ it.queuePreview }, emptyList()) { upcomingTracks }
 
-    /** Jumps within the playing queue. */
-    fun skipToQueueItem(timelineIndex: Int) = playbackManager.queue.skipToQueueItem(timelineIndex)
+    /**
+     * Jumps to this queue entry. When the queue moved, jumps to the track's next entry.
+     * A track that left the queue plays on its own.
+     */
+    fun playUpcoming(upcoming: UpcomingTrack) {
+        val queue = playbackManager.queue
+        val trackId = upcoming.track.id
+        if (queue.skipToQueueItem(upcoming.timelineIndex, trackId)) return
+        val moved = queue.upcomingEntries(Int.MAX_VALUE).firstOrNull { it.trackId == trackId }
+        if (moved != null) queue.skipToQueueItem(moved.timelineIndex) else playTrack(upcoming.track)
+    }
 
     fun hideSection(section: HomeSection) = setSectionShown(section, false)
 
@@ -282,8 +285,12 @@ private const val ROW_SIZE = 20
 
 private const val STOP_TIMEOUT_MS = 5_000L
 
+private fun daySeed(day: LocalDate): Long = (day.year * DAYS_PER_YEAR_SLOT + day.dayOfYear).toLong()
+
 /** Room for 366 day numbers, so year+day makes a unique daily seed. */
 private const val DAYS_PER_YEAR_SLOT = 1000
+
+private const val CALENDAR_DAYS = 30L
 
 private const val ON_THIS_DAY_LIMIT = 10
 

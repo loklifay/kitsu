@@ -371,8 +371,13 @@ class PlaybackQueueController(
         )
     }
 
-    fun skipToQueueItem(index: Int) {
-        controller()?.seekToDefaultPosition(index)
+    /** False only when the queue moved and [trackId] is no longer at [index]; nothing changes then. */
+    fun skipToQueueItem(index: Int, trackId: Long? = null): Boolean {
+        val ctrl = controller() ?: return true
+        val stands = trackId == null ||
+            (index < ctrl.mediaItemCount && ctrl.getMediaItemAt(index).mediaId == trackId.toString())
+        if (stands) ctrl.seekToDefaultPosition(index)
+        return stands
     }
 
     fun getQueue(): List<MediaItem> = getQueueEntries().map { it.mediaItem }

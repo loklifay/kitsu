@@ -20,6 +20,9 @@ interface TrackRepository {
 
     suspend fun getByIds(ids: List<Long>): List<Track>
 
+    /** Follows the rows of a few [ids], in their order; a deleted id is missing. */
+    fun observeByIds(ids: List<Long>): Flow<List<Track>>
+
     /** A negative [limit] means all of them. */
     fun getFavorites(limit: Int = -1): Flow<List<Track>>
 
