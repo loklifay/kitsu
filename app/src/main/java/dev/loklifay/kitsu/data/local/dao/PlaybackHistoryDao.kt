@@ -19,6 +19,9 @@ import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 
+/** A fully hidden track leaves the statistics. */
+private const val OF_VISIBLE_TRACK = "track_id NOT IN (SELECT id FROM tracks WHERE is_hidden = 1)"
+
 @Dao
 interface PlaybackHistoryDao {
 
@@ -44,7 +47,7 @@ interface PlaybackHistoryDao {
 
     @Query(
         "SELECT COALESCE(SUM(duration_played), 0) FROM playback_history " +
-            "WHERE played_at BETWEEN :startMs AND :endMs AND in_statistics = 1",
+            "WHERE played_at BETWEEN :startMs AND :endMs AND in_statistics = 1 AND $OF_VISIBLE_TRACK",
     )
     fun getListeningTimeInRange(startMs: Long, endMs: Long): Flow<Long>
 
@@ -110,7 +113,7 @@ interface PlaybackHistoryDao {
 
     @Query(
         "SELECT COUNT(DISTINCT track_id) FROM playback_history " +
-            "WHERE played_at BETWEEN :startMs AND :endMs AND in_statistics = 1",
+            "WHERE played_at BETWEEN :startMs AND :endMs AND in_statistics = 1 AND $OF_VISIBLE_TRACK",
     )
     fun getUniqueTrackCountInRange(startMs: Long, endMs: Long): Flow<Int>
 
@@ -118,12 +121,13 @@ interface PlaybackHistoryDao {
         """
         SELECT COALESCE(SUM(heard), 0) AS plays, COALESCE(SUM(duration_played), 0) AS listenedMs,
             COUNT(DISTINCT track_id) AS uniqueTracks
-        FROM playback_history WHERE played_at BETWEEN :startMs AND :endMs AND in_statistics = 1
+        FROM playback_history
+        WHERE played_at BETWEEN :startMs AND :endMs AND in_statistics = 1 AND $OF_VISIBLE_TRACK
     """,
     )
     fun observeTotalsInRange(startMs: Long, endMs: Long): Flow<PlayTotals>
 
-    @RawQuery(observedEntities = [PlaybackHistoryEntity::class])
+    @RawQuery(observedEntities = [PlaybackHistoryEntity::class, TrackEntity::class])
     fun getBucketTotals(query: SupportSQLiteQuery): Flow<List<BucketTotals>>
 
     /**
@@ -140,7 +144,7 @@ interface PlaybackHistoryDao {
                     "SELECT b.idx AS bucket, COALESCE(SUM(h.heard), 0) AS plays, " +
                     "COALESCE(SUM(h.duration_played), 0) AS listenedMs " +
                     "FROM buckets b LEFT JOIN playback_history h " +
-                    "ON h.played_at BETWEEN b.start_ms AND b.end_ms AND h.in_statistics = 1 " +
+                    "ON h.played_at BETWEEN b.start_ms AND b.end_ms AND h.in_statistics = 1 AND $OF_VISIBLE_TRACK " +
                     "GROUP BY b.idx ORDER BY b.idx",
                 args.toTypedArray(),
             ),
@@ -163,13 +167,16 @@ interface PlaybackHistoryDao {
      * When each play since [startMs] happened. Days are cut in Kotlin: SQLite's `localtime` follows the C
      * library's zone, not necessarily the app's.
      */
-    @Query("SELECT played_at FROM playback_history WHERE played_at >= :startMs AND in_statistics = 1 AND heard = 1")
+    @Query(
+        "SELECT played_at FROM playback_history " +
+            "WHERE played_at >= :startMs AND in_statistics = 1 AND heard = 1 AND $OF_VISIBLE_TRACK",
+    )
     fun observePlayTimesSince(startMs: Long): Flow<List<Long>>
 
     @Query("SELECT MIN(played_at) FROM playback_history WHERE in_history = 1")
     suspend fun getEarliestPlayedAt(): Long?
 
-    @Query("SELECT MIN(played_at) FROM playback_history WHERE in_statistics = 1")
+    @Query("SELECT MIN(played_at) FROM playback_history WHERE in_statistics = 1 AND $OF_VISIBLE_TRACK")
     fun observeEarliestCountedPlayAt(): Flow<Long?>
 
     @RawQuery(observedEntities = [PlaybackHistoryEntity::class])
@@ -203,8 +210,10 @@ interface PlaybackHistoryDao {
         """
         SELECT h.played_at AS playedAt, h.duration_played AS durationPlayed, h.heard AS heard
         FROM playback_history h
+        INNER JOIN tracks t ON t.id = h.track_id
         INNER JOIN track_artists ta ON ta.track_id = h.track_id
-        WHERE ta.artist_id = :artistId AND h.played_at BETWEEN :startMs AND :endMs AND h.in_statistics = 1
+        WHERE ta.artist_id = :artistId AND h.played_at BETWEEN :startMs AND :endMs
+            AND h.in_statistics = 1 AND t.is_hidden = 0
     """,
     )
     fun observeArtistPlays(artistId: Long, startMs: Long, endMs: Long): Flow<List<PlayInstant>>
@@ -214,7 +223,8 @@ interface PlaybackHistoryDao {
         SELECT h.played_at AS playedAt, h.duration_played AS durationPlayed, h.heard AS heard
         FROM playback_history h
         INNER JOIN tracks t ON t.id = h.track_id
-        WHERE t.album_id = :albumId AND h.played_at BETWEEN :startMs AND :endMs AND h.in_statistics = 1
+        WHERE t.album_id = :albumId AND h.played_at BETWEEN :startMs AND :endMs
+            AND h.in_statistics = 1 AND t.is_hidden = 0
     """,
     )
     fun observeAlbumPlays(albumId: Long, startMs: Long, endMs: Long): Flow<List<PlayInstant>>

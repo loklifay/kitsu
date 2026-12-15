@@ -193,6 +193,34 @@ class TopPlaysQueryTest {
         }
     }
 
+    @Test
+    fun `a hidden track counts in no total, chart or card, and comes back with the undo`() = runTest {
+        val albumId = database.albumDao().insert(AlbumEntity(name = "Greatest Hits", artist = "Queen"))
+        val hidden = givenTrack("Bohemian Rhapsody", artist = "Queen", albumId = albumId)
+        val artistId = requireNotNull(database.artistDao().getByName("Queen")).id
+        givenPlays(hidden, times = 2)
+        givenPlays(givenTrack("Waterloo", artist = "ABBA"), times = 1, at = PERIOD_START + 10)
+        val hour = listOf(PERIOD_START until PERIOD_START + HOUR_MS)
+
+        dao.observeBucketTotals(hour).test {
+            assertEquals(3, awaitItem().single().plays)
+
+            database.trackDao().setHidden(listOf(hidden), true)
+            assertEquals(BucketTotals(bucket = 0, plays = 1, listenedMs = 180_000L), awaitItem().single())
+            assertEquals(PlayTotals(1, 180_000L, 1), dao.observeTotalsInRange(PERIOD_START, PERIOD_END).first())
+            assertEquals(180_000L, dao.getListeningTimeInRange(PERIOD_START, PERIOD_END).first())
+            assertEquals(1, dao.getUniqueTrackCountInRange(PERIOD_START, PERIOD_END).first())
+            assertEquals(listOf(PERIOD_START + 10), dao.observePlayTimesSince(PERIOD_START).first())
+            assertEquals(PERIOD_START + 10, dao.observeEarliestCountedPlayAt().first())
+            assertEquals(0, dao.observeAlbumPlays(albumId, PERIOD_START, PERIOD_END).first().size)
+            assertEquals(0, dao.observeArtistPlays(artistId, PERIOD_START, PERIOD_END).first().size)
+
+            database.trackDao().setHidden(listOf(hidden), false)
+            assertEquals(3, awaitItem().single().plays)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
     private suspend fun givenTrack(title: String, artist: String, albumId: Long? = null): Long {
         val trackId = database.trackDao().insert(
             TrackEntity(
