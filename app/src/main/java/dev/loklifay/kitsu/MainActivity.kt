@@ -258,7 +258,8 @@ class MainActivity : ComponentActivity() {
         val needsManualPip = Build.VERSION.SDK_INT in Build.VERSION_CODES.O until Build.VERSION_CODES.S
         if (needsManualPip && isPipEnabled && isPlayerExpanded) {
             try {
-                enterPictureInPictureMode(buildPipParams(autoEnter = false, isPlaying = true))
+                val isPlaying = playbackManager.uiState.value.isPlaying
+                enterPictureInPictureMode(buildPipParams(autoEnter = false, isPlaying = isPlaying))
             } catch (e: IllegalStateException) {
                 KitsuLog.w(TAG, "Picture-in-picture refused", e)
             }
