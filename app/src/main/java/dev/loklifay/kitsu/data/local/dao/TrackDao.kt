@@ -139,7 +139,7 @@ interface TrackDao {
         SELECT
             (SELECT COUNT(*) FROM tracks WHERE is_favorite = 1 AND is_hidden = 0) AS favorites,
             (SELECT COUNT(DISTINCT h.track_id) FROM playback_history h
-                JOIN tracks t ON t.id = h.track_id WHERE t.is_hidden = 0) AS recentlyPlayed,
+                JOIN tracks t ON t.id = h.track_id WHERE t.is_hidden = 0 AND h.in_history = 1) AS recentlyPlayed,
             (SELECT COUNT(*) FROM track_stats s
                 JOIN tracks t ON t.id = s.track_id WHERE s.play_count > 0 AND t.is_hidden = 0) AS mostPlayed,
             (SELECT COUNT(*) FROM tracks
@@ -154,7 +154,7 @@ interface TrackDao {
         SELECT t.*, s.play_count, s.last_played_at, s.saved_position FROM tracks t
         INNER JOIN playback_history h ON t.id = h.track_id
         LEFT JOIN track_stats s ON s.track_id = t.id
-        WHERE t.is_hidden = 0
+        WHERE t.is_hidden = 0 AND h.in_history = 1
         GROUP BY t.id
         ORDER BY MAX(h.played_at) DESC
         LIMIT :limit

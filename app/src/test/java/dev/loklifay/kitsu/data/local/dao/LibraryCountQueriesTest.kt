@@ -87,6 +87,24 @@ class LibraryCountQueriesTest {
     }
 
     @Test
+    fun `listens kept for statistics alone are neither listed nor counted as recent, nor lift a track`() = runTest {
+        database.playbackHistoryDao().insertAll(
+            listOf(
+                PlaybackHistoryEntity(trackId = 1L, playedAt = 100L),
+                PlaybackHistoryEntity(trackId = 3L, playedAt = 200L),
+                PlaybackHistoryEntity(trackId = 1L, playedAt = 300L, inHistory = false),
+            ),
+        )
+        assertEquals(listOf(3L, 1L), database.trackDao().getRecentlyPlayed().first().map { it.track.id })
+
+        database.playbackHistoryDao().deleteOlderThan(300L)
+
+        assertEquals(emptyList<Long>(), database.trackDao().getRecentlyPlayed().first().map { it.track.id })
+        val counts = database.trackDao().observeSystemPlaylistCounts(recentlyAddedSince = null).first()
+        assertEquals(0, counts.recentlyPlayed)
+    }
+
+    @Test
     fun `a limited list takes the newest additions`() = runTest {
         val newest = database.trackDao().getRecentlyAdded(since = 0L, limit = 1).first()
 
