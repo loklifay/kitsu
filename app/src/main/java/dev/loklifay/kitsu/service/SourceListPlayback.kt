@@ -11,8 +11,8 @@ import dev.loklifay.kitsu.data.repository.StoredSourceList
 import dev.loklifay.kitsu.domain.model.PlaybackSource
 import dev.loklifay.kitsu.domain.model.QueueSequence
 import dev.loklifay.kitsu.domain.model.Track
+import dev.loklifay.kitsu.service.MediaItemMapper.libraryTrackId
 import dev.loklifay.kitsu.service.MediaItemMapper.toMediaItem
-import dev.loklifay.kitsu.service.MediaItemMapper.trackId
 import dev.loklifay.kitsu.util.Constants
 import kotlin.random.Random
 import kotlinx.coroutines.CoroutineDispatcher
@@ -80,8 +80,8 @@ class SourceListPlayback(
     }
 
     /**
-     * The queue as the user sees it: each source list's yet-to-come part, from where the service stopped
-     * loading it, follows its last item in [items]. A repeating walk has no end to add up to, so it stays the window.
+     * The library tracks of the queue, with each source list's unloaded part after its last item in [items].
+     * A repeating walk has no end, so it stays the window.
      */
     suspend fun wholeQueue(items: List<MediaItem>, repeatsAll: Boolean): List<Long> {
         val lastAt = HashMap<Long, Int>()
@@ -96,7 +96,7 @@ class SourceListPlayback(
         return withContext(ioDispatcher) {
             buildList {
                 items.forEachIndexed { index, item ->
-                    item.trackId()?.let(::add)
+                    item.libraryTrackId()?.let(::add)
                     val generation = item.sourceGeneration() ?: return@forEachIndexed
                     val list = lists[generation]?.takeIf { lastAt[generation] == index && !cyclic }
                     val position = item.sourcePosition()

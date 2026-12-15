@@ -38,6 +38,9 @@ interface PlaylistRepository {
         description: String? = null,
         icon: String = "",
     ): Long
+
+    /** [createWithEntries] if any of [trackIds] is still in the library. Returns the number of tracks added. */
+    suspend fun createFromTracks(name: String, trackIds: List<Long>): Int
     suspend fun updatePlaylistInfo(playlistId: Long, name: String, description: String?)
     suspend fun setIcon(playlistId: Long, icon: String)
 

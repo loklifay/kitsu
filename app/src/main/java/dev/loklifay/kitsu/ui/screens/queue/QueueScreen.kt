@@ -133,6 +133,7 @@ import dev.loklifay.kitsu.ui.theme.currentMotion
 import dev.loklifay.kitsu.ui.viewmodels.PlayerViewModel
 import dev.loklifay.kitsu.ui.viewmodels.PlaylistViewModel
 import dev.loklifay.kitsu.ui.viewmodels.QueuesViewModel
+import dev.loklifay.kitsu.ui.viewmodels.rememberNoTracksToast
 import dev.loklifay.kitsu.ui.viewmodels.sharedPlayerViewModel
 import dev.loklifay.kitsu.util.formatDuration
 import kotlinx.coroutines.flow.StateFlow
@@ -237,13 +238,15 @@ fun QueueScreen(
     val queues by queuesViewModel.summaries.collectAsStateWithLifecycle()
     val activeQueueId by queuesViewModel.activeQueueId.collectAsStateWithLifecycle()
     val lastQueueMessage = stringResource(R.string.queue_delete_last)
-    var showPlaylistPicker by remember { mutableStateOf(false) }
+    // One snapshot for the picker's count, its ticks and the write.
+    var pickedIds by remember { mutableStateOf<List<Long>?>(null) }
     val userPlaylists by playlistViewModel.userPlaylists.collectAsStateWithLifecycle()
-    val addedMessage = stringResource(R.string.playlist_tracks_added)
+    val noTracks = rememberNoTracksToast()
     val saveFailedMessage = stringResource(R.string.queue_save_failed)
-    val saveQueue: (String) -> Unit = { name ->
+    val saveQueue: (String, List<Long>?) -> Unit = { name, trackIds ->
         playerViewModel.saveQueueAsPlaylist(
             name = name,
+            trackIds = trackIds,
             onSuccess = {
                 ToastManager.show(resources.getString(R.string.queue_save_success, name), ToastType.SUCCESS)
             },
@@ -276,21 +279,26 @@ fun QueueScreen(
         )
     }
 
-    if (showPlaylistPicker) {
+    pickedIds?.let { trackIds ->
         PlaylistPickerSheet(
             playlists = userPlaylists,
-            trackCount = rows.entries.size,
-            trackIds = rows.entries.mapNotNull { it.mediaItem.mediaId.toLongOrNull() },
-            onDismiss = { showPlaylistPicker = false },
+            trackCount = trackIds.size,
+            trackIds = trackIds,
+            onDismiss = { pickedIds = null },
             onPlaylistSelect = { targetId ->
-                showPlaylistPicker = false
-                playerViewModel.addQueueToPlaylist(targetId) { added ->
-                    if (added > 0) ToastManager.show(addedMessage, ToastType.SUCCESS)
+                pickedIds = null
+                playerViewModel.addToPlaylist(targetId, trackIds) { added ->
+                    if (added > 0) {
+                        val message = resources.getQuantityString(R.plurals.playlist_tracks_added_count, added, added)
+                        ToastManager.show(message, ToastType.SUCCESS)
+                    } else {
+                        noTracks()
+                    }
                 }
             },
             onCreateNew = { name ->
-                showPlaylistPicker = false
-                saveQueue(name)
+                pickedIds = null
+                saveQueue(name, trackIds)
             },
         )
     }
@@ -330,7 +338,10 @@ fun QueueScreen(
             },
             onAddToPlaylist = {
                 showQueueActions = false
-                showPlaylistPicker = true
+                scope.launch {
+                    val trackIds = playerViewModel.queueTrackIds()
+                    if (trackIds.isEmpty()) noTracks() else pickedIds = trackIds
+                }
             },
             onClearHistory = {
                 showQueueActions = false
@@ -372,7 +383,7 @@ fun QueueScreen(
         val saveAsPlaylist = {
             val name = playlistName.trim()
             if (name.isNotEmpty()) {
-                saveQueue(name)
+                saveQueue(name, null)
                 showSaveDialog = false
                 playlistName = ""
             }

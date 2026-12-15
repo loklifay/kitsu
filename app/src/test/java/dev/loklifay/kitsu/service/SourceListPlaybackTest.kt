@@ -49,6 +49,14 @@ class SourceListPlaybackTest {
         assertEquals(expected, saved)
     }
 
+    @Test
+    fun `an opened file and a stream are not saved with the queue`() = runTest {
+        coEvery { sources.storedSourceListsOf(QUEUE_ID) } returns emptyList()
+        val items = listOf("-1", "5", "radio:3", "5").map { MediaItem.Builder().setMediaId(it).build() }
+
+        assertEquals(listOf(5L, 5L), playback.wholeQueue(items, repeatsAll = false))
+    }
+
     private companion object {
         const val QUEUE_ID = 1L
         const val GENERATION = 77L

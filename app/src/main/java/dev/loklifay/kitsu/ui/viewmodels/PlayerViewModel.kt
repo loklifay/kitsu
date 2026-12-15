@@ -318,36 +318,27 @@ class PlayerViewModel @Inject constructor(
         }
     }
 
-    /** Appends the whole queue to an existing playlist. Reports how many tracks were added. */
-    fun addQueueToPlaylist(playlistId: Long, onDone: (Int) -> Unit) {
-        viewModelScope.launch {
-            val trackIds = playbackManager.queue.sourceList.wholeQueue(
-                playbackManager.queue.getQueue(),
-                repeatsAll = playbackManager.playbackState.value.repeatMode == RepeatMode.ALL,
-            )
-            if (trackIds.isNotEmpty()) {
-                playlistRepository.addTracksToPlaylist(playlistId, trackIds)
-            }
-            onDone(trackIds.size)
-        }
+    /** The library tracks of the queue, including the unloaded parts of its long lists. */
+    suspend fun queueTrackIds(): List<Long> = playbackManager.queue.sourceList.wholeQueue(
+        playbackManager.queue.getQueue(),
+        repeatsAll = playbackManager.playbackState.value.repeatMode == RepeatMode.ALL,
+    )
+
+    /** [onDone] gets how many of [trackIds] were still in the library and were added. */
+    fun addToPlaylist(playlistId: Long, trackIds: List<Long>, onDone: (Int) -> Unit) {
+        viewModelScope.launch { onDone(playlistRepository.addTracksToPlaylist(playlistId, trackIds).size) }
     }
 
-    /** [onError] also covers a queue with no library track in it: a stream or an opened file has no row. */
+    /**
+     * Saves [trackIds], or the current queue when null.
+     * [onError] also covers a queue without library tracks, such as a stream or an opened file.
+     */
     @Suppress("TooGenericExceptionCaught") // a failed write is reported to the user, never fatal
-    fun saveQueueAsPlaylist(name: String, onSuccess: () -> Unit, onError: () -> Unit) {
+    fun saveQueueAsPlaylist(name: String, trackIds: List<Long>?, onSuccess: () -> Unit, onError: () -> Unit) {
         viewModelScope.launch {
             try {
-                val trackIds = playbackManager.queue.sourceList.wholeQueue(
-                    playbackManager.queue.getQueue(),
-                    repeatsAll = playbackManager.playbackState.value.repeatMode == RepeatMode.ALL,
-                )
-                if (trackIds.isEmpty()) {
-                    onError()
-                    return@launch
-                }
-                val playlistId = playlistRepository.createPlaylist(name)
-                playlistRepository.addTracksToPlaylist(playlistId, trackIds)
-                onSuccess()
+                val saved = playlistRepository.createFromTracks(name, trackIds ?: queueTrackIds())
+                if (saved > 0) onSuccess() else onError()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

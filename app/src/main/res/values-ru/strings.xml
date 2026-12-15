@@ -1484,7 +1484,6 @@
     <string name="playlist_search_tracks">Поиск в плейлисте…</string>
     <string name="playlist_add_tracks">Добавить треки</string>
     <string name="playlist_add_selected">Добавить (%d)</string>
-    <string name="playlist_tracks_added">Добавлено в плейлист</string>
     <string name="playlist_already_added">Уже в плейлисте</string>
     <string name="playlist_add_description">Добавить описание</string>
     <string name="playlist_remove_track">Убрать из плейлиста</string>

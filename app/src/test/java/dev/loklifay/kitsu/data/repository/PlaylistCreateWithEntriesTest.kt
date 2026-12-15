@@ -84,5 +84,13 @@ class PlaylistCreateWithEntriesTest {
 
         assertEquals(2, database.playlistDao().getByIdOnce(id)?.trackCount)
         assertEquals(listOf(track, track), database.playlistDao().getTrackIdsForPlaylist(id))
+        assertEquals(2, repository.createFromTracks("Night drive", listOf(track, -1L, track, 0L)))
+    }
+
+    @Test
+    fun `a list with no library track left makes no playlist`() = runTest {
+        assertEquals(0, repository.createFromTracks("Night drive", listOf(-1L, 9_999L)))
+
+        assertEquals(emptyList<Long>(), database.playlistDao().getAllPlaylistsList().map { it.id })
     }
 }

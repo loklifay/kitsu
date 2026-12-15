@@ -95,6 +95,13 @@ class PlaylistRepositoryImpl @Inject constructor(
         id
     }
 
+    override suspend fun createFromTracks(name: String, trackIds: List<Long>): Int = transactions.inTransaction {
+        val inLibrary = existingOf(trackIds)
+        val taken = trackIds.filter { it in inLibrary }
+        if (taken.isNotEmpty()) createWithEntries(name, taken)
+        taken.size
+    }
+
     override suspend fun updatePlaylistInfo(playlistId: Long, name: String, description: String?) =
         playlistDao.updatePlaylistInfo(playlistId, name, description)
 

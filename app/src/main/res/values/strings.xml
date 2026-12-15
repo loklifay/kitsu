@@ -1444,7 +1444,6 @@
     <string name="playlist_search_tracks">Search in playlist…</string>
     <string name="playlist_add_tracks">Add tracks</string>
     <string name="playlist_add_selected">Add (%d)</string>
-    <string name="playlist_tracks_added">Added to playlist</string>
     <string name="playlist_already_added">Already in the playlist</string>
     <string name="playlist_add_description">Add description</string>
     <string name="playlist_remove_track">Remove from playlist</string>
