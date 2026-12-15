@@ -60,15 +60,18 @@ fun AlbumDetailScreen(
     val artistId by viewModel.artistId.collectAsStateWithLifecycle()
     val playbackSource = PlaybackSource.album(album?.id ?: 0L)
     var showMenu by remember { mutableStateOf(false) }
+    val rows = remember(tracks) { DetailRows.Held(tracks) }
 
     val actions = rememberTrackScreenActions(
-        onPlayNow = { track -> playerViewModel.playTracks(tracks, tracks.indexOf(track), playbackSource) },
+        onPlayNow = { track ->
+            rows.rowOf(track.id).takeIf { it >= 0 }?.let { playerViewModel.playTracks(tracks, it, playbackSource) }
+        },
         navigation = navigation,
     )
 
     TrackDetailScaffold(
         title = album?.name.orEmpty(),
-        rows = remember(tracks) { DetailRows.Held(tracks) },
+        rows = rows,
         actions = actions,
         onNavigateBack = onNavigateBack,
         onTrackClick = { index -> playerViewModel.playTracks(tracks, index, playbackSource) },

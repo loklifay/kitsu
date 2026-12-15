@@ -52,9 +52,12 @@ fun TrackContextMenu(
     quickActions: List<QuickAction>? = null,
     trackActionsViewModel: TrackActionsViewModel = hiltViewModel(),
 ) {
+    // The caller's track is a snapshot, and the favourite changes while the menu is open.
+    val row by remember(track.id) { trackActionsViewModel.observeRow(track.id) }.collectAsStateWithLifecycle(null)
+    val current = track.withFlagsOf(row)
     // Every action but the favourite then closes the menu; the favourite toggles in place and glows.
     val onAction: (TrackAction) -> Unit = { action ->
-        handler(track, action)
+        handler(current, action)
         if (action != TrackAction.ToggleFavorite) onDismiss()
     }
     val storedTiles by trackActionsViewModel.menuTiles.collectAsStateWithLifecycle()
@@ -64,23 +67,23 @@ fun TrackContextMenu(
     val asRows = remember(tiles, quickActions == null) {
         if (quickActions == null) TrackMenuTile.entries.toSet() - tiles.toSet() else ROW_ONLY_TILES
     }
-    val offered = { action: TrackAction -> handler.offers(track, action, removeFromPlaylist) }
+    val offered = { action: TrackAction -> handler.offers(current, action, removeFromPlaylist) }
 
     ActionSheet(
         onDismiss = onDismiss,
         header = {
             ActionSheetHeader(
-                title = track.title,
-                subtitle = "${artistLabel(track.artist)} • ${track.duration.formatDuration()}",
-            ) { TrackArtwork(track) }
+                title = current.title,
+                subtitle = "${artistLabel(current.artist)} • ${current.duration.formatDuration()}",
+            ) { TrackArtwork(current) }
         },
-        quickActions = quickActions ?: tiles.map { tile -> trackTile(tile, track, handler, onAction) },
+        quickActions = quickActions ?: tiles.map { tile -> trackTile(tile, current, handler, onAction) },
     ) {
         if (screenActions != null) ActionGroup(content = screenActions)
 
         PlayGroup(asRows, offered, onAction)
-        GoToGroup(track, asRows, offered, onAction)
-        ToolsGroup(track, asRows, offered, onAction)
+        GoToGroup(current, asRows, offered, onAction)
+        ToolsGroup(current, asRows, offered, onAction)
 
         val hide = offered(TrackAction.Hide)
         val libraryHide = offered(TrackAction.ToggleLibraryHidden)
@@ -91,7 +94,7 @@ fun TrackContextMenu(
                     ActionRow(
                         lucide(Lucide.drawable.lucide_ic_library_big),
                         stringResource(
-                            if (track.hiddenFromLibrary) {
+                            if (current.hiddenFromLibrary) {
                                 R.string.action_return_to_library
                             } else {
                                 R.string.action_hide_from_library
@@ -124,6 +127,13 @@ fun TrackContextMenu(
             }
         }
     }
+}
+
+/** Takes the flags a menu can toggle from [row] when it is this track's. */
+internal fun Track.withFlagsOf(row: Track?): Track = if (row?.id == id) {
+    copy(isFavorite = row.isFavorite, hiddenFromLibrary = row.hiddenFromLibrary)
+} else {
+    this
 }
 
 /** The tiles that stay rows when the caller supplies its own quick actions. */

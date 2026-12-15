@@ -27,6 +27,7 @@ class TrackContextMenuTest {
     private val ran = mutableListOf<TrackAction>()
     private val opened = mutableListOf<String>()
     private var dismissed = 0
+    private val row = MutableStateFlow<Track?>(null)
 
     @Test
     fun anActionRunsAndClosesTheMenu() {
@@ -48,6 +49,22 @@ class TrackContextMenuTest {
 
         assertEquals(listOf(TrackAction.ToggleFavorite), ran)
         assertEquals(0, dismissed)
+    }
+
+    @Test
+    fun aSecondTapOnTheFavouriteTakesTheFirstBack() {
+        val asked = mutableListOf<Boolean>()
+        showMenu(onRun = { shown ->
+            asked += !shown.isFavorite
+            row.value = shown.copy(isFavorite = !shown.isFavorite)
+        })
+
+        rule.onNodeWithText(rule.activity.getString(R.string.player_add_favorite)).performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText(rule.activity.getString(R.string.player_remove_favorite)).performClick()
+        rule.waitForIdle()
+
+        assertEquals(listOf(true, false), asked)
     }
 
     @Test
@@ -81,6 +98,7 @@ class TrackContextMenuTest {
     private fun showNavigatingMenu(shown: Track) {
         val viewModel = mockk<TrackActionsViewModel>(relaxed = true) {
             every { menuTiles } returns MutableStateFlow(emptyList())
+            every { observeRow(any()) } returns row
         }
         rule.setContent {
             val handler = rememberTrackActionHandler(
@@ -101,12 +119,14 @@ class TrackContextMenuTest {
         rule.waitForIdle()
     }
 
-    private fun showMenu() {
+    private fun showMenu(onRun: (Track) -> Unit = {}) {
         val viewModel = mockk<TrackActionsViewModel> {
             every { menuTiles } returns MutableStateFlow(emptyList())
+            every { observeRow(any()) } returns row
         }
-        val handler = TrackActionHandler(setOf(TrackAction.Hide, TrackAction.ToggleFavorite)) { _, action ->
+        val handler = TrackActionHandler(setOf(TrackAction.Hide, TrackAction.ToggleFavorite)) { shown, action ->
             ran += action
+            onRun(shown)
         }
         rule.setContent {
             TrackContextMenu(

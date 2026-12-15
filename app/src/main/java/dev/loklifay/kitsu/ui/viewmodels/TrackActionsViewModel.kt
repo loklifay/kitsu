@@ -19,6 +19,7 @@ import dev.loklifay.kitsu.ui.screens.library.components.TrackMenuTile
 import dev.loklifay.kitsu.ui.screens.library.components.parseTrackMenuTiles
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -50,6 +51,9 @@ class TrackActionsViewModel @Inject constructor(
         // Room invalidates per table, so every play count written re-runs this query and re-emits an identical map.
         .distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(SUBSCRIPTION_TIMEOUT_MS), emptyMap())
+
+    /** Null for a stream or an opened file. */
+    fun observeRow(trackId: Long): Flow<Track?> = trackRepository.getById(trackId).distinctUntilChanged()
 
     suspend fun artistsOf(track: Track): List<Artist> = artistRepository.creditedOn(track.id, track.artist)
 
