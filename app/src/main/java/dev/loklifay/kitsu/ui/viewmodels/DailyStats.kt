@@ -1,13 +1,16 @@
 package dev.loklifay.kitsu.ui.viewmodels
 
 import dev.loklifay.kitsu.data.local.dao.PlayInstant
+import dev.loklifay.kitsu.util.CalendarDays
+import java.time.ZonedDateTime
 import java.util.Calendar
 import java.util.Locale
+import java.util.TimeZone
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.emitAll
-import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 
@@ -43,8 +46,10 @@ private class StatsWeek(val dayStarts: List<Long>, val endMs: Long, val dayLabel
 }
 
 /** Day names come from [Calendar] because `MainActivity` sets the default locale. */
-private fun currentStatsWeek(): StatsWeek {
-    val day = Calendar.getInstance()
+private fun statsWeek(now: ZonedDateTime): StatsWeek {
+    val day = Calendar.getInstance(TimeZone.getTimeZone(now.zone)).apply {
+        timeInMillis = now.toInstant().toEpochMilli()
+    }
     val dayStarts = mutableListOf<Long>()
     val labels = mutableListOf<String>()
 
@@ -58,10 +63,14 @@ private fun currentStatsWeek(): StatsWeek {
     return StatsWeek(dayStarts, endMs = day.startOfDay(), dayLabels = labels)
 }
 
-/** The week's card, read again whenever a play in its range is stored; the week is fixed per collection. */
-fun weeklyListeningStats(plays: (startMs: Long, endMs: Long) -> Flow<List<PlayInstant>>): Flow<DailyStats> = flow {
-    val week = currentStatsWeek()
-    emitAll(plays(week.dayStarts.first(), week.endMs).map(week::bucket))
+/** The week's card, reread on a new play in its range and on a new day. */
+@OptIn(ExperimentalCoroutinesApi::class)
+fun weeklyListeningStats(
+    days: CalendarDays,
+    plays: (startMs: Long, endMs: Long) -> Flow<List<PlayInstant>>,
+): Flow<DailyStats> = days.observe().flatMapLatest { now ->
+    val week = statsWeek(now)
+    plays(week.dayStarts.first(), week.endMs).map(week::bucket)
 }.distinctUntilChanged().flowOn(Dispatchers.Default)
 
 private fun Calendar.startOfDay(): Long = (clone() as Calendar).apply {

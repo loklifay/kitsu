@@ -14,6 +14,7 @@ import dev.loklifay.kitsu.domain.repository.ArtistRepository
 import dev.loklifay.kitsu.domain.repository.TrackRepository
 import dev.loklifay.kitsu.domain.service.DynamicColorService
 import dev.loklifay.kitsu.ui.navigation.AlbumDetailRoute
+import dev.loklifay.kitsu.util.CalendarDays
 import javax.inject.Inject
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.SharingStarted
@@ -30,6 +31,7 @@ class AlbumDetailViewModel @Inject constructor(
     albumRepository: AlbumRepository,
     trackRepository: TrackRepository,
     private val playbackHistoryDao: PlaybackHistoryDao,
+    calendarDays: CalendarDays,
     artistRepository: ArtistRepository,
     dynamicColorService: DynamicColorService,
 ) : ViewModel() {
@@ -58,6 +60,6 @@ class AlbumDetailViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val dailyStats: StateFlow<DailyStats> =
-        weeklyListeningStats { from, to -> playbackHistoryDao.observeAlbumPlays(albumId, from, to) }
+        weeklyListeningStats(calendarDays) { from, to -> playbackHistoryDao.observeAlbumPlays(albumId, from, to) }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), DailyStats())
 }

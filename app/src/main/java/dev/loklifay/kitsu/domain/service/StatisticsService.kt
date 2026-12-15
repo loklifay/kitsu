@@ -9,9 +9,9 @@ import dev.loklifay.kitsu.data.local.dao.TrackDao
 import dev.loklifay.kitsu.data.local.entity.toDomain
 import dev.loklifay.kitsu.data.repository.mapListToDomain
 import dev.loklifay.kitsu.domain.model.Track
+import dev.loklifay.kitsu.util.CalendarDays
 import dev.loklifay.kitsu.util.requireOutputStream
 import java.io.OutputStreamWriter
-import java.time.ZonedDateTime
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
@@ -19,10 +19,8 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
@@ -36,73 +34,59 @@ class StatisticsService @Inject constructor(
     @param:ApplicationContext private val context: Context,
     private val playbackHistoryDao: PlaybackHistoryDao,
     private val trackDao: TrackDao,
+    private val calendarDays: CalendarDays,
 ) {
     private val json = Json { prettyPrint = true }
 
-    fun getStatistics(period: StatsPeriod): Flow<ListeningStats> {
-        val (startMs, endMs) = period.toTimeRange()
-        val listeningTime = playbackHistoryDao.getListeningTimeInRange(startMs, endMs)
-        val topTracks = getTopTracks(period)
-        val uniqueCount = playbackHistoryDao.getUniqueTrackCountInRange(startMs, endMs)
-
-        return combine(listeningTime, topTracks, uniqueCount) { time, tracks, unique ->
+    fun getStatistics(period: StatsPeriod, metric: StatsMetric): Flow<ListeningStats> =
+        combine(totalsOf(period), getTopTracks(period, metric)) { totals, tracks ->
             ListeningStats(
-                totalListeningTimeMs = time,
+                totalListeningTimeMs = totals.listenedMs,
                 topTracks = tracks,
-                uniqueTracksPlayed = unique,
+                uniqueTracksPlayed = totals.uniqueTracks,
                 period = period,
             )
         }
-    }
+
+    private fun totalsOf(period: StatsPeriod): Flow<PlayTotals> =
+        startOf(period).flatMapLatest { playbackHistoryDao.observeTotalsInRange(it, Long.MAX_VALUE) }
 
     fun getTotalTrackCount(): Flow<Int> = trackDao.getTrackCount()
 
     /** The period's most heard tracks; also what the "top of the period" system playlist plays. */
-    fun getTopTracks(
-        period: StatsPeriod,
-        limit: Int = TOP_LIMIT,
-        metric: StatsMetric = StatsMetric.LISTENING_TIME,
-    ): Flow<List<TrackPlayStats>> {
-        val (startMs, endMs) = period.toTimeRange()
-        return playbackHistoryDao.getTopTracksInRange(startMs, endMs, limit, metric.byTime).mapListToDomain {
-            TrackPlayStats(track = it.track.toDomain(), playCount = it.plays, listenedMs = it.listenedMs)
-        }
-    }
+    fun getTopTracks(period: StatsPeriod, metric: StatsMetric, limit: Int = TOP_LIMIT): Flow<List<TrackPlayStats>> =
+        startOf(period)
+            .flatMapLatest { playbackHistoryDao.getTopTracksInRange(it, Long.MAX_VALUE, limit, metric.byTime) }
+            .mapListToDomain {
+                TrackPlayStats(track = it.track.toDomain(), playCount = it.plays, listenedMs = it.listenedMs)
+            }
 
-    fun getTopArtists(
-        period: StatsPeriod,
-        limit: Int = TOP_LIMIT,
-        metric: StatsMetric = StatsMetric.PLAYS,
-    ): Flow<List<ArtistPlayStats>> {
-        val (startMs, endMs) = period.toTimeRange()
-        return playbackHistoryDao.getTopArtistsInRange(startMs, endMs, limit, metric.byTime).mapListToDomain {
-            ArtistPlayStats(
-                artist = it.artist,
-                playCount = it.plays,
-                totalDurationMs = it.listenedMs,
-                artistId = it.artistId,
-                artworkUri = it.artworkUri,
-            )
-        }
-    }
+    fun getTopArtists(period: StatsPeriod, metric: StatsMetric, limit: Int = TOP_LIMIT): Flow<List<ArtistPlayStats>> =
+        startOf(period)
+            .flatMapLatest { playbackHistoryDao.getTopArtistsInRange(it, Long.MAX_VALUE, limit, metric.byTime) }
+            .mapListToDomain {
+                ArtistPlayStats(
+                    artist = it.artist,
+                    playCount = it.plays,
+                    totalDurationMs = it.listenedMs,
+                    artistId = it.artistId,
+                    artworkUri = it.artworkUri,
+                )
+            }
 
-    fun getTopAlbums(
-        period: StatsPeriod,
-        limit: Int = TOP_LIMIT,
-        metric: StatsMetric = StatsMetric.PLAYS,
-    ): Flow<List<AlbumPlayStats>> {
-        val (startMs, endMs) = period.toTimeRange()
-        return playbackHistoryDao.getTopAlbumsInRange(startMs, endMs, limit, metric.byTime).mapListToDomain {
-            AlbumPlayStats(
-                albumId = it.albumId,
-                album = it.album,
-                artist = it.artist.orEmpty(),
-                playCount = it.plays,
-                artworkUri = it.artworkUri,
-                totalDurationMs = it.listenedMs,
-            )
-        }
-    }
+    fun getTopAlbums(period: StatsPeriod, metric: StatsMetric, limit: Int = TOP_LIMIT): Flow<List<AlbumPlayStats>> =
+        startOf(period)
+            .flatMapLatest { playbackHistoryDao.getTopAlbumsInRange(it, Long.MAX_VALUE, limit, metric.byTime) }
+            .mapListToDomain {
+                AlbumPlayStats(
+                    albumId = it.albumId,
+                    album = it.album,
+                    artist = it.artist.orEmpty(),
+                    playCount = it.plays,
+                    artworkUri = it.artworkUri,
+                    totalDurationMs = it.listenedMs,
+                )
+            }
 
     /** The period's totals beside the same stretch just before it, for the deltas. */
     fun getSummary(period: StatsPeriod): Flow<PeriodSummary> = windowOf(period).flatMapLatest { window ->
@@ -125,37 +109,42 @@ class StatisticsService @Inject constructor(
         }
     }
 
-    /** All time follows its first counted play; the day the window ends on stays the one it was opened on. */
-    private fun windowOf(period: StatsPeriod): Flow<StatsWindow> = flow {
-        val now = ZonedDateTime.now()
-        if (period != StatsPeriod.ALL_TIME) {
-            emit(period.window(now))
-            return@flow
-        }
-        emitAll(
-            playbackHistoryDao.observeEarliestCountedPlayAt()
-                .distinctUntilChanged()
-                .map { earliest -> period.window(now, earliest) },
-        )
+    /** Emits again on a new calendar day and, for all time, with the first counted play. */
+    private fun windowOf(period: StatsPeriod): Flow<StatsWindow> = calendarDays.observe().flatMapLatest { now ->
+        if (period != StatsPeriod.ALL_TIME) return@flatMapLatest flowOf(period.window(now))
+        playbackHistoryDao.observeEarliestCountedPlayAt()
+            .distinctUntilChanged()
+            .map { earliest -> period.window(now, earliest) }
     }
 
-    suspend fun exportJson(period: StatsPeriod, targetUri: Uri) {
-        val stats = getStatistics(period).first()
-        val topArtists = getTopArtists(period).first()
-        val topAlbums = getTopAlbums(period).first()
+    /** Open-ended, so plays made while the screen is open are counted. */
+    private fun startOf(period: StatsPeriod): Flow<Long> =
+        calendarDays.observe().map { period.window(it).startMs }.distinctUntilChanged()
 
-        val exportData = StatsExportData(
+    suspend fun exportJson(period: StatsPeriod, metric: StatsMetric, targetUri: Uri) {
+        val exportData = exportData(period, metric)
+        writeTo(targetUri) { writer -> writer.write(json.encodeToString(exportData)) }
+    }
+
+    /** Ranks all three tops by [metric]. */
+    private suspend fun exportData(period: StatsPeriod, metric: StatsMetric): StatsExportData {
+        val stats = getStatistics(period, metric).first()
+        val topArtists = getTopArtists(period, metric).first()
+        val topAlbums = getTopAlbums(period, metric).first()
+
+        return StatsExportData(
             period = period.name,
             totalListeningTimeMs = stats.totalListeningTimeMs,
             formattedListeningTime = stats.exportListeningTime,
             uniqueTracksPlayed = stats.uniqueTracksPlayed,
-            topTracks = stats.topTracks.map { (track, playCount) ->
+            topTracks = stats.topTracks.map { (track, playCount, listenedMs) ->
                 TrackStats(
                     title = track.title,
                     artist = track.artist,
                     album = track.album,
                     playCount = playCount,
                     duration = track.duration,
+                    listenedMs = listenedMs,
                 )
             },
             topArtists = topArtists.map { a ->
@@ -170,49 +159,48 @@ class StatisticsService @Inject constructor(
                     album = a.album,
                     artist = a.artist,
                     playCount = a.playCount,
+                    totalDurationMs = a.totalDurationMs,
                 )
             },
         )
-
-        writeTo(targetUri) { writer -> writer.write(json.encodeToString(exportData)) }
     }
 
     private suspend fun writeTo(targetUri: Uri, write: (OutputStreamWriter) -> Unit) = withContext(Dispatchers.IO) {
         OutputStreamWriter(context.contentResolver.requireOutputStream(targetUri)).use(write)
     }
 
-    suspend fun exportCsv(period: StatsPeriod, targetUri: Uri) {
-        val stats = getStatistics(period).first()
-        val topArtists = getTopArtists(period).first()
-        val topAlbums = getTopAlbums(period).first()
+    suspend fun exportCsv(period: StatsPeriod, metric: StatsMetric, targetUri: Uri) {
+        val stats = exportData(period, metric)
 
         writeTo(targetUri) { writer ->
-            writer.appendLine("# Statistics for ${period.name}")
-            writer.appendLine("Total Listening Time,${stats.exportListeningTime}")
+            writer.appendLine("# Statistics for ${stats.period}")
+            writer.appendLine("Total Listening Time,${stats.formattedListeningTime}")
             writer.appendLine("Unique Tracks Played,${stats.uniqueTracksPlayed}")
             writer.appendLine()
 
             writer.appendLine("# Top Tracks")
-            writer.appendLine("Title,Artist,Album,Play Count,Duration (ms)")
-            stats.topTracks.forEach { (track, playCount) ->
+            writer.appendLine("Title,Artist,Album,Play Count,Duration (ms),Listened (ms)")
+            stats.topTracks.forEach { track ->
                 writer.appendLine(
                     "${track.title.csvEscape()},${track.artist.csvEscape()}," +
-                        "${track.album.orEmpty().csvEscape()},$playCount,${track.duration}",
+                        "${track.album.orEmpty().csvEscape()},${track.playCount},${track.duration},${track.listenedMs}",
                 )
             }
             writer.appendLine()
 
             writer.appendLine("# Top Artists")
             writer.appendLine("Artist,Play Count,Total Duration (ms)")
-            topArtists.forEach { a ->
+            stats.topArtists.forEach { a ->
                 writer.appendLine("${a.artist.csvEscape()},${a.playCount},${a.totalDurationMs}")
             }
             writer.appendLine()
 
             writer.appendLine("# Top Albums")
-            writer.appendLine("Album,Artist,Play Count")
-            topAlbums.forEach { a ->
-                writer.appendLine("${a.album.csvEscape()},${a.artist.csvEscape()},${a.playCount}")
+            writer.appendLine("Album,Artist,Play Count,Total Duration (ms)")
+            stats.topAlbums.forEach { a ->
+                writer.appendLine(
+                    "${a.album.csvEscape()},${a.artist.csvEscape()},${a.playCount},${a.totalDurationMs}",
+                )
             }
         }
     }
@@ -230,12 +218,6 @@ enum class StatsPeriod {
     MONTH,
     YEAR,
     ALL_TIME,
-    ;
-
-    /**
-     * Open at the top, as on Home, so plays made while the screen is open are counted.
-     */
-    fun toTimeRange(): Pair<Long, Long> = window().startMs to Long.MAX_VALUE
 }
 
 data class ListeningStats(
@@ -323,13 +305,14 @@ data class TrackStats(
     val album: String?,
     val playCount: Int,
     val duration: Long,
+    val listenedMs: Long,
 )
 
 @Serializable
 data class ArtistExportStats(val artist: String, val playCount: Int, val totalDurationMs: Long)
 
 @Serializable
-data class AlbumExportStats(val album: String, val artist: String, val playCount: Int)
+data class AlbumExportStats(val album: String, val artist: String, val playCount: Int, val totalDurationMs: Long)
 
 private const val TOP_LIMIT = 10
 private const val MS_PER_HOUR = 3_600_000L

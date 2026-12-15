@@ -29,6 +29,7 @@ import dev.loklifay.kitsu.domain.service.PlaylistExportService
 import dev.loklifay.kitsu.domain.service.PlaylistFormat
 import dev.loklifay.kitsu.domain.service.PlaylistShortcutService
 import dev.loklifay.kitsu.domain.service.StatisticsService
+import dev.loklifay.kitsu.domain.service.StatsMetric
 import dev.loklifay.kitsu.domain.service.StatsPeriod
 import dev.loklifay.kitsu.ui.paging.TrackEntry
 import dev.loklifay.kitsu.ui.paging.paged
@@ -160,7 +161,7 @@ class PlaylistViewModel @Inject constructor(
         }.map { SystemPlaylistContent(emptyList(), order = it) }
 
         TOP_OF_PERIOD -> topPeriod.flatMapLatest { period ->
-            statisticsService.getTopTracks(period, TOP_OF_PERIOD_LIMIT)
+            statisticsService.getTopTracks(period, StatsMetric.LISTENING_TIME, TOP_OF_PERIOD_LIMIT)
         }.map { stats ->
             SystemPlaylistContent(stats.map { it.track }, stats.associate { it.track.id to it.playCount })
         }
@@ -181,7 +182,7 @@ class PlaylistViewModel @Inject constructor(
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), SystemPlaylistCounts())
 
     val topOfPeriodCount: StateFlow<Int> =
-        topPeriod.flatMapLatest { statisticsService.getTopTracks(it, TOP_OF_PERIOD_LIMIT) }
+        topPeriod.flatMapLatest { statisticsService.getTopTracks(it, StatsMetric.LISTENING_TIME, TOP_OF_PERIOD_LIMIT) }
             .map { it.size }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
 

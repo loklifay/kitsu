@@ -19,6 +19,7 @@ import dev.loklifay.kitsu.domain.service.RemoteArtworkService
 import dev.loklifay.kitsu.ui.navigation.ArtistDetailRoute
 import dev.loklifay.kitsu.ui.paging.TrackEntry
 import dev.loklifay.kitsu.ui.paging.paged
+import dev.loklifay.kitsu.util.CalendarDays
 import javax.inject.Inject
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -41,6 +42,7 @@ class ArtistDetailViewModel @Inject constructor(
     private val trackOrders: TrackOrderRepository,
     albumRepository: AlbumRepository,
     private val playbackHistoryDao: PlaybackHistoryDao,
+    calendarDays: CalendarDays,
     private val artistDao: ArtistDao,
     private val remoteArtworkService: RemoteArtworkService,
     private val preferences: UserPreferencesRepository,
@@ -92,7 +94,7 @@ class ArtistDetailViewModel @Inject constructor(
     }
 
     val dailyStats: StateFlow<DailyStats> =
-        weeklyListeningStats { from, to -> playbackHistoryDao.observeArtistPlays(artistId, from, to) }
+        weeklyListeningStats(calendarDays) { from, to -> playbackHistoryDao.observeArtistPlays(artistId, from, to) }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), DailyStats())
 }
 

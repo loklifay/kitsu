@@ -17,9 +17,11 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import dev.loklifay.kitsu.domain.service.DecodeBudget
 import dev.loklifay.kitsu.domain.service.DeviceDecodeBudget
+import dev.loklifay.kitsu.util.CalendarDays
 import dev.loklifay.kitsu.util.Constants
 import dev.loklifay.kitsu.util.ElapsedClock
 import dev.loklifay.kitsu.util.KitsuLog
+import dev.loklifay.kitsu.util.SystemCalendarDays
 import dev.loklifay.kitsu.util.WallClock
 import javax.inject.Qualifier
 import javax.inject.Singleton
@@ -56,6 +58,10 @@ object AppModule {
     @Provides
     @Singleton
     fun provideElapsedClock(): ElapsedClock = ElapsedClock { SystemClock.elapsedRealtime() }
+
+    @Provides
+    @Singleton
+    fun provideCalendarDays(days: SystemCalendarDays): CalendarDays = days
 
     @Provides
     @Singleton

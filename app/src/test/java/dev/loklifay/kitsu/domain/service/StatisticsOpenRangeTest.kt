@@ -8,6 +8,9 @@ import dev.loklifay.kitsu.data.local.KitsuDatabase
 import dev.loklifay.kitsu.data.local.entity.PlaybackHistoryEntity
 import dev.loklifay.kitsu.data.local.entity.TrackEntity
 import java.io.File
+import java.time.ZonedDateTime
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -27,13 +30,14 @@ class StatisticsOpenRangeTest {
     private lateinit var databaseFile: File
     private lateinit var database: KitsuDatabase
     private lateinit var service: StatisticsService
+    private val days = MutableStateFlow(ZonedDateTime.now())
 
     @Before
     fun setUp() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         databaseFile = File.createTempFile("kitsu-stats-range", ".db").also { it.delete() }
         database = Room.databaseBuilder(context, KitsuDatabase::class.java, databaseFile.absolutePath).build()
-        service = StatisticsService(context, database.playbackHistoryDao(), database.trackDao())
+        service = StatisticsService(context, database.playbackHistoryDao(), database.trackDao(), { days })
     }
 
     @After
@@ -46,7 +50,7 @@ class StatisticsOpenRangeTest {
     fun `a listen made after the period was opened is counted`() = runTest {
         val trackId = insertTrack()
 
-        service.getStatistics(StatsPeriod.TODAY).test {
+        service.getStatistics(StatsPeriod.TODAY, StatsMetric.LISTENING_TIME).test {
             assertEquals(0, awaitItem().uniqueTracksPlayed)
 
             database.playbackHistoryDao().insert(
@@ -57,10 +61,37 @@ class StatisticsOpenRangeTest {
                 ),
             )
 
-            // The three sources of the combined flow re-emit one at a time.
+            // The two sources of the combined flow re-emit one at a time.
             var stats = awaitItem()
             while (stats.uniqueTracksPlayed == 0 || stats.topTracks.isEmpty()) stats = awaitItem()
             assertEquals(1, stats.topTracks.single().playCount)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `today moves on at midnight in the totals, the tops and the chart alike`() = runTest {
+        val trackId = insertTrack()
+        val midnight = days.value.toLocalDate().plusDays(1).atStartOfDay(days.value.zone)
+        val history = database.playbackHistoryDao()
+        val beforeMidnight = midnight.minusHours(1).toInstant().toEpochMilli()
+        val afterMidnight = midnight.plusHours(1).toInstant().toEpochMilli()
+        history.insert(PlaybackHistoryEntity(trackId = trackId, playedAt = beforeMidnight, durationPlayed = 1_000L))
+
+        combine(
+            service.getSummary(StatsPeriod.TODAY),
+            service.getTimeline(StatsPeriod.TODAY),
+            service.getTopTracks(StatsPeriod.TODAY, StatsMetric.PLAYS),
+        ) { summary, timeline, top ->
+            Triple(summary.current.listenedMs, timeline.buckets.sumOf { it.listenedMs }, top.sumOf { it.listenedMs })
+        }.test {
+            assertEquals(Triple(1_000L, 1_000L, 1_000L), awaitItem())
+
+            days.value = midnight
+            history.insert(PlaybackHistoryEntity(trackId = trackId, playedAt = afterMidnight, durationPlayed = 500L))
+
+            var shown = awaitItem()
+            while (shown != Triple(500L, 500L, 500L)) shown = awaitItem()
             cancelAndIgnoreRemainingEvents()
         }
     }

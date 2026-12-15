@@ -58,15 +58,15 @@ class StatisticsViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     val topTracks: StateFlow<List<TrackPlayStats>> = top(StatsTop.TRACKS) { period, limit, metric ->
-        statisticsService.getTopTracks(period, limit, metric)
+        statisticsService.getTopTracks(period, metric, limit)
     }
 
     val topArtists: StateFlow<List<ArtistPlayStats>> = top(StatsTop.ARTISTS) { period, limit, metric ->
-        statisticsService.getTopArtists(period, limit, metric)
+        statisticsService.getTopArtists(period, metric, limit)
     }
 
     val topAlbums: StateFlow<List<AlbumPlayStats>> = top(StatsTop.ALBUMS) { period, limit, metric ->
-        statisticsService.getTopAlbums(period, limit, metric)
+        statisticsService.getTopAlbums(period, metric, limit)
     }
 
     val totalTrackCount: StateFlow<Int> = statisticsService.getTotalTrackCount()
@@ -98,10 +98,10 @@ class StatisticsViewModel @Inject constructor(
     suspend fun artistTracks(artistId: Long): List<Track> = trackRepository.getTracksByArtistId(artistId).first()
 
     fun exportJson(uri: Uri, onSuccess: () -> Unit, onError: () -> Unit) =
-        export("JSON", onSuccess, onError) { statisticsService.exportJson(_selectedPeriod.value, uri) }
+        export("JSON", onSuccess, onError) { statisticsService.exportJson(_selectedPeriod.value, _metric.value, uri) }
 
     fun exportCsv(uri: Uri, onSuccess: () -> Unit, onError: () -> Unit) =
-        export("CSV", onSuccess, onError) { statisticsService.exportCsv(_selectedPeriod.value, uri) }
+        export("CSV", onSuccess, onError) { statisticsService.exportCsv(_selectedPeriod.value, _metric.value, uri) }
 
     private fun export(format: String, onSuccess: () -> Unit, onError: () -> Unit, write: suspend () -> Unit) {
         viewModelScope.launch {

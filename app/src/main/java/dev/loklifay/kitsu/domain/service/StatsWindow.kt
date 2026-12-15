@@ -33,7 +33,7 @@ data class StatsWindow(
 }
 
 /** Today by hours, week and month by days, year by months; all time by months, then years past [MAX_ALL_TIME_MONTHS] */
-fun StatsPeriod.window(now: ZonedDateTime = ZonedDateTime.now(), earliestPlayMs: Long? = null): StatsWindow {
+fun StatsPeriod.window(now: ZonedDateTime, earliestPlayMs: Long? = null): StatsWindow {
     val zone = now.zone
     val today = now.toLocalDate()
     val tomorrow = today.plusDays(1).atStartOfDay(zone)
