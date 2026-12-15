@@ -10,6 +10,8 @@ import dev.loklifay.kitsu.data.datastore.UserPreferencesRepository
 import dev.loklifay.kitsu.data.local.KitsuDatabase
 import dev.loklifay.kitsu.data.local.RoomTransactionRunner
 import dev.loklifay.kitsu.data.local.dao.TrackDao
+import dev.loklifay.kitsu.data.local.entity.PlaylistEntity
+import dev.loklifay.kitsu.data.local.entity.PlaylistTrackEntity
 import dev.loklifay.kitsu.data.scanner.AlbumTagProbe
 import dev.loklifay.kitsu.data.scanner.FileSystemScanner
 import dev.loklifay.kitsu.data.scanner.MediaStoreScanner
@@ -119,6 +121,27 @@ class ScanRowRemovalTest {
 
         assertNull(database.trackDao().getByFilePath(file.absolutePath))
         assertEquals(1, result.tracksRemoved)
+    }
+
+    @Test
+    fun `a file read again with another length corrects the playlists that hold it`() = runTest {
+        val mix = audioFile("mix.mp3")
+        givenMediaStoreHolds(scanned(mix, durationMs = 180_000L))
+        scannerOf().scanLibrary(ScanRequest())
+        val trackId = requireNotNull(database.trackDao().getByFilePath(mix.absolutePath)).id
+        val playlistId = database.playlistDao().insert(PlaylistEntity(name = "Road"))
+        database.playlistDao().addTracksToPlaylist(
+            listOf(PlaylistTrackEntity(playlistId = playlistId, trackId = trackId, position = 0)),
+        )
+        database.playlistDao().refreshCounts(playlistId)
+        val trimmed = mockk<FileSystemScanner>(relaxed = true) {
+            every { scanSingleFile(mix.absolutePath, any()) } returns
+                scanned(mix, durationMs = 60_000L, dateModified = MODIFIED_AT + 5_000L)
+        }
+
+        scannerOf(fileSystemScanner = trimmed).scanSingleFile(mix.absolutePath, ScanRequest())
+
+        assertEquals(60_000L, database.playlistDao().getByIdOnce(playlistId)?.totalDuration)
     }
 
     @Test

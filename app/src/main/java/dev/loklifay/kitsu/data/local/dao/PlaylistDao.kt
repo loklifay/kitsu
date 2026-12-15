@@ -158,15 +158,24 @@ interface PlaylistDao {
     )
     suspend fun getPlaylistIdsContainingAll(trackIds: List<Long>, distinctCount: Int): List<Long>
 
-    /** Artwork of the first few tracks of every playlist, for the auto mosaic of one without a cover. */
+    /**
+     * Artwork of the first visible tracks with a cover in every playlist, for the auto mosaic.
+     * `CROSS JOIN` keeps the playlists outermost, so the head is read once per playlist.
+     */
     @Query(
         """
-        SELECT pt.playlist_id AS playlistId, t.artwork_uri AS artworkUri
-        FROM playlist_tracks pt
-        INNER JOIN tracks t ON t.id = pt.track_id
-        INNER JOIN playlists p ON p.id = pt.playlist_id AND p.is_deleted = 0
-        WHERE t.artwork_uri IS NOT NULL AND t.is_hidden = 0 AND pt.position < :headSize
-        ORDER BY pt.playlist_id ASC, pt.position ASC
+        SELECT p.id AS playlistId, t.artwork_uri AS artworkUri
+        FROM playlists p
+        CROSS JOIN playlist_tracks pt
+        CROSS JOIN tracks t
+        WHERE p.is_deleted = 0 AND t.id = pt.track_id AND pt.id IN (
+            SELECT head.id FROM playlist_tracks head
+            INNER JOIN tracks covered ON covered.id = head.track_id
+            WHERE head.playlist_id = p.id AND covered.artwork_uri IS NOT NULL AND covered.is_hidden = 0
+            ORDER BY head.position ASC, head.id ASC
+            LIMIT :headSize
+        )
+        ORDER BY p.id ASC, pt.position ASC, pt.id ASC
     """,
     )
     fun observePlaylistArtwork(headSize: Int = ARTWORK_HEAD_SIZE): Flow<List<PlaylistArtworkRow>>
@@ -231,6 +240,33 @@ interface PlaylistDao {
     """,
     )
     suspend fun refreshCountsQuietly(playlistId: Long)
+
+    /**
+     * [refreshCountsQuietly] for every playlist whose stored numbers differ from its entries.
+     * The others are not written, so their observers are not notified.
+     */
+    @Query(
+        """
+        UPDATE playlists SET
+            track_count = (
+                SELECT COUNT(*) FROM playlist_tracks pt JOIN tracks t ON t.id = pt.track_id
+                WHERE pt.playlist_id = playlists.id AND t.is_hidden = 0
+            ),
+            total_duration = (
+                SELECT COALESCE(SUM(t.duration), 0) FROM playlist_tracks pt JOIN tracks t ON t.id = pt.track_id
+                WHERE pt.playlist_id = playlists.id AND t.is_hidden = 0
+            )
+        WHERE track_count != (
+                SELECT COUNT(*) FROM playlist_tracks pt JOIN tracks t ON t.id = pt.track_id
+                WHERE pt.playlist_id = playlists.id AND t.is_hidden = 0
+            )
+            OR total_duration != (
+                SELECT COALESCE(SUM(t.duration), 0) FROM playlist_tracks pt JOIN tracks t ON t.id = pt.track_id
+                WHERE pt.playlist_id = playlists.id AND t.is_hidden = 0
+            )
+    """,
+    )
+    suspend fun refreshOutdatedCounts(): Int
 
     @Query(
         "UPDATE playlists SET name = :name, name_key = :nameKey, description = :description, updated_at = :now " +

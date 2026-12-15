@@ -178,15 +178,17 @@ class LibraryGraphWriter @Inject constructor(
         artistIds: Collection<Long>,
         folderIds: Collection<Long>,
         previous: RetagOrigin,
-    ) = transactions.inTransaction {
+    ): Unit = transactions.inTransaction {
         (previous.artistIds - artistIds.toSet()).chunked(SQL_BIND_CHUNK).forEach { artistDao.deleteOrphansAmong(it) }
         refreshCounts(previous.albumIds + albumIds, previous.artistIds + artistIds, folderIds)
+        // A rewritten file may have another length.
+        playlistDao.refreshOutdatedCounts()
     }
 
     suspend fun fillMissingAlbumYears(albumIds: Collection<Long>) =
         albumIds.distinct().chunked(SQL_BIND_CHUNK).forEach { albumDao.fillMissingYears(it) }
 
-    suspend fun onTracksRemoved() = transactions.inTransaction {
+    suspend fun onTracksRemoved(): Unit = transactions.inTransaction {
         albumDao.deleteOrphans()
         artistDao.deleteOrphans()
         refreshCounts(
@@ -194,6 +196,7 @@ class LibraryGraphWriter @Inject constructor(
             artistIds = artistDao.getAllIds(),
             folderIds = folderDao.getAllIds(),
         )
+        playlistDao.refreshOutdatedCounts()
     }
 
     /** Every album, artist, folder and playlist counts only visible tracks, so a hide recounts what holds them. */

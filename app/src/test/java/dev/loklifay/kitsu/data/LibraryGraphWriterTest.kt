@@ -204,6 +204,25 @@ class LibraryGraphWriterTest {
     }
 
     @Test
+    fun `a removed track leaves the numbers of the playlists that held it and wakes no other`() = runTest {
+        val gone = givenTrack(artist = "Artist", album = "Album", index = 1)
+        val kept = givenTrack(artist = "Artist", album = "Album", index = 2)
+        val held = givenPlaylist(PlaylistEntity(name = "Road", updatedAt = ADDED_AT), gone, gone, kept)
+        val smart = givenPlaylist(PlaylistEntity(name = "Fresh", isSmart = true, updatedAt = ADDED_AT), gone)
+        val other = givenPlaylist(PlaylistEntity(name = "Other", updatedAt = ADDED_AT), kept)
+        countWritesToPlaylists()
+
+        writer.deleteTracks(listOf(gone))
+
+        val playlists = database.playlistDao().getAllPlaylistsList().associateBy { it.id }
+        assertEquals(1 to 200_000L, playlists[held]?.let { it.trackCount to it.totalDuration })
+        assertEquals(0 to 0L, playlists[smart]?.let { it.trackCount to it.totalDuration })
+        assertEquals(1 to 200_000L, playlists[other]?.let { it.trackCount to it.totalDuration })
+        assertEquals(setOf(ADDED_AT), playlists.values.map { it.updatedAt }.toSet())
+        assertEquals(2, writesToPlaylists())
+    }
+
+    @Test
     fun `with folders as albums a moved track joins the album of its new folder`() = runTest {
         val folderWriter = writer(foldersAsAlbums = true)
         val moved = givenTrack(artist = "Artist", album = "Album", index = 1)
@@ -241,6 +260,33 @@ class LibraryGraphWriterTest {
 
         assertEquals(albumIds, trackIds.map { database.trackDao().getTrackById(it)?.albumId })
     }
+
+    private suspend fun givenPlaylist(playlist: PlaylistEntity, vararg trackIds: Long): Long {
+        val dao = database.playlistDao()
+        val playlistId = dao.insert(playlist)
+        dao.addTracksToPlaylist(
+            trackIds.mapIndexed { index, trackId ->
+                PlaylistTrackEntity(playlistId = playlistId, trackId = trackId, position = index)
+            },
+        )
+        dao.refreshCountsQuietly(playlistId)
+        return playlistId
+    }
+
+    private fun countWritesToPlaylists() {
+        val sql = database.openHelper.writableDatabase
+        sql.execSQL("CREATE TABLE playlist_writes (id INTEGER NOT NULL)")
+        sql.execSQL(
+            "CREATE TRIGGER playlist_writes_update AFTER UPDATE ON playlists " +
+                "BEGIN INSERT INTO playlist_writes VALUES (NEW.id); END",
+        )
+    }
+
+    private fun writesToPlaylists(): Int =
+        database.openHelper.readableDatabase.query("SELECT COUNT(*) FROM playlist_writes").use { cursor ->
+            cursor.moveToFirst()
+            cursor.getInt(0)
+        }
 
     private suspend fun givenTrack(artist: String, album: String, index: Int = 1, folderId: Long? = null): Long =
         database.trackDao().insert(
