@@ -100,6 +100,28 @@ class WidgetArtworkCacheTest {
         assertTrue(isBlue(centreOf(artFile)))
     }
 
+    @Test
+    fun `after a restart a track without a cover clears the one left on disk`() = runTest {
+        publisher.cacheArtworkForWidget(coverUri("first.png"))
+
+        WidgetPublisher(context, preferences, mockk(relaxed = true)).cacheArtworkForWidget(null)
+
+        assertFalse(artFile.exists())
+        assertEquals("", widgetState().artworkFileUri)
+    }
+
+    @Test
+    fun `after a restart the same cover is taken from disk`() = runTest {
+        val cover = coverUri("first.png")
+        publisher.cacheArtworkForWidget(cover)
+        coverUri("first.png", Color.BLUE)
+
+        WidgetPublisher(context, preferences, mockk(relaxed = true)).cacheArtworkForWidget(cover)
+
+        assertFalse(isBlue(centreOf(artFile)))
+        assertEquals(cover, widgetState().artworkFileUri)
+    }
+
     private suspend fun widgetState() = prefsToState(context.widgetDataStore.data.first())
 
     private fun trackWith(artworkUri: String) = Track(

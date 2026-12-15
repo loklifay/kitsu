@@ -47,6 +47,7 @@ class WidgetPublisher @Inject constructor(
 
     private val artworkMutex = Mutex()
 
+    /** The cover in the file, empty for none; null until this process has compared the two. */
     @Volatile
     private var lastCachedArtworkUri: String? = null
 
@@ -103,8 +104,8 @@ class WidgetPublisher @Inject constructor(
     /** The in-memory memo dies with the process; the file and its key do not. */
     private suspend fun artworkFileHolds(artworkUri: String, state: Preferences): Boolean {
         if (state[WidgetStateKeys.ARTWORK_FILE_URI].orEmpty() != artworkUri) return false
-        if (artworkUri.isEmpty()) return true
-        return withContext(Dispatchers.IO) { File(context.filesDir, WIDGET_ARTWORK_FILE).exists() }
+        val exists = withContext(Dispatchers.IO) { File(context.filesDir, WIDGET_ARTWORK_FILE).exists() }
+        return exists == artworkUri.isNotEmpty()
     }
 
     suspend fun refreshLook() {
@@ -163,7 +164,7 @@ class WidgetPublisher @Inject constructor(
     suspend fun clear() {
         artworkMutex.withLock {
             withContext(Dispatchers.IO) { File(context.filesDir, WIDGET_ARTWORK_FILE).delete() }
-            lastCachedArtworkUri = null
+            lastCachedArtworkUri = ""
         }
         WidgetProgress.current = null
         context.widgetDataStore.edit { it.clear() }
@@ -197,10 +198,15 @@ class WidgetPublisher @Inject constructor(
 
     /** 256 px because a RemoteViews bitmap crosses Binder on every update; renamed into place for readers. */
     @VisibleForTesting
-    internal suspend fun cacheArtworkForWidget(artworkUri: String?) = artworkMutex.withLock {
+    internal suspend fun cacheArtworkForWidget(trackArtworkUri: String?) = artworkMutex.withLock {
+        val artworkUri = trackArtworkUri.orEmpty()
         if (artworkUri == lastCachedArtworkUri) return@withLock
+        if (lastCachedArtworkUri == null && artworkFileHolds(artworkUri, context.widgetDataStore.data.first())) {
+            lastCachedArtworkUri = artworkUri
+            return@withLock
+        }
         val artFile = File(context.filesDir, WIDGET_ARTWORK_FILE)
-        val written = !artworkUri.isNullOrBlank() && withContext(Dispatchers.IO) { writeArtwork(artworkUri, artFile) }
+        val written = artworkUri.isNotBlank() && withContext(Dispatchers.IO) { writeArtwork(artworkUri, artFile) }
         if (!written) withContext(Dispatchers.IO) { artFile.delete() }
         // Widgets reload the file when this key changes, so it is written only once the file is in place.
         context.widgetDataStore.edit { it[WidgetStateKeys.ARTWORK_FILE_URI] = artworkUri.takeIf { written }.orEmpty() }
