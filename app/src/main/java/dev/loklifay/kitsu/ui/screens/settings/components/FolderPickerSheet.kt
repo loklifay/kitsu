@@ -44,7 +44,6 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateSetOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -70,14 +69,15 @@ import dev.loklifay.kitsu.ui.theme.KitsuRadius
 import dev.loklifay.kitsu.util.KitsuLog
 import java.io.File
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** A directory the tree can show. [expandable] decides both the chevron and whether the row toggles. */
-internal data class FolderEntry(val path: String, val name: String, val expandable: Boolean)
+internal data class FolderEntry(val path: String, val name: String)
 
 /** What one directory turned out to hold. [readable] is false when the listing was refused. */
-internal data class FolderChildren(val readable: Boolean, val entries: List<FolderEntry>)
+internal data class FolderChildren(val readable: Boolean, val entries: List<FolderEntry>) {
+    /** True for an unreadable directory, which opens to show the error. */
+    val expandable: Boolean get() = !readable || entries.isNotEmpty()
+}
 
 internal sealed interface FolderRow {
     val key: String
@@ -134,12 +134,10 @@ fun FolderPickerSheet(
     val included = remember { mutableStateListOf(*includedFolders.toTypedArray()) }
     val excluded = remember { mutableStateListOf(*excludedFolders.toTypedArray()) }
 
-    // Every directory listing is one IO read cached by path, so recomposition never touches the disk.
+    // Each directory is listed once, for both the chevron and the expansion.
     val roots = remember { mutableStateListOf<FolderEntry>() }
     val expandedPaths = remember { mutableStateSetOf<String>() }
     val childrenByPath = remember { mutableStateMapOf<String, FolderChildren>() }
-    val requestedPaths = remember { mutableSetOf<String>() }
-    val scope = rememberCoroutineScope()
     val context = LocalContext.current
 
     val internalName = stringResource(R.string.folder_picker_internal)
@@ -183,10 +181,6 @@ fun FolderPickerSheet(
 
     fun toggleExpanded(path: String) {
         if (!expandedPaths.remove(path)) expandedPaths.add(path)
-        if (!requestedPaths.add(path)) return
-        scope.launch {
-            childrenByPath[path] = withContext(Dispatchers.IO) { readSubfolders(path) }
-        }
     }
 
     fun toggleInclude(path: String) {
@@ -283,16 +277,25 @@ fun FolderPickerSheet(
                 ) {
                     items(rows, key = { it.key }, contentType = { it::class }) { row ->
                         when (row) {
-                            is FolderRow.Node -> FolderTreeNode(
-                                entry = row.entry,
-                                depth = row.depth,
-                                isExpanded = row.expanded,
-                                mark = getMark(row.entry.path),
-                                onToggleExpand = { toggleExpanded(row.entry.path) },
-                                onToggleInclude = if (showInclude) ::toggleInclude else null,
-                                onToggleExclude = if (showExclude) ::toggleExclude else null,
-                                modifier = Modifier.animateItem(),
-                            )
+                            is FolderRow.Node -> {
+                                val path = row.entry.path
+                                LaunchedEffect(path) {
+                                    if (path !in childrenByPath) {
+                                        childrenByPath[path] = withContext(Dispatchers.IO) { readSubfolders(path) }
+                                    }
+                                }
+                                FolderTreeNode(
+                                    entry = row.entry,
+                                    expandable = childrenByPath[path]?.expandable,
+                                    depth = row.depth,
+                                    isExpanded = row.expanded,
+                                    mark = getMark(path),
+                                    onToggleExpand = { toggleExpanded(path) },
+                                    onToggleInclude = if (showInclude) ::toggleInclude else null,
+                                    onToggleExclude = if (showExclude) ::toggleExclude else null,
+                                    modifier = Modifier.animateItem(),
+                                )
+                            }
 
                             is FolderRow.Hint -> FolderTreeHint(
                                 depth = row.depth,
@@ -351,9 +354,11 @@ private fun MarkedFolders(label: String, paths: List<String>, mark: FolderMark, 
     }
 }
 
+/** [expandable] is null until the directory is listed. */
 @Composable
 private fun FolderTreeNode(
     entry: FolderEntry,
+    expandable: Boolean?,
     depth: Int,
     isExpanded: Boolean,
     mark: FolderMark,
@@ -365,11 +370,11 @@ private fun FolderTreeNode(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clickable(enabled = entry.expandable, onClick = onToggleExpand)
+            .clickable(enabled = expandable != false, onClick = onToggleExpand)
             .padding(start = (ROW_START_DP + depth * INDENT_DP).dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (entry.expandable) {
+        if (expandable == true) {
             Icon(
                 imageVector = if (isExpanded) {
                     lucide(Lucide.drawable.lucide_ic_chevron_down)
@@ -485,16 +490,13 @@ private fun File.subdirectories(): List<File>? = try {
     null
 }
 
-/** A directory nothing can be read from is assumed expandable, so the user can try. */
-private fun File.hasSubdirectory(): Boolean = subdirectories()?.isNotEmpty() ?: true
-
-private fun readSubfolders(path: String): FolderChildren {
+internal fun readSubfolders(path: String): FolderChildren {
     val subdirs = File(path).subdirectories() ?: return FolderChildren(readable = false, entries = emptyList())
     return FolderChildren(
         readable = true,
         entries = subdirs
             .sortedBy { it.name.lowercase() }
-            .map { FolderEntry(it.absolutePath, it.name, it.hasSubdirectory()) },
+            .map { FolderEntry(it.absolutePath, it.name) },
     )
 }
 
@@ -506,8 +508,8 @@ private fun storageRoots(internalName: String): List<FolderEntry> {
         ?.sortedBy { it.name }
         .orEmpty()
     return buildList {
-        add(FolderEntry(internal.absolutePath, internalName, internal.hasSubdirectory()))
-        volumes.forEach { add(FolderEntry(it.absolutePath, "SD: ${it.name}", it.hasSubdirectory())) }
+        add(FolderEntry(internal.absolutePath, internalName))
+        volumes.forEach { add(FolderEntry(it.absolutePath, "SD: ${it.name}")) }
     }
 }
 

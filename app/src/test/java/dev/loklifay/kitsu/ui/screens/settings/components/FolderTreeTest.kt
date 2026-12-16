@@ -1,8 +1,11 @@
 package dev.loklifay.kitsu.ui.screens.settings.components
 
+import java.io.File
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
 
 /**
  * The picker's visible tree is this flattening of cached listings: order, indent, and the hint under
@@ -75,6 +78,18 @@ class FolderTreeTest {
     }
 
     @Test
+    fun `a chevron stands for subfolders or for a listing that was refused`(@TempDir root: File) {
+        File(root, "Music/Kavinsky").mkdirs()
+        File(root, "Music/Kavinsky/song.mp3").writeText("")
+        File(root, "Music/.thumbnails").mkdirs()
+
+        assertEquals(listOf("Kavinsky"), readSubfolders(File(root, "Music").path).entries.map { it.name })
+        assertTrue(readSubfolders(File(root, "Music").path).expandable)
+        assertFalse(readSubfolders(File(root, "Music/Kavinsky").path).expandable)
+        assertTrue(readSubfolders(File(root, "gone").path).expandable)
+    }
+
+    @Test
     fun `every row carries a key of its own`() {
         val rows = flattenFolderTree(
             roots = roots,
@@ -89,7 +104,7 @@ class FolderTreeTest {
         assertTrue(keys.size == keys.toSet().size, "duplicate keys in $keys")
     }
 
-    private fun entry(path: String, name: String, expandable: Boolean = true) = FolderEntry(path, name, expandable)
+    private fun entry(path: String, name: String) = FolderEntry(path, name)
 
     private fun children(vararg names: String) = FolderChildren(
         readable = true,
