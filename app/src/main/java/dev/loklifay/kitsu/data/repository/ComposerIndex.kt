@@ -13,6 +13,11 @@ internal class ComposerIndex(rows: List<ComposerRow>) {
 
     val composers: List<ComposerWithCount>
 
+    /** Ordered by COMPOSERSORT where present, so "Bach, Johann Sebastian" files under B. */
+    val composersBySortName: List<ComposerWithCount> by lazy {
+        composers.map { it to (it.sortName ?: it.name).toSortKey() }.sortedBy { it.second }.map { it.first }
+    }
+
     private val canonicalOf: Map<String, String>
     private val tagsOf: Map<String, Set<String>>
 

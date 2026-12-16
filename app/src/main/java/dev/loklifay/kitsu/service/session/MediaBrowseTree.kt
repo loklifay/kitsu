@@ -13,7 +13,6 @@ import dev.loklifay.kitsu.data.local.dao.PlaybackHistoryDao
 import dev.loklifay.kitsu.data.local.dao.PlaylistDao
 import dev.loklifay.kitsu.data.local.dao.TrackDao
 import dev.loklifay.kitsu.data.local.entity.TrackEntity
-import dev.loklifay.kitsu.data.search.toSortKey
 import dev.loklifay.kitsu.domain.model.inIdOrder
 import dev.loklifay.kitsu.domain.repository.ComposerWithCount
 import dev.loklifay.kitsu.domain.repository.PlaylistRepository
@@ -60,8 +59,8 @@ class MediaBrowseTree @Inject constructor(
     }
 
     /**
-     * One page of a node's children, paged in SQL because thirty thousand rows exceed what a Binder transaction
-     * to the car can carry. Composers are ordered in Kotlin (SQLite cannot match Unicode), so they slice a loaded list.
+     * One page of a node's children, paged in SQL because of the Binder transaction limit.
+     * Composers are split out of tags in Kotlin, so they slice a loaded list.
      */
     suspend fun children(parentId: String, page: Int, pageSize: Int): List<MediaItem> {
         val bounds = BrowsePage(page, pageSize)
@@ -128,9 +127,7 @@ class MediaBrowseTree @Inject constructor(
         return trackDao.getTracksByPlaylistIdPage(playlistId, limit, offset)
     }
 
-    /** As the composers tab lists them, by COMPOSERSORT; none at all hides the node. */
-    private suspend fun composers(): List<ComposerWithCount> =
-        trackRepository.getComposersWithCount().first().sortedBy { (it.sortName ?: it.name).toSortKey() }
+    private suspend fun composers(): List<ComposerWithCount> = trackRepository.getComposersWithCount().first()
 
     private suspend fun rootChildren(): List<MediaItem> = listOfNotNull(
         items.browsable(

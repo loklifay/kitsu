@@ -34,7 +34,7 @@ class ComposerIndexes @Inject constructor(
             replay = 1,
         )
 
-    fun composers(): Flow<List<ComposerWithCount>> = index.map { it.composers }
+    fun composers(): Flow<List<ComposerWithCount>> = index.map { it.composersBySortName }
 
     /** The tags that name [composer] in any spelling, re-read as the library's composer tags change. */
     fun tagsNaming(composer: String): Flow<List<String>> = index.map { it.tagsNaming(composer) }.distinctUntilChanged()

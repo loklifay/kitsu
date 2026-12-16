@@ -106,11 +106,11 @@ class MediaBrowseTreeTest {
     }
 
     @Test
-    fun `composers appear once a tag names one, by sort name, and a name with a slash survives its id`() = runTest {
+    fun `composers appear once a tag names one, and a name with a slash survives its id`() = runTest {
         every { trackRepository.getComposersWithCount() } returns flowOf(
             listOf(
-                ComposerWithCount("Lennon/McCartney", sortName = null, trackCount = 2),
                 ComposerWithCount("Johann Sebastian Bach", sortName = "Bach, Johann Sebastian", trackCount = 5),
+                ComposerWithCount("Lennon/McCartney", sortName = null, trackCount = 2),
             ),
         )
         every { trackOrders.observeComposer("Lennon/McCartney") } returns flowOf(TrackOrder(longArrayOf(41)))

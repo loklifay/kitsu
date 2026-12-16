@@ -15,6 +15,7 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Test
 
 /** Every composer screen, tab and search reads one index, built once per change of the library's composer tags. */
@@ -55,6 +56,26 @@ class ComposerIndexesTest {
             assertEquals(1, rows.subscriptionCount.value)
             composers.cancel()
             order.cancel()
+        }
+    }
+
+    @Test
+    fun `composers come by sort name, ordered once per change of the tags`() = runTest {
+        val rows = MutableStateFlow(
+            listOf(
+                ComposerRow("Lennon/McCartney", composerSort = null, trackCount = 2),
+                ComposerRow("Johann Sebastian Bach", composerSort = "Bach, Johann Sebastian", trackCount = 5),
+                ComposerRow("Élodie", composerSort = null, trackCount = 1),
+            ),
+        )
+        val indexes = composerIndexes(rows)
+
+        turbineScope {
+            val first = indexes.composers().testIn(backgroundScope).awaitItem()
+            val second = indexes.composers().testIn(backgroundScope).awaitItem()
+
+            assertEquals(listOf("Johann Sebastian Bach", "Élodie", "Lennon/McCartney"), first.map { it.name })
+            assertSame(first, second)
         }
     }
 

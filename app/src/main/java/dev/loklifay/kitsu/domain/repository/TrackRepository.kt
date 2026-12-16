@@ -58,7 +58,7 @@ interface TrackRepository {
 
     fun getGenresWithCount(): Flow<List<GenreWithCount>>
 
-    /** Every composer the tags name, a track with several counting for each. */
+    /** Ordered by COMPOSERSORT; a track with several composers counts for each. */
     fun getComposersWithCount(): Flow<List<ComposerWithCount>>
 
     /** The tracks that name [composer], in any spelling, among their composers, album by album. */

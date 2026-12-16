@@ -160,7 +160,6 @@ class LibraryViewModel @Inject constructor(
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(SUBSCRIPTION_TIMEOUT_MS), emptyList())
 
-    // Composer tags are split in Kotlin, so their list is counted and ordered here as genres are.
     val composers: StateFlow<List<ComposerWithCount>> = trackRepository.getComposersWithCount()
         .combine(composerSort) { all, sort -> all.sortedByComposerSort(sort) }
         .flowOn(Dispatchers.Default)
@@ -304,16 +303,15 @@ internal fun List<FolderNode>.sortedByFolderSort(sort: LibrarySort<FolderSortMod
     return if (sort.descending) ordered.asReversed() else ordered
 }
 
-/** By COMPOSERSORT where the composer has one, so "Bach, Johann Sebastian" files under B. */
+/** The repository sorts composers by name, and a stable sort keeps that order among equal counts. */
 internal fun List<ComposerWithCount>.sortedByComposerSort(
     sort: LibrarySort<ComposerSortMode>,
 ): List<ComposerWithCount> {
-    val byName = compareBy<Keyed<ComposerWithCount>> { it.key }
     val ordered = when (sort.mode) {
-        ComposerSortMode.NAME -> byName
-        ComposerSortMode.TRACK_COUNT -> compareBy<Keyed<ComposerWithCount>> { it.item.trackCount }.then(byName)
-    }.let { sortedByKey({ it.sortName ?: it.name }, it) }
-    return if (sort.descending) ordered.reversed() else ordered
+        ComposerSortMode.NAME -> this
+        ComposerSortMode.TRACK_COUNT -> sortedBy { it.trackCount }
+    }
+    return if (sort.descending) ordered.asReversed() else ordered
 }
 
 internal fun List<GenreWithCount>.sortedByGenreSort(sort: LibrarySort<GenreSortMode>): List<GenreWithCount> {
