@@ -48,7 +48,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
@@ -108,7 +107,6 @@ import dev.loklifay.kitsu.ui.navigation.KitsuNavGraph
 import dev.loklifay.kitsu.ui.navigation.LibraryGraphRoute
 import dev.loklifay.kitsu.ui.navigation.LyricsRoute
 import dev.loklifay.kitsu.ui.navigation.PlayerRequest
-import dev.loklifay.kitsu.ui.navigation.PlayerRequests
 import dev.loklifay.kitsu.ui.navigation.PlaylistDetailRoute
 import dev.loklifay.kitsu.ui.navigation.PlaylistsGraphRoute
 import dev.loklifay.kitsu.ui.navigation.RadioRoute
@@ -135,17 +133,13 @@ import dev.loklifay.kitsu.ui.viewmodels.PlayerViewModel
 import dev.loklifay.kitsu.ui.viewmodels.SettingsViewModel
 import dev.loklifay.kitsu.ui.viewmodels.sharedPlayerViewModel
 import dev.loklifay.kitsu.util.KitsuLog
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 
 /** The albums screen has four or five tabs; this selects the last one. */
 private const val LAST_ALBUMS_PAGE = Int.MAX_VALUE
 private const val TAG = "KitsuApp"
 private const val MILLIS_PER_SECOND = 1_000L
 
-/** How long a cold start waits for the restored queue before dropping "open the player" / autoplay. */
-private const val STARTUP_QUEUE_WAIT_MS = 5_000L
 private val TAB_SWIPE_THRESHOLD = 72.dp
 
 // Size and slide share these springs so the panel's top edge stays on the measured edge, overshoot included.
@@ -352,13 +346,10 @@ fun KitsuApp(
 
     var queueRequested by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
-        PlayerRequests.requests.collect { request ->
-            if (playbackState.currentTrack != null) {
-                playerExpanded = true
-                queueRequested = request == PlayerRequest.QUEUE
-                if (request == PlayerRequest.LYRICS) lyricsOpen = true
-            }
-            PlayerRequests.consume()
+        openRequestedPlayer(playerViewModel.uiState) { request ->
+            playerExpanded = true
+            queueRequested = request == PlayerRequest.QUEUE
+            if (request == PlayerRequest.LYRICS) lyricsOpen = true
         }
     }
 
@@ -486,9 +477,7 @@ fun KitsuApp(
 
         val wantsTrack = behavior.startupScreen == "player" || behavior.autoPlayOnStartup
         if (!wantsTrack) return@LaunchedEffect
-        withTimeoutOrNull(STARTUP_QUEUE_WAIT_MS) {
-            snapshotFlow { playbackState.currentTrack }.first { it != null }
-        } ?: return@LaunchedEffect
+        if (!awaitRestoredTrack(playerViewModel.uiState)) return@LaunchedEffect
         if (behavior.startupScreen == "player") playerExpanded = true
         if (behavior.autoPlayOnStartup) {
             autoPlayAfter(behavior.startupDelay * MILLIS_PER_SECOND, playerViewModel.uiState, playerViewModel::play)
