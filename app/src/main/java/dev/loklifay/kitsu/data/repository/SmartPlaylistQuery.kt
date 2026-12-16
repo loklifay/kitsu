@@ -1,5 +1,6 @@
 package dev.loklifay.kitsu.data.repository
 
+import dev.loklifay.kitsu.data.local.sqlText
 import dev.loklifay.kitsu.data.search.toCaseFoldingGlob
 import dev.loklifay.kitsu.domain.model.RuleField
 import dev.loklifay.kitsu.domain.model.RuleMatch
@@ -87,7 +88,7 @@ private fun SmartPlaylistRule.textCondition(args: MutableList<Any>, composers: C
     if (field == RuleField.COMPOSER && composers != null) {
         // Tags naming any spelling tied to the matched composer, gathered here since SQL cannot split them.
         // Inlined, not bound: SQLite before 3.32 takes 999 variables at most.
-        val tags = composers.tagsOfComposersMatching(::matchesText).filterNot { '\u0000' in it }.take(MAX_SPELLING_TAGS)
+        val tags = composers.tagsOfComposersMatching(::matchesText).take(MAX_SPELLING_TAGS)
         if (tags.isNotEmpty()) {
             args += pattern
             val matches = "($column GLOB ? OR $column IN (${tags.joinToString(", ", transform = ::sqlText)}))"
@@ -195,9 +196,6 @@ private fun SmartPlaylistRule.matchesText(spelling: String): Boolean {
         else -> text == wanted
     }
 }
-
-/** A string as an SQL literal: quotes doubled is all a single-quoted literal needs. */
-private fun sqlText(value: String): String = "'" + value.replace("'", "''") + "'"
 
 /** Caps the spellings listed so the statement stays under SQLite's length limit. */
 private const val MAX_SPELLING_TAGS = 500

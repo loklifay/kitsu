@@ -579,19 +579,19 @@ interface TrackDao {
     suspend fun suggestComposerSorts(glob: String, limit: Int): List<String>
 
     /** The visible tracks carrying one of [tags] as their composer tag, album by album. */
-    @Query(
-        "SELECT * FROM tracks WHERE composer IN (:tags) AND is_hidden = 0 " +
-            "ORDER BY album_key, album_id, disc_number, track_number, title_key",
-    )
-    fun observeTracksWithComposerTags(tags: List<String>): Flow<List<TrackEntity>>
+    fun observeTracksWithComposerTags(tags: List<String>): Flow<List<TrackEntity>> =
+        observeTrackRows(LibrarySortSql.composerTracks("*", tags))
 
     /** [observeTracksWithComposerTags] without the rows: what the order and its work headings need. */
-    @Query(
-        "SELECT id, duration, work, album_id AS albumId, disc_number AS discNumber FROM tracks " +
-            "WHERE composer IN (:tags) AND is_hidden = 0 " +
-            "ORDER BY album_key, album_id, disc_number, track_number, title_key",
+    fun observeComposerOrder(tags: List<String>): Flow<List<ComposerOrderRow>> = observeComposerOrderRows(
+        LibrarySortSql.composerTracks("id, duration, work, album_id AS albumId, disc_number AS discNumber", tags),
     )
-    fun observeComposerOrder(tags: List<String>): Flow<List<ComposerOrderRow>>
+
+    @RawQuery(observedEntities = [TrackEntity::class])
+    fun observeTrackRows(query: SupportSQLiteQuery): Flow<List<TrackEntity>>
+
+    @RawQuery(observedEntities = [TrackEntity::class])
+    fun observeComposerOrderRows(query: SupportSQLiteQuery): Flow<List<ComposerOrderRow>>
 
     // Genres are few: ordered in Kotlin, no sort-key column.
     fun getGenresWithCount(): Flow<List<GenreInfo>> =

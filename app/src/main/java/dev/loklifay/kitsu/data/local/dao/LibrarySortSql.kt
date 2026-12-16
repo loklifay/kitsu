@@ -2,6 +2,7 @@ package dev.loklifay.kitsu.data.local.dao
 
 import androidx.sqlite.db.SimpleSQLiteQuery
 import dev.loklifay.kitsu.data.local.dao.FolderTreeSql.LISTED_FLAT
+import dev.loklifay.kitsu.data.local.sqlText
 import dev.loklifay.kitsu.data.search.substringGlob
 import dev.loklifay.kitsu.domain.model.AlbumSortMode
 import dev.loklifay.kitsu.domain.model.ArtistSortMode
@@ -95,6 +96,15 @@ object LibrarySortSql {
             arrayOf<Any>(playlistId, *narrowed.second),
         )
     }
+
+    /**
+     * Visible tracks tagged with one of [tags], album by album.
+     * The tags are inlined, as a composer can have thousands of them.
+     */
+    fun composerTracks(columns: String, tags: List<String>): SimpleSQLiteQuery = SimpleSQLiteQuery(
+        "SELECT $columns FROM tracks WHERE composer IN (${tags.joinToString(", ", transform = ::sqlText)}) " +
+            "AND is_hidden = 0 ORDER BY album_key, album_id, disc_number, track_number, title_key",
+    )
 
     /**
      * The search row over the tab: a substring of the title, artist or album, folded as the search
