@@ -126,7 +126,9 @@ class DuplicateGroupsTest {
         every { duplicateFinder.groupByTags(any(), any()) } returns listOf(copies, pair)
         val viewModel = viewModel()
         viewModel.groups.test {
-            while (awaitItem().size < 2) Unit
+            do {
+                val found = awaitItem()
+            } while (found.size < 2)
             File(copies.first().filePath).delete()
             val deleted = CompletableDeferred<List<Long>>()
             var kept = 0
