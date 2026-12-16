@@ -299,7 +299,10 @@ fun KitsuApp(
                 is PlaybackEvent.PlayerError -> ToastAction(
                     icon = Lucide.drawable.lucide_ic_scroll_text,
                     contentDescription = resources.getString(R.string.toast_open_log),
-                ) { navController.navigate(ErrorLogsRoute) }
+                ) {
+                    playerExpanded = false
+                    navController.navigate(ErrorLogsRoute)
+                }
 
                 else -> null
             }
@@ -330,9 +333,12 @@ fun KitsuApp(
     }
 
     // A shortcut request can arrive before the graph exists, so it is replayed.
+    var openedPlaylist by remember { mutableStateOf(false) }
     LaunchedEffect(navController) {
         ShortcutNavigation.requests.collect { target ->
             snapshotFlow { navBackStackEntry }.first { it != null }
+            playerExpanded = false
+            openedPlaylist = true
             navController.navigate(
                 if (target.isSmart) SmartPlaylistRoute(target.playlistId) else PlaylistDetailRoute(target.playlistId),
             )
@@ -472,7 +478,7 @@ fun KitsuApp(
         val opensPlayer = behavior.startupScreen == STARTUP_PLAYER
         if (!opensPlayer && !behavior.autoPlayOnStartup) return@LaunchedEffect
         if (!awaitRestoredTrack(playerViewModel.uiState)) return@LaunchedEffect
-        if (opensPlayer) playerExpanded = true
+        if (opensPlayer && !openedPlaylist) playerExpanded = true
         if (behavior.autoPlayOnStartup) {
             autoPlayAfter(behavior.startupDelay * MILLIS_PER_SECOND, playerViewModel.uiState, playerViewModel::play)
         }
