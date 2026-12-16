@@ -128,7 +128,11 @@ fun VoiceSearchButton(
             override fun onEvent(eventType: Int, params: Bundle?) {}
         })
 
-        onDispose { speechRecognizer.destroy() }
+        onDispose {
+            speechRecognizer.destroy()
+            // A destroyed recogniser reports nothing more, and the state outlives this button.
+            currentOnStopListening()
+        }
     }
 
     val motion = currentMotion()
