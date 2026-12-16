@@ -56,6 +56,7 @@ import dev.loklifay.kitsu.ui.viewmodels.matchesFilter
 import dev.loklifay.kitsu.ui.viewmodels.narrowedBy
 import dev.loklifay.kitsu.util.formatDuration
 import java.time.Year
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
 /** Genre, year and length filters, applied only on "Apply"; [countMatches] is null when there is no query to count. */
@@ -69,15 +70,13 @@ fun AdvancedSearchFilterSheet(
     onDismiss: () -> Unit,
     countMatches: (suspend (AdvancedSearchFilters) -> Int)?,
 ) {
-    val bounds = yearBounds?.takeIf { it.first < it.last } ?: (EARLIEST_YEAR..Year.now().value)
+    val bounds = yearBounds ?: (EARLIEST_YEAR..Year.now().value)
     var selectedGenres by remember { mutableStateOf(currentFilters.genres) }
     var genreQuery by remember { mutableStateOf("") }
     var yearEnabled by remember { mutableStateOf(currentFilters.yearRange != null) }
-    var yearRange by remember {
-        val low = (currentFilters.yearRange?.first ?: bounds.first).coerceIn(bounds)
-        val high = (currentFilters.yearRange?.last ?: bounds.last).coerceIn(bounds)
-        mutableStateOf(low..high)
-    }
+    // Only the pick is kept: the bounds follow the library while the sheet is open.
+    var pickedYears by remember { mutableStateOf(currentFilters.yearRange) }
+    val years = pickedYears?.let { it.first.coerceIn(bounds)..it.last.coerceIn(bounds) } ?: bounds
     var durationEnabled by remember { mutableStateOf(currentFilters.durationRangeMs != null) }
     var durationPositions by remember {
         val range = currentFilters.durationRangeMs
@@ -94,7 +93,7 @@ fun AdvancedSearchFilterSheet(
 
     val draft = AdvancedSearchFilters(
         genres = selectedGenres,
-        yearRange = yearRange.takeIf { yearEnabled },
+        yearRange = years.takeIf { yearEnabled },
         durationRangeMs = if (durationEnabled) durationPositions.toMillisRange() else null,
     )
 
@@ -155,16 +154,23 @@ fun AdvancedSearchFilterSheet(
                 icon = Lucide.drawable.lucide_ic_calendar,
                 enabled = yearEnabled,
                 onEnabledChange = { yearEnabled = it },
-                value = "${yearRange.first} – ${yearRange.last}",
-            ) {
-                ValueRangeSlider(
-                    value = yearRange.first.toFloat()..yearRange.last.toFloat(),
-                    onValueChange = { range -> yearRange = range.start.toInt()..range.endInclusive.toInt() },
-                    valueRange = bounds.first.toFloat()..bounds.last.toFloat(),
-                    steps = (bounds.last - bounds.first - 1).coerceAtLeast(0),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
+                value = if (years.first == years.last) "${years.first}" else "${years.first} – ${years.last}",
+                content = if (bounds.first == bounds.last) {
+                    null
+                } else {
+                    {
+                        ValueRangeSlider(
+                            value = years.first.toFloat()..years.last.toFloat(),
+                            onValueChange = { range ->
+                                pickedYears = range.start.roundToInt()..range.endInclusive.roundToInt()
+                            },
+                            valueRange = bounds.first.toFloat()..bounds.last.toFloat(),
+                            steps = bounds.last - bounds.first - 1,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                },
+            )
 
             FilterSection(
                 title = stringResource(R.string.search_filter_duration_range),
@@ -209,7 +215,6 @@ fun AdvancedSearchFilterSheet(
     }
 }
 
-/** A group of the sheet: an icon and a title, a switch when it can be turned off, and its control. */
 @Composable
 private fun FilterSection(
     title: String,
@@ -217,7 +222,7 @@ private fun FilterSection(
     enabled: Boolean = true,
     onEnabledChange: ((Boolean) -> Unit)? = null,
     value: String? = null,
-    content: @Composable ColumnScope.() -> Unit,
+    content: (@Composable ColumnScope.() -> Unit)?,
 ) {
     Surface(
         shape = RoundedCornerShape(KitsuRadius.XL),
@@ -247,8 +252,10 @@ private fun FilterSection(
                     KitsuSwitch(checked = enabled, onCheckedChange = onEnabledChange)
                 }
             }
-            AnimatedVisibility(visible = enabled) {
-                Column(modifier = Modifier.padding(top = 8.dp), content = content)
+            if (content != null) {
+                AnimatedVisibility(visible = enabled) {
+                    Column(modifier = Modifier.padding(top = 8.dp), content = content)
+                }
             }
         }
     }
