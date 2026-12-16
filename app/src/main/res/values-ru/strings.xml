@@ -697,6 +697,7 @@
     <string name="perf_waveform_cache_used_of">Занято %1$s из %2$d МБ</string>
     <string name="waveform_gen_title">Сгенерировать кэш вейвформов</string>
     <string name="waveform_gen_desc">Заранее вычислить вейвформы для всей библиотеки</string>
+    <string name="waveform_gen_full">Место для подготовленных вейвформов занято. Остальные вычисляются при воспроизведении</string>
     <string name="waveform_gen_running">Генерация… %1$d / %2$d — нажмите для отмены</string>
     <string name="waveform_gen_channel_name">Генерация вейвформов</string>
     <string name="waveform_gen_notif_title">Генерация вейвформов</string>

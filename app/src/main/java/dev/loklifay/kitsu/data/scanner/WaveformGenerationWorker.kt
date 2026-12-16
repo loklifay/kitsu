@@ -13,14 +13,13 @@ import dev.loklifay.kitsu.R
 import dev.loklifay.kitsu.data.local.dao.TrackDao
 import dev.loklifay.kitsu.data.local.dao.TrackSpan
 import dev.loklifay.kitsu.data.repository.QueueRepository
-import dev.loklifay.kitsu.domain.service.DecodeAdmission.Priority
 import dev.loklifay.kitsu.domain.service.LibraryPassProgress
 import dev.loklifay.kitsu.domain.service.WaveformCacheService
 import dev.loklifay.kitsu.domain.service.WaveformCacheService.Companion.cacheKey
 import java.io.File
 import kotlinx.coroutines.flow.first
 
-/** Pre-generates waveforms for the whole library, skipping cached tracks. */
+/** Pre-generates waveforms for as much of the library as the cache has room for. */
 @HiltWorker
 class WaveformGenerationWorker @AssistedInject constructor(
     @Assisted appContext: Context,
@@ -40,14 +39,14 @@ class WaveformGenerationWorker @AssistedInject constructor(
     override val progressRes = R.string.waveform_gen_notif_progress
 
     override suspend fun pending(): List<TrackSpan> {
-        val stored = waveformCacheService.storedKeys()
+        val room = waveformCacheService.roomForPass()
+        if (room == 0) return emptyList()
         val queued = queueRepository.trackIdsOf(queueRepository.observeActiveQueueId().first())
-        return queueFirst(trackDao.getAllTrackSpans(), queued) { it.id }
-            .filter { it.filePath.isNotEmpty() && cacheKey(File(it.filePath), it.span) !in stored }
+        return missingWaveforms(trackDao.getAllTrackSpans(), queued, waveformCacheService.storedKeys(), room)
     }
 
     override suspend fun process(item: TrackSpan): Boolean =
-        waveformCacheService.getWaveform(item.filePath, item.span, Priority.BACKGROUND) != null
+        waveformCacheService.prepareWaveform(item.filePath, item.span)
 
     override fun nameOf(item: TrackSpan): String = item.filePath
 
@@ -74,3 +73,17 @@ class WaveformGenerationWorker @AssistedInject constructor(
         }
     }
 }
+
+/**
+ * Up to [room] tracks of [library] without a waveform in [stored], the active queue first. Missing files are skipped.
+ */
+internal fun missingWaveforms(
+    library: List<TrackSpan>,
+    queued: List<Long>,
+    stored: Set<String>,
+    room: Int,
+): List<TrackSpan> = queueFirst(library, queued) { it.id }
+    .asSequence()
+    .filter { track -> File(track.filePath).let { it.isFile && cacheKey(it, track.span) !in stored } }
+    .take(room)
+    .toList()

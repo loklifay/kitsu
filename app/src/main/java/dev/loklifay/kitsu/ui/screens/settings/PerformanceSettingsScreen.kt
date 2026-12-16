@@ -35,7 +35,6 @@ import dev.loklifay.kitsu.ui.screens.settings.components.SteppedSliderSettingsTi
 import dev.loklifay.kitsu.ui.screens.settings.components.SwitchSettingsTile
 import dev.loklifay.kitsu.ui.viewmodels.CacheSettingsViewModel
 import dev.loklifay.kitsu.ui.viewmodels.SettingsViewModel
-import kotlinx.coroutines.delay
 
 val PERFORMANCE_SETTINGS = settingsIndex(
     SettingsTarget.PERFORMANCE,
@@ -57,22 +56,11 @@ fun PerformanceSettingsScreen(
 ) {
     val performance by viewModel.performancePreferences.collectAsStateWithLifecycle()
     val effective by viewModel.effectivePerformance.collectAsStateWithLifecycle()
-    val waveformCacheBytes by cacheViewModel.waveformCacheBytes.collectAsStateWithLifecycle()
+    val waveformCache by cacheViewModel.waveformCache.collectAsStateWithLifecycle()
     val artworkCacheBytes by cacheViewModel.artworkCacheBytes.collectAsStateWithLifecycle()
     val waveformGen by cacheViewModel.waveformGenState.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) {
-        cacheViewModel.refreshWaveformCacheSize()
         cacheViewModel.refreshArtworkCacheSize()
-    }
-    LaunchedEffect(waveformGen.running) {
-        if (waveformGen.running) {
-            while (true) {
-                cacheViewModel.refreshWaveformCacheSize()
-                delay(1500)
-            }
-        } else {
-            cacheViewModel.refreshWaveformCacheSize()
-        }
     }
 
     SettingsScaffold(
@@ -174,17 +162,21 @@ fun PerformanceSettingsScreen(
                     onValueChange = { viewModel.updatePreference(PreferenceKeys.WAVEFORM_CACHE_SIZE_MB, it) },
                     valueLabel = { "$it $megabytes" },
                 )
-                CacheUsage(usedBytes = waveformCacheBytes, limitMb = performance.waveformCacheSizeMb)
+                CacheUsage(usedBytes = waveformCache.bytes, limitMb = performance.waveformCacheSizeMb)
 
                 BackgroundPassTile(
                     title = stringResource(R.string.waveform_gen_title),
                     icon = lucide(Lucide.drawable.lucide_ic_audio_waveform),
-                    subtitle = if (waveformGen.running) {
-                        stringResource(R.string.waveform_gen_running, waveformGen.done, waveformGen.total)
-                    } else {
-                        stringResource(R.string.waveform_gen_desc)
+                    subtitle = when {
+                        waveformGen.running ->
+                            stringResource(R.string.waveform_gen_running, waveformGen.done, waveformGen.total)
+
+                        waveformCache.isFull -> stringResource(R.string.waveform_gen_full)
+
+                        else -> stringResource(R.string.waveform_gen_desc)
                     },
                     pass = waveformGen,
+                    canStart = !waveformCache.isFull,
                     onToggle = cacheViewModel::toggleWaveformGeneration,
                 )
 

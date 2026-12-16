@@ -28,11 +28,12 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
@@ -47,17 +48,16 @@ class WaveformCacheService @Inject constructor(
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    /** Max on-disk cache size in MB, kept in sync with the user setting. */
-    @Volatile
-    private var maxCacheSizeMb: Int = DEFAULT_WAVEFORM_CACHE_SIZE_MB
+    /** The user's disk cache limit; null until the settings are read. */
+    private val limitMb = MutableStateFlow<Int?>(null)
 
     private val cacheDir: File by lazy { File(context.cacheDir, Constants.WAVEFORM_CACHE_DIR) }
 
     private val ramCache = LruCache<String, FloatArray>(RAM_CACHE_ENTRIES)
 
-    /** Bytes in [cacheDir], [UNKNOWN_CACHE_SIZE] until measured; guarded by [cacheMutex] against concurrent sweeps. */
-    private var cacheBytes: Long = UNKNOWN_CACHE_SIZE
-    private val cacheMutex = Mutex()
+    private val budget = WaveformDiskBudget({ cacheDir }, limitMb.filterNotNull())
+
+    val usage: Flow<WaveformCacheUsage> = budget.usage
 
     // The player and the generation worker can ask for the same track at once; the second waits.
     // Taken inside the decode slot: a caller waiting for a slot must not hold a key the playing track needs.
@@ -68,7 +68,7 @@ class WaveformCacheService @Inject constructor(
             userPreferencesRepository.performancePreferences
                 .map { it.waveformCacheSizeMb }
                 .distinctUntilChanged()
-                .collect { maxCacheSizeMb = it }
+                .collect { limitMb.value = it }
         }
     }
 
@@ -78,6 +78,19 @@ class WaveformCacheService @Inject constructor(
 
     /** [getWaveform] for the track that is playing: it decodes beside the player, outside the admission. */
     suspend fun playingWaveform(filePath: String, span: DecodeSpan): FloatArray? = waveform(filePath, span, null)
+
+    /** Number of waveforms the library pass may store, after measuring the directory. */
+    suspend fun roomForPass(): Int {
+        budget.measure()
+        return budget.roomForPass()
+    }
+
+    /**
+     * [getWaveform] for the library pass; returns false without decoding once its room is used up.
+     * Parallel decodes overshoot by a few files.
+     */
+    suspend fun prepareWaveform(filePath: String, span: DecodeSpan): Boolean =
+        budget.roomForPass() > 0 && getWaveform(filePath, span, Priority.BACKGROUND) != null
 
     private suspend fun waveform(filePath: String, span: DecodeSpan, priority: Priority?): FloatArray? =
         withContext(Dispatchers.IO) {
@@ -170,14 +183,9 @@ class WaveformCacheService @Inject constructor(
         ?.mapTo(HashSet()) { it.substringBefore('.') }
         .orEmpty()
 
-    fun clearCache() {
+    suspend fun clearCache() {
         ramCache.evictAll()
-        cacheDir.listFiles()?.forEach { it.delete() }
-        cacheBytes = UNKNOWN_CACHE_SIZE
-    }
-
-    suspend fun getCacheSizeBytes(): Long = withContext(Dispatchers.IO) {
-        cacheMutex.withLock { measureCacheBytes() }
+        budget.clear()
     }
 
     private fun cached(hash: String): FloatArray? {
@@ -197,6 +205,7 @@ class WaveformCacheService @Inject constructor(
 
     private fun markFailed(hash: String) {
         try {
+            cacheDir.mkdirs()
             failedFile(hash).createNewFile()
         } catch (e: IOException) {
             KitsuLog.w(TAG, "Failed to mark a waveform as undecodable", e, category = ErrorCategory.PLAYBACK)
@@ -298,7 +307,7 @@ class WaveformCacheService @Inject constructor(
             KitsuLog.w(TAG, "Failed to write waveform cache", e, category = ErrorCategory.PLAYBACK)
             return
         }
-        registerWrite(allocatedBytes(target.length()))
+        budget.registerWrite(target.length())
     }
 
     private fun readFromDisk(file: File): FloatArray? {
@@ -316,29 +325,6 @@ class WaveformCacheService @Inject constructor(
         }
     }
 
-    /** Measures the directory and re-anchors [cacheBytes] on the result. Call under [cacheMutex]. */
-    private fun measureCacheBytes(): Long {
-        val total = cacheDir.listFiles()?.sumOf { allocatedBytes(it.length()) } ?: 0L
-        cacheBytes = total
-        return total
-    }
-
-    /** Books a new file against the budget and evicts the least recently used once exceeded; the size is tracked. */
-    private suspend fun registerWrite(writtenBytes: Long) = cacheMutex.withLock {
-        val maxBytes = maxCacheSizeMb * BYTES_PER_MB
-        cacheBytes = if (cacheBytes < 0) measureCacheBytes() else cacheBytes + writtenBytes
-        if (cacheBytes <= maxBytes) return@withLock
-
-        val files = cacheDir.listFiles() ?: return@withLock
-        var totalSize = files.sumOf { allocatedBytes(it.length()) }
-        for (file in files.sortedBy { it.lastModified() }) {
-            if (totalSize <= maxBytes * CACHE_SWEEP_TARGET) break
-            totalSize -= allocatedBytes(file.length())
-            file.delete()
-        }
-        cacheBytes = totalSize
-    }
-
     companion object {
         /**
          * Cache key for a file or a cue track's [span]; size and mtime are folded in so an in-place re-encode misses.
@@ -348,27 +334,17 @@ class WaveformCacheService @Inject constructor(
             return if (span.isWhole) identity.md5Hex() else "$identity|${span.startUs}-${span.endUs}".md5Hex()
         }
 
-        /** A file takes whole filesystem blocks: an 800-byte waveform still costs one of them. */
-        private fun allocatedBytes(length: Long): Long = (length + FS_BLOCK_BYTES - 1) / FS_BLOCK_BYTES * FS_BLOCK_BYTES
-
         private const val TAG = "WaveformCache"
         private const val WAVEFORM_SUFFIX = ".wf"
         private const val FAILED_SUFFIX = ".fail"
         private const val PARTIAL_SUFFIX = ".part"
         private const val RAM_CACHE_ENTRIES = 100
-        private const val DEFAULT_WAVEFORM_CACHE_SIZE_MB = 50
         private const val MIN_TRACK_DURATION_MS = 3000L
         private const val MICROS_PER_MILLI = 1000L
         private const val MILLIS_PER_SECOND = 1000L
         private const val BYTES_PER_FLOAT = 4
         private const val SMOOTHING_SIDE = 0.2f
         private const val SMOOTHING_CENTRE = 0.6f
-        private const val BYTES_PER_MB = 1024L * 1024L
-        private const val FS_BLOCK_BYTES = 4096L
-        private const val UNKNOWN_CACHE_SIZE = -1L
-
-        /** Evict down to this share of the limit so the next writes do not trigger a sweep again. */
-        private const val CACHE_SWEEP_TARGET = 0.8
     }
 }
 

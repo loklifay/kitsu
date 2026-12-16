@@ -29,22 +29,26 @@ fun BackgroundPassTile(
     subtitle: String,
     pass: LibraryPassProgress.State,
     onToggle: () -> Unit,
+    canStart: Boolean = true,
 ) {
+    val active = pass.running || canStart
     Column {
         SettingsTile(
             title = title,
             icon = icon,
             subtitle = subtitle,
-            onClick = onToggle,
+            onClick = onToggle.takeIf { active },
             trailing = {
-                Icon(
-                    imageVector = lucide(
-                        if (pass.running) Lucide.drawable.lucide_ic_x else Lucide.drawable.lucide_ic_play,
-                    ),
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp),
-                )
+                if (active) {
+                    Icon(
+                        imageVector = lucide(
+                            if (pass.running) Lucide.drawable.lucide_ic_x else Lucide.drawable.lucide_ic_play,
+                        ),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
             },
         )
         AnimatedVisibility(visible = pass.running) {
