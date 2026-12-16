@@ -30,6 +30,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.loklifay.kitsu.R
+import dev.loklifay.kitsu.domain.model.DurationBands
 import dev.loklifay.kitsu.domain.model.DurationScale
 import dev.loklifay.kitsu.ui.components.common.ValueRangeSlider
 import kotlin.math.sqrt
@@ -45,8 +46,7 @@ fun DurationRangeTile(
     maxTitle: String,
     minSeconds: Int,
     maxMinutes: Int,
-    bands: IntArray,
-    trackCount: Int,
+    bands: DurationBands,
     formatSeconds: (Int) -> String,
     noLimitLabel: String,
     onRangeChange: (minSeconds: Int, maxMinutes: Int) -> Unit,
@@ -58,7 +58,7 @@ fun DurationRangeTile(
     var dragged by remember(stored, refusals) { mutableStateOf<Pair<Int, Int>?>(null) }
 
     val (minPosition, maxPosition) = dragged ?: stored
-    val leaving = if (bands.isEmpty()) 0 else DurationScale.outside(bands, minPosition, maxPosition)
+    val leaving = bands.outside(minPosition, maxPosition)
 
     Column(
         modifier = modifier
@@ -86,7 +86,7 @@ fun DurationRangeTile(
             )
         }
         Spacer(modifier = Modifier.height(12.dp))
-        DurationHistogram(bands = bands, minPosition = minPosition, maxPosition = maxPosition)
+        DurationHistogram(bands = bands.counts, minPosition = minPosition, maxPosition = maxPosition)
         ValueRangeSlider(
             value = minPosition.toFloat()..maxPosition.toFloat(),
             onValueChange = { range ->
@@ -103,9 +103,9 @@ fun DurationRangeTile(
         )
         Text(
             text = if (leaving > 0) {
-                pluralStringResource(R.plurals.library_duration_leaving, leaving, leaving, trackCount)
+                pluralStringResource(R.plurals.library_duration_leaving, leaving, leaving, bands.total)
             } else {
-                pluralStringResource(R.plurals.library_duration_all_stay, trackCount, trackCount)
+                pluralStringResource(R.plurals.library_duration_all_stay, bands.total, bands.total)
             },
             style = MaterialTheme.typography.bodySmall,
             color = if (leaving > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -132,7 +132,7 @@ private fun LimitLabel(title: String, value: String, modifier: Modifier = Modifi
 
 /** One bar per band between stops, square-rooted so a handful of short clips still shows. */
 @Composable
-private fun DurationHistogram(bands: IntArray, minPosition: Int, maxPosition: Int) {
+private fun DurationHistogram(bands: List<Int>, minPosition: Int, maxPosition: Int) {
     val inside = MaterialTheme.colorScheme.primary
     val outside = MaterialTheme.colorScheme.outlineVariant
     val peak = sqrt((bands.maxOrNull() ?: 0).toFloat()).coerceAtLeast(1f)

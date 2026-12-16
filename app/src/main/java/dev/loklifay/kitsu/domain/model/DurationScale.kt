@@ -39,21 +39,32 @@ object DurationScale {
     /** Seconds at [position], or null for "no upper limit". */
     fun secondsAt(position: Int): Int? = STOPS_SEC.getOrNull(position)
 
-    /**
-     * Track counts per band between neighbouring stops, the last band open-ended, from [buckets] of
-     * [bucketSec]-second width keyed by their index, as the database groups them.
-     */
-    fun histogram(buckets: Map<Long, Int>, bucketSec: Int): IntArray {
-        val bands = IntArray(STOPS_SEC.size)
-        buckets.forEach { (bucket, count) ->
-            val seconds = bucket * bucketSec
+    /** Gathers [buckets] of [bucketSec] seconds into bands. */
+    fun histogram(buckets: List<DurationBucket>, bucketSec: Int): DurationBands {
+        val counts = IntArray(STOPS_SEC.size)
+        val atStop = IntArray(STOPS_SEC.size)
+        buckets.forEach { bucket ->
+            val seconds = bucket.bucket * bucketSec
             val band = STOPS_SEC.indexOfLast { it <= seconds }.coerceAtLeast(0)
-            bands[band] += count
+            counts[band] += bucket.count
+            if (STOPS_SEC[band].toLong() == seconds) atStop[band] += bucket.atStart
         }
-        return bands
+        return DurationBands(counts.asList(), atStop.asList())
     }
+}
 
-    fun outside(bands: IntArray, min: Int, max: Int): Int = bands.indices.sumOf { band ->
-        if (band < min || band >= max) bands[band] else 0
-    }
+/** [atStart] of the [count] tracks are exactly as long as the bucket's start. */
+data class DurationBucket(val bucket: Long, val count: Int, val atStart: Int)
+
+/**
+ * Track counts between neighbouring stops of [DurationScale], the last band open-ended.
+ * [atStop] counts the tracks exactly as long as the band's stop. Both are empty until the library is counted.
+ */
+data class DurationBands(val counts: List<Int> = emptyList(), val atStop: List<Int> = emptyList()) {
+    val total: Int get() = counts.sum()
+
+    /** Tracks the scan filter drops with the limits [min] and [max]; both limits are inclusive. */
+    fun outside(min: Int, max: Int): Int =
+        counts.withIndex().sumOf { (band, count) -> if (band < min || band >= max) count else 0 } -
+            (atStop.getOrNull(max) ?: 0)
 }

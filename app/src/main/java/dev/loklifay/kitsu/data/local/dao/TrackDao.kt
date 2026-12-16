@@ -19,6 +19,7 @@ import dev.loklifay.kitsu.data.local.entity.TrackStatsEntity
 import dev.loklifay.kitsu.data.local.entity.TrackWithStats
 import dev.loklifay.kitsu.data.local.entity.withSortKeys
 import dev.loklifay.kitsu.data.search.toSortKey
+import dev.loklifay.kitsu.domain.model.DurationBucket
 import dev.loklifay.kitsu.domain.model.SelectionSummary
 import dev.loklifay.kitsu.domain.model.SystemPlaylistCounts
 import dev.loklifay.kitsu.util.DecodeSpan
@@ -633,7 +634,8 @@ interface TrackDao {
     )
     suspend fun deleteOutsideDurationRange(trackIds: List<Long>, minDurationMs: Long, maxDurationMs: Long): Int
 
-    @Query("SELECT duration / :bucketMs AS bucket, COUNT(*) AS count FROM tracks GROUP BY bucket")
+    /** Includes hidden rows: a scan filter drops them too (see [getIdsOutsideDurationRange]). */
+    @Query(DURATION_BUCKETS)
     fun getDurationBuckets(bucketMs: Long): Flow<List<DurationBucket>>
 
     @Query("SELECT * FROM tracks WHERE id = :id LIMIT 1")
@@ -839,7 +841,9 @@ data class CueRowState(
 /** What makes a library row unique: the file, and which track of its cue sheet the row is (0 for none). */
 data class TrackKey(val filePath: String, val cueTrack: Int)
 
-data class DurationBucket(val bucket: Long, val count: Int)
+private const val DURATION_BUCKETS =
+    "SELECT duration / :bucketMs AS bucket, COUNT(*) AS count, SUM(duration % :bucketMs = 0) AS atStart " +
+        "FROM tracks GROUP BY bucket"
 
 /** Both null when no visible track carries a year. */
 data class YearBounds(val minYear: Int?, val maxYear: Int?)

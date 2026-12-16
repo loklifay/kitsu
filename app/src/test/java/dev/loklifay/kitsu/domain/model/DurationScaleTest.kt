@@ -1,6 +1,5 @@
 package dev.loklifay.kitsu.domain.model
 
-import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 
@@ -44,22 +43,39 @@ class DurationScaleTest {
     @Test
     fun `tracks fall into the band that starts at or below their length`() {
         // 5-second buckets: 0-4 s, 25-29 s, 60-64 s and a three-hour-plus track.
-        val bands = DurationScale.histogram(mapOf(0L to 2, 5L to 1, 12L to 4, 3000L to 1), bucketSec = 5)
+        val bands = DurationScale.histogram(
+            listOf(bucket(0, 2), bucket(5, 1), bucket(12, 4), bucket(3000, 1)),
+            bucketSec = 5,
+        )
 
         val expected = IntArray(DurationScale.STOPS_SEC.size)
         expected[0] = 2
         expected[DurationScale.STOPS_SEC.indexOf(20)] = 1
         expected[DurationScale.STOPS_SEC.indexOf(60)] = 4
         expected[DurationScale.STOPS_SEC.lastIndex] = 1
-        assertArrayEquals(expected, bands)
+        assertEquals(expected.asList(), bands.counts)
+        assertEquals(8, bands.total)
     }
 
     @Test
     fun `outside counts what the range drops at both ends`() {
-        val bands = IntArray(DurationScale.STOPS_SEC.size) { 1 }
+        val bands = DurationBands(
+            counts = List(DurationScale.STOPS_SEC.size) { 1 },
+            atStop = List(DurationScale.STOPS_SEC.size) { 0 },
+        )
         val min = DurationScale.positionOfMin(30)
         val max = DurationScale.positionOfMax(10)
 
-        assertEquals(min + (bands.size - max), DurationScale.outside(bands, min, max))
+        assertEquals(min + (bands.counts.size - max), bands.outside(min, max))
     }
+
+    @Test
+    fun `nothing leaves an uncounted library or an unlimited range`() {
+        val counted = DurationScale.histogram(listOf(bucket(0, 2), bucket(3000, 1)), bucketSec = 5)
+
+        assertEquals(0, DurationBands().outside(DurationScale.positionOfMin(30), DurationScale.positionOfMax(1)))
+        assertEquals(0, counted.outside(DurationScale.positionOfMin(0), DurationScale.NO_MAX))
+    }
+
+    private fun bucket(index: Long, count: Int) = DurationBucket(index, count, atStart = 0)
 }

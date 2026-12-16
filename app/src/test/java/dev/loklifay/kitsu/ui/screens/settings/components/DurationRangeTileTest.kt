@@ -11,6 +11,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performSemanticsAction
+import dev.loklifay.kitsu.domain.model.DurationBands
 import dev.loklifay.kitsu.domain.model.DurationScale
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -59,8 +60,7 @@ class DurationRangeTileTest {
             maxTitle = "Longest",
             minSeconds = storedMin,
             maxMinutes = 0,
-            bands = IntArray(0),
-            trackCount = 0,
+            bands = DurationBands(),
             formatSeconds = { "$it s" },
             noLimitLabel = "No limit",
             onRangeChange = { min, max -> proposed += min to max },

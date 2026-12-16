@@ -14,6 +14,7 @@ import dev.loklifay.kitsu.data.scanner.LibraryScopeLock
 import dev.loklifay.kitsu.data.scanner.MediaScanWorker
 import dev.loklifay.kitsu.di.ApplicationScope
 import dev.loklifay.kitsu.di.IoDispatcher
+import dev.loklifay.kitsu.domain.model.DurationBands
 import dev.loklifay.kitsu.domain.model.DurationScale
 import dev.loklifay.kitsu.domain.service.BackupResult
 import dev.loklifay.kitsu.domain.service.LibraryScopeImpact
@@ -129,12 +130,13 @@ class LibraryScopeViewModel @Inject constructor(
     /** Every folder the library has held tracks in, for previewing what a hidden-folder rule would take. */
     val libraryFolders: StateFlow<List<String>> = _libraryFolders.asStateFlow()
 
-    /** Tracks per band of [DurationScale], for the histogram over the duration range. */
-    val durationBands: StateFlow<IntArray> = trackDao.getDurationBuckets(DURATION_BUCKET_SEC * MILLIS_PER_SECOND)
-        .map { buckets -> DurationScale.histogram(buckets.associate { it.bucket to it.count }, DURATION_BUCKET_SEC) }
+    /** Counts hidden rows too, as [LibraryScopeImpact] does. */
+    val durationBands: StateFlow<DurationBands> = trackDao.getDurationBuckets(DURATION_BUCKET_SEC * MILLIS_PER_SECOND)
+        .map { buckets -> DurationScale.histogram(buckets, DURATION_BUCKET_SEC) }
         .flowOn(Dispatchers.Default)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), IntArray(0))
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), DurationBands())
 
+    /** Visible tracks only, unlike [durationBands]. */
     val trackCount: StateFlow<Int> = trackDao.getTrackCount()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), 0)
 

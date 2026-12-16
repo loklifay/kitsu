@@ -178,7 +178,6 @@ fun LibrarySettingsScreen(
                     minSeconds = scanner.minTrackDuration,
                     maxMinutes = scanner.maxTrackDuration,
                     bands = durationBands,
-                    trackCount = trackCount,
                     refusals = scopeRefusals,
                     formatSeconds = { seconds ->
                         when {
