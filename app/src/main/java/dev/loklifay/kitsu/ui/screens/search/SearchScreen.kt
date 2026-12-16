@@ -96,12 +96,7 @@ fun SearchScreen(
     }
     val filter by viewModel.filter.collectAsStateWithLifecycle()
     val advancedFilters by viewModel.advancedFilters.collectAsStateWithLifecycle()
-    val genres by viewModel.genresWithCount.collectAsStateWithLifecycle()
-    val yearRange by viewModel.yearRange.collectAsStateWithLifecycle()
     val searchState by viewModel.searchState.collectAsStateWithLifecycle()
-    val recentSearches by viewModel.recentSearches.collectAsStateWithLifecycle()
-    val popularArtists by viewModel.popularArtists.collectAsStateWithLifecycle()
-    val popularComposers by viewModel.popularComposers.collectAsStateWithLifecycle()
     val isListening by viewModel.isListening.collectAsStateWithLifecycle()
 
     val focusRequester = remember { FocusRequester() }
@@ -265,14 +260,18 @@ fun SearchScreen(
         }
 
         if (showAdvancedFilters) {
-            AdvancedSearchFilterSheet(
-                currentFilters = advancedFilters,
-                genres = genres,
-                yearBounds = yearRange,
-                onApply = viewModel::updateAdvancedFilters,
-                onDismiss = { showAdvancedFilters = false },
-                countMatches = if (hasQuery) viewModel::countMatches else null,
-            )
+            // Facets, history and popular names are collected only where they are shown.
+            val facets by viewModel.filterFacets.collectAsStateWithLifecycle()
+            facets?.let { (genres, years) ->
+                AdvancedSearchFilterSheet(
+                    currentFilters = advancedFilters,
+                    genres = genres,
+                    yearBounds = years,
+                    onApply = viewModel::updateAdvancedFilters,
+                    onDismiss = { showAdvancedFilters = false },
+                    countMatches = if (hasQuery) viewModel::countMatches else null,
+                )
+            }
         }
         menuComposer?.let { composer ->
             ComposerContextMenu(composer = composer, onDismiss = { menuComposer = null })
@@ -336,6 +335,9 @@ fun SearchScreen(
                 modifier = Modifier.padding(top = 8.dp),
             )
         } else {
+            val recentSearches by viewModel.recentSearches.collectAsStateWithLifecycle()
+            val popularArtists by viewModel.popularArtists.collectAsStateWithLifecycle()
+            val popularComposers by viewModel.popularComposers.collectAsStateWithLifecycle()
             SearchHistoryList(
                 recentSearches = recentSearches,
                 popularArtists = popularArtists,

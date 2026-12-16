@@ -2,6 +2,7 @@ package dev.loklifay.kitsu.ui.viewmodels
 
 import androidx.lifecycle.SavedStateHandle
 import dev.loklifay.kitsu.domain.model.SearchResults
+import dev.loklifay.kitsu.domain.repository.GenreWithCount
 import dev.loklifay.kitsu.domain.service.SearchFilter
 import dev.loklifay.kitsu.domain.service.SearchService
 import io.mockk.coVerify
@@ -12,6 +13,7 @@ import io.mockk.verify
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -21,6 +23,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 
@@ -93,6 +96,22 @@ class SearchViewModelTest {
         val next = viewModel(backgroundScope, SavedStateHandle(savedState.keys().associateWith { savedState[it] }))
         assertEquals("kavinsky", next.query.value)
         assertEquals(SearchFilter.TRACKS, next.filter.value)
+    }
+
+    @Test
+    fun `the filters' choices are known only once both are read`() = runTest(dispatcher) {
+        val genres = listOf(GenreWithCount("Rock", 3))
+        val years = MutableSharedFlow<IntRange?>()
+        every { searchService.getGenresWithCount() } returns flowOf(genres)
+        every { searchService.observeYearRange() } returns years
+        val search = viewModel(backgroundScope)
+        backgroundScope.launch { search.filterFacets.collect {} }
+        testScheduler.runCurrent()
+        assertNull(search.filterFacets.value)
+
+        years.emit(null)
+        testScheduler.runCurrent()
+        assertEquals(FilterFacets(genres, years = null), search.filterFacets.value)
     }
 
     @Test

@@ -36,6 +36,9 @@ import kotlinx.coroutines.launch
 /** The results on screen and the query they answer, which trails the typed one by the debounce. */
 data class SearchState(val query: String = "", val results: SearchResults = SearchResults())
 
+/** [years] is the span of the library's tags; null when no track has one. */
+data class FilterFacets(val genres: List<GenreWithCount>, val years: IntRange?)
+
 @OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class SearchViewModel @Inject constructor(
@@ -57,12 +60,10 @@ class SearchViewModel @Inject constructor(
     private val _advancedFilters = MutableStateFlow(AdvancedSearchFilters())
     val advancedFilters: StateFlow<AdvancedSearchFilters> = _advancedFilters.asStateFlow()
 
-    val genresWithCount: StateFlow<List<GenreWithCount>> = searchService.getGenresWithCount()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-
-    /** The years the library's tags span, for the year filter's ends; null when no track has a year. */
-    val yearRange: StateFlow<IntRange?> = searchService.observeYearRange()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+    /** Null until read. */
+    val filterFacets: StateFlow<FilterFacets?> =
+        combine(searchService.getGenresWithCount(), searchService.observeYearRange(), ::FilterFacets)
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     private val _isListening = MutableStateFlow(false)
     val isListening: StateFlow<Boolean> = _isListening.asStateFlow()
