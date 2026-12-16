@@ -95,7 +95,7 @@ fun FloatingNavBar(
                     .height(IntrinsicSize.Min)
                     .padding(horizontal = 6.dp)
                     .slidingPill(
-                        enabled = highlight == NavTabHighlight.PILL,
+                        enabled = highlight == NavTabHighlight.PILL && selectedIndex >= 0,
                         position = { pillPosition.value },
                         count = navItems.size,
                         vertical = false,
@@ -154,7 +154,7 @@ fun FloatingNavRail(
                     .width(if (showLabels) 72.dp else 56.dp)
                     .padding(vertical = 6.dp)
                     .slidingPill(
-                        enabled = highlight == NavTabHighlight.PILL,
+                        enabled = highlight == NavTabHighlight.PILL && selectedIndex >= 0,
                         position = { pillPosition.value },
                         count = navItems.size,
                         vertical = true,

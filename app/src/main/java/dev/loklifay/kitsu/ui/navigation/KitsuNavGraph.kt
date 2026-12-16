@@ -18,8 +18,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavBackStackEntry
-import androidx.navigation.NavDestination.Companion.hasRoute
-import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -69,10 +67,14 @@ import dev.loklifay.kitsu.ui.screens.statistics.StatisticsScreen
 import dev.loklifay.kitsu.ui.screens.tageditor.TagEditorScreen
 import dev.loklifay.kitsu.ui.theme.currentMotion
 
-/** [modifier] is applied to main (non-overlay) screens and includes the Scaffold inner padding. */
+/**
+ * [modifier] applies to main screens and includes the Scaffold inner padding.
+ * [startTab] must stay the same while the graph is shown: a new start destination drops the back stack.
+ */
 @Composable
 fun KitsuNavGraph(
     navController: NavHostController,
+    startTab: BottomNavItem<*>,
     modifier: Modifier = Modifier,
     albumsInitialPage: Int = 0,
     onSwipeToPrevCategory: () -> Unit = {},
@@ -92,20 +94,16 @@ fun KitsuNavGraph(
     val motion = currentMotion()
     val axisOffsetPx = with(LocalDensity.current) { SHARED_AXIS_OFFSET.roundToPx() }
 
-    /** Where the destination sits on the bar as the user ordered it; -1 outside every tab. */
-    fun NavBackStackEntry.tabIndex(): Int =
-        tabs.indexOfFirst { tab -> destination.hierarchy.any { it.hasRoute(tab.route::class) } }
-
     // Forward means deeper into a tab or a tab further along the bar.
     fun AnimatedContentTransitionScope<NavBackStackEntry>.forward(): Boolean {
-        val from = initialState.tabIndex()
-        val to = targetState.tabIndex()
+        val from = tabs.indexOfTab(initialState.destination)
+        val to = tabs.indexOfTab(targetState.destination)
         return from < 0 || to < 0 || from == to || to > from
     }
 
     NavHost(
         navController = navController,
-        startDestination = HomeGraphRoute,
+        startDestination = startTab.route,
         enterTransition = { motion.enter(sharedAxisIn(forward = forward(), axisOffsetPx)) },
         exitTransition = { motion.exit(sharedAxisOut(forward = forward(), axisOffsetPx)) },
         popEnterTransition = { motion.enter(sharedAxisIn(forward = false, axisOffsetPx)) },

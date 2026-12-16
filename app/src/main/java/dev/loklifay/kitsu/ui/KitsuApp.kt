@@ -48,6 +48,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
@@ -68,7 +69,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.PlaybackException
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavDestination.Companion.hierarchy
-import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
@@ -98,6 +98,7 @@ import dev.loklifay.kitsu.ui.navigation.AboutRoute
 import dev.loklifay.kitsu.ui.navigation.AlbumDetailRoute
 import dev.loklifay.kitsu.ui.navigation.AlbumsGraphRoute
 import dev.loklifay.kitsu.ui.navigation.ArtistDetailRoute
+import dev.loklifay.kitsu.ui.navigation.BackToFirstTab
 import dev.loklifay.kitsu.ui.navigation.ComposerDetailRoute
 import dev.loklifay.kitsu.ui.navigation.EqualizerRoute
 import dev.loklifay.kitsu.ui.navigation.ErrorLogsRoute
@@ -110,6 +111,8 @@ import dev.loklifay.kitsu.ui.navigation.PlayerRequest
 import dev.loklifay.kitsu.ui.navigation.PlaylistDetailRoute
 import dev.loklifay.kitsu.ui.navigation.PlaylistsGraphRoute
 import dev.loklifay.kitsu.ui.navigation.RadioRoute
+import dev.loklifay.kitsu.ui.navigation.STARTUP_LAST_USED
+import dev.loklifay.kitsu.ui.navigation.STARTUP_PLAYER
 import dev.loklifay.kitsu.ui.navigation.ScrollToTrackRequest
 import dev.loklifay.kitsu.ui.navigation.SearchQueryRequest
 import dev.loklifay.kitsu.ui.navigation.SearchRoute
@@ -117,10 +120,16 @@ import dev.loklifay.kitsu.ui.navigation.ShortcutNavigation
 import dev.loklifay.kitsu.ui.navigation.SmartPlaylistRoute
 import dev.loklifay.kitsu.ui.navigation.StatisticsRoute
 import dev.loklifay.kitsu.ui.navigation.SystemPlaylistRoute
-import dev.loklifay.kitsu.ui.navigation.TabReselection
 import dev.loklifay.kitsu.ui.navigation.TagEditorRoute
+import dev.loklifay.kitsu.ui.navigation.allBottomNavItems
 import dev.loklifay.kitsu.ui.navigation.getOrderedNavItems
+import dev.loklifay.kitsu.ui.navigation.indexOfTab
 import dev.loklifay.kitsu.ui.navigation.mainGraphRoutes
+import dev.loklifay.kitsu.ui.navigation.openFirstScreen
+import dev.loklifay.kitsu.ui.navigation.openTab
+import dev.loklifay.kitsu.ui.navigation.openUnderTab
+import dev.loklifay.kitsu.ui.navigation.startupTab
+import dev.loklifay.kitsu.ui.navigation.tapTab
 import dev.loklifay.kitsu.ui.screens.library.components.TrackNavigation
 import dev.loklifay.kitsu.ui.screens.player.PlayerScreen
 import dev.loklifay.kitsu.ui.theme.LocalAnimationsLevel
@@ -133,6 +142,7 @@ import dev.loklifay.kitsu.ui.viewmodels.PlayerViewModel
 import dev.loklifay.kitsu.ui.viewmodels.SettingsViewModel
 import dev.loklifay.kitsu.ui.viewmodels.sharedPlayerViewModel
 import dev.loklifay.kitsu.util.KitsuLog
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /** The albums screen has four or five tabs; this selects the last one. */
@@ -322,6 +332,7 @@ fun KitsuApp(
     // A shortcut request can arrive before the graph exists, so it is replayed.
     LaunchedEffect(navController) {
         ShortcutNavigation.requests.collect { target ->
+            snapshotFlow { navBackStackEntry }.first { it != null }
             navController.navigate(
                 if (target.isSmart) SmartPlaylistRoute(target.playlistId) else PlaylistDetailRoute(target.playlistId),
             )
@@ -353,7 +364,8 @@ fun KitsuApp(
         }
     }
 
-    var startupHandled by rememberSaveable { mutableStateOf(false) }
+    // Null until the settings are read. Saved, as a restored back stack needs the same graph.
+    var startTabId by rememberSaveable { mutableStateOf<String?>(null) }
 
     val navItems = remember(appearancePrefs.navTabOrder) {
         getOrderedNavItems(appearancePrefs.navTabOrder)
@@ -391,37 +403,22 @@ fun KitsuApp(
 
     var horizontalSwipe by remember { mutableFloatStateOf(0f) }
     var albumsInitialPage by remember { mutableIntStateOf(0) }
-    val currentTabIndex by remember(currentDestination) {
-        derivedStateOf {
-            navItems.indexOfFirst { item ->
-                currentDestination?.hierarchy?.any { it.hasRoute(item.route::class) } == true
-            }.coerceAtLeast(0)
-        }
-    }
+    val currentTabIndex = remember(currentDestination, navItems) { navItems.indexOfTab(currentDestination) }
 
-    val navigateToItem: (Any) -> Unit = { route ->
+    // Composed before the content, so handlers inside the screens take priority.
+    BackToFirstTab(navController, navBackStackEntry, firstTab = navItems.first())
+
+    val prepareAlbumsPage: (Any) -> Unit = { route ->
         val albumsIdx = navItems.indexOfFirst { it.id == "albums" }
-        val targetIdx = navItems.indexOfFirst { it.route == route }
-        if (targetIdx == albumsIdx) {
+        if (route == AlbumsGraphRoute && currentTabIndex != albumsIdx) {
             albumsInitialPage = if (currentTabIndex < albumsIdx) 0 else LAST_ALBUMS_PAGE
         }
-        navController.navigate(route) {
-            popUpTo(navController.graph.findStartDestination().id) {
-                saveState = true
-            }
-            launchSingleTop = true
-            restoreState = true
-        }
     }
 
-    // A tap on the open tab pops to its first screen; on that screen it requests a scroll to the top.
     val onTabTap: (Any) -> Unit = { route ->
-        val tapped = navItems.firstOrNull { it.route == route }
-        val sameTab = tapped != null && currentDestination?.hierarchy?.any { it.hasRoute(tapped.route::class) } == true
-        when {
-            tapped == null || !sameTab -> navigateToItem(route)
-            currentDestination.hasRoute(tapped.rootRoute::class) -> TabReselection.reselect(tapped.id)
-            else -> navController.popBackStack(tapped.rootRoute, inclusive = false)
+        navItems.firstOrNull { it.route == route }?.let { tab ->
+            prepareAlbumsPage(route)
+            navController.tapTab(tab)
         }
     }
 
@@ -436,53 +433,52 @@ fun KitsuApp(
     }
 
     fun stepTab(delta: Int) {
+        if (currentTabIndex < 0) return
         val target = (currentTabIndex + delta).coerceIn(0, navItems.size - 1)
-        if (target != currentTabIndex) navigateToItem(navItems[target].route)
+        if (target == currentTabIndex) return
+        val route = navItems[target].route
+        prepareAlbumsPage(route)
+        navController.openTab(route)
     }
 
-    // Waits for the startup screen: the first frame reports tab 0 and would overwrite the stored "last used" screen.
-    LaunchedEffect(currentTabIndex, navItems, startupHandled) {
-        if (startupHandled && currentTabIndex < navItems.size) {
-            val currentTabId = navItems[currentTabIndex].id
-            settingsViewModel.updatePreference(PreferenceKeys.LAST_USED_SCREEN, currentTabId)
+    LaunchedEffect(currentTabIndex, navItems) {
+        navItems.getOrNull(currentTabIndex)?.let { tab ->
+            settingsViewModel.updatePreference(PreferenceKeys.LAST_USED_SCREEN, tab.id)
         }
     }
 
     // A startup screen whose tab was hidden falls back to the first visible one.
     // Read from the store: the two preference flows land on different frames.
-    LaunchedEffect(navItems, behaviorPrefs.startupScreen, startupHandled) {
-        if (!startupHandled) return@LaunchedEffect
+    LaunchedEffect(navItems, behaviorPrefs.startupScreen, startTabId) {
+        if (startTabId == null) return@LaunchedEffect
         val startupScreen = settingsViewModel.storedBehaviorPreferences().startupScreen
-        if (startupScreen == "player" || startupScreen == "last_used") return@LaunchedEffect
+        if (startupScreen == STARTUP_PLAYER || startupScreen == STARTUP_LAST_USED) return@LaunchedEffect
         val storedTabs = getOrderedNavItems(settingsViewModel.storedAppearancePreferences().navTabOrder)
         if (storedTabs.none { it.id == startupScreen }) {
-            settingsViewModel.updatePreference(PreferenceKeys.STARTUP_SCREEN, storedTabs.firstOrNull()?.id ?: "home")
+            settingsViewModel.updatePreference(PreferenceKeys.STARTUP_SCREEN, storedTabs.first().id)
         }
     }
 
     // Once per process. The collected preferences are defaults on the first frame and the queue is restored later.
     LaunchedEffect(Unit) {
-        if (startupHandled) return@LaunchedEffect
+        if (startTabId != null) return@LaunchedEffect
         val behavior = settingsViewModel.storedBehaviorPreferences()
-        val tabs = getOrderedNavItems(settingsViewModel.storedAppearancePreferences().navTabOrder)
-        val resolvedId = when (behavior.startupScreen) {
-            "last_used" -> settingsViewModel.readLastUsedScreen()
-            "player" -> null
-            else -> behavior.startupScreen
-        }
-        if (resolvedId != null && resolvedId != tabs.firstOrNull()?.id) {
-            tabs.find { it.id == resolvedId }?.let { navigateToItem(it.route) }
-        }
-        startupHandled = true
+        startTabId = startupTab(
+            startupScreen = behavior.startupScreen,
+            lastUsedScreen = settingsViewModel.readLastUsedScreen(),
+            tabs = getOrderedNavItems(settingsViewModel.storedAppearancePreferences().navTabOrder),
+        ).id
 
-        val wantsTrack = behavior.startupScreen == "player" || behavior.autoPlayOnStartup
-        if (!wantsTrack) return@LaunchedEffect
+        val opensPlayer = behavior.startupScreen == STARTUP_PLAYER
+        if (!opensPlayer && !behavior.autoPlayOnStartup) return@LaunchedEffect
         if (!awaitRestoredTrack(playerViewModel.uiState)) return@LaunchedEffect
-        if (behavior.startupScreen == "player") playerExpanded = true
+        if (opensPlayer) playerExpanded = true
         if (behavior.autoPlayOnStartup) {
             autoPlayAfter(behavior.startupDelay * MILLIS_PER_SECOND, playerViewModel.uiState, playerViewModel::play)
         }
     }
+
+    val startTab = allBottomNavItems.firstOrNull { it.id == startTabId } ?: return
 
     val closeDrawer = { scope.launch { drawerState.close() } }
     NavigationDrawerShell(
@@ -542,7 +538,7 @@ fun KitsuApp(
                         .hiddenUnderOpenPlayer(playerReveal)
                         .then(
                             if (enableSwipe) {
-                                Modifier.pointerInput(currentTabIndex) {
+                                Modifier.pointerInput(currentTabIndex, navItems) {
                                     detectHorizontalDragGestures(
                                         onDragEnd = {
                                             val threshold = TAB_SWIPE_THRESHOLD.toPx()
@@ -574,6 +570,7 @@ fun KitsuApp(
                     ) {
                         KitsuNavGraph(
                             navController = navController,
+                            startTab = startTab,
                             // Keeps the detail screens' own Scaffolds from applying the system bars a second time.
                             modifier = Modifier
                                 .padding(innerPadding)
@@ -769,7 +766,7 @@ private fun navigateToPlaybackSource(navController: NavHostController, source: P
     val resolved = if (source.hasTarget) source else PlaybackSource.Library
 
     when (resolved.type) {
-        PlaybackSourceType.LIBRARY -> navController.openUnderTab(LibraryGraphRoute, detail = null, restoreTab = true)
+        PlaybackSourceType.LIBRARY -> navController.openFirstScreen(LibraryGraphRoute)
 
         PlaybackSourceType.FOLDER -> navController.openUnderTab(AlbumsGraphRoute, FolderDetailRoute(resolved.id))
 
@@ -798,7 +795,7 @@ private fun navigateToPlaybackSource(navController: NavHostController, source: P
 
         PlaybackSourceType.LIBRARY_FILTER -> {
             SearchQueryRequest.request(SearchQueryRequest.Target.LIBRARY, resolved.key)
-            navController.openUnderTab(LibraryGraphRoute, detail = null, restoreTab = true)
+            navController.openFirstScreen(LibraryGraphRoute)
         }
     }
 }
@@ -816,18 +813,8 @@ private fun navigateToPlayingTrack(navController: NavHostController, source: Pla
     if (home != null && source.hasTarget) {
         navController.openUnderTab(AlbumsGraphRoute, home)
     } else {
-        navController.openUnderTab(LibraryGraphRoute, detail = null, restoreTab = true)
+        navController.openFirstScreen(LibraryGraphRoute)
     }
-}
-
-/** Switches to [tab] with a fresh stack and opens [detail] on top; detail routes live under a tab. */
-private fun NavHostController.openUnderTab(tab: Any, detail: Any?, restoreTab: Boolean = false) {
-    navigate(tab) {
-        popUpTo(graph.findStartDestination().id) { saveState = true }
-        launchSingleTop = true
-        restoreState = restoreTab
-    }
-    detail?.let { navigate(it) }
 }
 
 /**
