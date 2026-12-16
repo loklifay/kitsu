@@ -1,11 +1,9 @@
 package dev.loklifay.kitsu.data.scanner.cue
 
 import dev.loklifay.kitsu.data.scanner.WINDOWS_1251
+import dev.loklifay.kitsu.data.scanner.decodeStrictly
 import dev.loklifay.kitsu.data.scanner.legacyCharsetOf
-import java.nio.ByteBuffer
-import java.nio.charset.CharacterCodingException
 import java.nio.charset.Charset
-import java.nio.charset.CodingErrorAction
 
 /**
  * A cue sheet's bytes as text: a byte-order mark, then strict UTF-8, then the legacy charset that makes the
@@ -18,7 +16,7 @@ internal fun ByteArray.readCueText(): CueText {
     for ((mark, charset) in BYTE_ORDER_MARKS) {
         if (startsWith(mark)) return CueText(String(this, mark.size, size - mark.size, charset), charset, mark)
     }
-    strictUtf8()?.let { return CueText(it, Charsets.UTF_8, byteOrderMark = null) }
+    decodeStrictly(Charsets.UTF_8)?.let { return CueText(it, Charsets.UTF_8, byteOrderMark = null) }
     val charset = legacyCharsetOf(valueSample(String(this, Charsets.ISO_8859_1))) ?: WINDOWS_1251
     val resolved = charset ?: Charsets.ISO_8859_1
     return CueText(String(this, resolved), resolved, byteOrderMark = null)
@@ -55,16 +53,6 @@ private fun valueSample(latin1: String): String = latin1.lineSequence()
 
 private fun ByteArray.startsWith(prefix: ByteArray): Boolean =
     size >= prefix.size && prefix.indices.all { this[it] == prefix[it] }
-
-private fun ByteArray.strictUtf8(): String? = try {
-    Charsets.UTF_8.newDecoder()
-        .onMalformedInput(CodingErrorAction.REPORT)
-        .onUnmappableCharacter(CodingErrorAction.REPORT)
-        .decode(ByteBuffer.wrap(this))
-        .toString()
-} catch (_: CharacterCodingException) {
-    null
-}
 
 private val UTF8_MARK = byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte())
 

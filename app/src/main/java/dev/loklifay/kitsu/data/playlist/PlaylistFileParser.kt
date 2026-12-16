@@ -1,9 +1,7 @@
 package dev.loklifay.kitsu.data.playlist
 
 import dev.loklifay.kitsu.data.scanner.WINDOWS_1251
-import java.nio.ByteBuffer
-import java.nio.charset.CharacterCodingException
-import java.nio.charset.CodingErrorAction
+import dev.loklifay.kitsu.data.scanner.decodeStrictly
 
 /** Past this a picked file is no playlist: the longest real one is a few megabytes of paths. */
 const val MAX_PLAYLIST_FILE_BYTES = 16L * 1024 * 1024
@@ -191,18 +189,8 @@ internal fun splitArtistTitle(label: String): Pair<String?, String?> {
 
 /** Tries strict UTF-8 first (it validates itself), then Windows-1251. */
 internal fun ByteArray.decodePlaylistText(): String {
-    strictUtf8()?.let { return it }
+    decodeStrictly(Charsets.UTF_8)?.let { return it }
     return String(this, WINDOWS_1251 ?: Charsets.ISO_8859_1)
-}
-
-private fun ByteArray.strictUtf8(): String? = try {
-    Charsets.UTF_8.newDecoder()
-        .onMalformedInput(CodingErrorAction.REPORT)
-        .onUnmappableCharacter(CodingErrorAction.REPORT)
-        .decode(ByteBuffer.wrap(this))
-        .toString()
-} catch (_: CharacterCodingException) {
-    null
 }
 
 private val IGNORED_WORDS = listOf("uri", "url", " id", "id ", "date", "genre", "image", "isrc")

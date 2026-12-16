@@ -273,7 +273,8 @@ internal fun String.repairC1Punctuation(): String {
     }
 }
 
-private fun ByteArray.decodeStrictly(charset: Charset): String? = try {
+/** Null when a byte does not fit [charset]. */
+internal fun ByteArray.decodeStrictly(charset: Charset): String? = try {
     charset.newDecoder()
         .onMalformedInput(CodingErrorAction.REPORT)
         .onUnmappableCharacter(CodingErrorAction.REPORT)
