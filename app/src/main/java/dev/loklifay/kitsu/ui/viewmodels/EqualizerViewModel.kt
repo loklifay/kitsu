@@ -36,6 +36,7 @@ import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -44,6 +45,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -95,8 +97,7 @@ class EqualizerViewModel @Inject constructor(
         viewModelScope.launch { _probeResults.emit(audioEffectsService.probeEngines()) }
     }
 
-    val profile: StateFlow<DeviceProfileEntity?> = deviceProfileDao.getAllProfiles()
-        .map { profiles -> profiles.firstOrNull { it.deviceAddress == address } }
+    val profile: StateFlow<DeviceProfileEntity?> = deviceProfileDao.observeProfileByAddress(address)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(SUBSCRIPTION_MS), null)
 
     /** The ten canonical centre frequencies the stored curve is expressed in. */
@@ -104,13 +105,16 @@ class EqualizerViewModel @Inject constructor(
 
     val builtInPresetNames: List<String> = EqualizerManager.PRESETS.map { it.name }
 
+    private val savedPresets: Flow<List<EqPresetEntity>> = eqPresetDao.observeAll()
+        .shareIn(viewModelScope, SharingStarted.WhileSubscribed(SUBSCRIPTION_MS), replay = 1)
+
     /** The user's saved curves; they follow the built-in ones in the same list. */
-    val userPresetNames: StateFlow<List<String>> = eqPresetDao.observeAll()
+    val userPresetNames: StateFlow<List<String>> = savedPresets
         .map { presets -> presets.map { it.name } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(SUBSCRIPTION_MS), emptyList())
 
     val autoEqCorrection: StateFlow<AutoEqCorrection?> =
-        combine(profile, eqPresetDao.observeAll(), ::autoEqCorrectionOf)
+        combine(profile, savedPresets, ::autoEqCorrectionOf)
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(SUBSCRIPTION_MS), null)
 
     val dynamicsPresetNames: List<String> = DynamicsProcessingManager.PRESETS.map { it.name }

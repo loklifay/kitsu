@@ -40,7 +40,7 @@ class EqualizerPresetRangeTest {
     private val written = slot<DeviceProfileEntity>()
 
     private val deviceProfileDao = mockk<DeviceProfileDao>(relaxed = true) {
-        every { getAllProfiles() } returns flowOf(listOf(profile))
+        every { observeProfileByAddress(AudioEffectsService.WIRED_ADDRESS) } returns flowOf(profile)
         coEvery { getProfileByAddress(AudioEffectsService.WIRED_ADDRESS) } returns profile
         coEvery { update(capture(written)) } returns Unit
     }

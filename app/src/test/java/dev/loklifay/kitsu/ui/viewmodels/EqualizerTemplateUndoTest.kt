@@ -35,7 +35,7 @@ class EqualizerTemplateUndoTest {
     private val profile = DeviceProfileEntity(name = "", deviceAddress = AudioEffectsService.WIRED_ADDRESS)
     private val written = mutableListOf<DeviceProfileEntity>()
     private val deviceProfileDao = mockk<DeviceProfileDao>(relaxed = true) {
-        every { getAllProfiles() } returns flowOf(listOf(profile))
+        every { observeProfileByAddress(AudioEffectsService.WIRED_ADDRESS) } returns flowOf(profile)
         coEvery { getProfileByAddress(AudioEffectsService.WIRED_ADDRESS) } answers { written.lastOrNull() ?: profile }
         coEvery { update(capture(written)) } returns Unit
     }
