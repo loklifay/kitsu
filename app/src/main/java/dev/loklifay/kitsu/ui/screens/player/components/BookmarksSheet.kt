@@ -1,5 +1,6 @@
 package dev.loklifay.kitsu.ui.screens.player.components
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -44,6 +46,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -72,15 +75,17 @@ import dev.loklifay.kitsu.ui.viewmodels.BookmarkMark
 import dev.loklifay.kitsu.util.formatDuration
 import kotlinx.coroutines.flow.StateFlow
 
+private class BookmarkColor(val argb: Int, @param:StringRes val name: Int)
+
 private val BOOKMARK_COLORS = listOf(
-    0xFF4CAF50.toInt(), // Green
-    0xFF2196F3.toInt(), // Blue
-    0xFFF44336.toInt(), // Red
-    0xFFFF9800.toInt(), // Orange
-    0xFF9C27B0.toInt(), // Purple
-    0xFFFFEB3B.toInt(), // Yellow
-    0xFF00BCD4.toInt(), // Cyan
-    0xFFE91E63.toInt(), // Pink
+    BookmarkColor(0xFF4CAF50.toInt(), R.string.color_green),
+    BookmarkColor(0xFF2196F3.toInt(), R.string.color_blue),
+    BookmarkColor(0xFFF44336.toInt(), R.string.color_red),
+    BookmarkColor(0xFFFF9800.toInt(), R.string.color_orange),
+    BookmarkColor(0xFF9C27B0.toInt(), R.string.color_purple),
+    BookmarkColor(0xFFFFEB3B.toInt(), R.string.color_yellow),
+    BookmarkColor(0xFF00BCD4.toInt(), R.string.color_cyan),
+    BookmarkColor(0xFFE91E63.toInt(), R.string.color_pink),
 )
 
 /** A zone that holds [positionMs], else the last point already passed; null before the first one. */
@@ -207,7 +212,7 @@ fun BookmarksSheet(
         BookmarkDialog(
             title = stringResource(R.string.bookmark_new),
             confirmLabel = stringResource(R.string.action_add),
-            initial = BookmarkDraft(label = "", color = BOOKMARK_COLORS[0], positionMs = mark.positionMs, endMs = null),
+            initial = BookmarkDraft("", BOOKMARK_COLORS.first().argb, positionMs = mark.positionMs, endMs = null),
             durationMs = durationMs,
             onConfirm = { draft ->
                 onAddBookmark(mark.trackId, draft.positionMs, draft.endMs, draft.label, draft.color)
@@ -417,20 +422,23 @@ private fun BookmarkDialog(
         )
         Spacer(modifier = Modifier.height(8.dp))
         FlowRow(
+            modifier = Modifier.selectableGroup(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             BOOKMARK_COLORS.forEach { color ->
+                val name = stringResource(color.name)
                 Box(
                     modifier = Modifier
                         .size(32.dp)
                         .clip(CircleShape)
-                        .background(Color(color))
-                        .selectable(selected = color == selectedColor, role = Role.RadioButton) {
-                            selectedColor = color
+                        .background(Color(color.argb))
+                        .selectable(selected = color.argb == selectedColor, role = Role.RadioButton) {
+                            selectedColor = color.argb
                         }
+                        .semantics { contentDescription = name }
                         .then(
-                            if (color == selectedColor) {
+                            if (color.argb == selectedColor) {
                                 Modifier.border(3.dp, MaterialTheme.colorScheme.onSurface, CircleShape)
                             } else {
                                 Modifier
