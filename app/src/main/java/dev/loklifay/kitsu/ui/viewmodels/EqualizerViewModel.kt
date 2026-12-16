@@ -176,9 +176,10 @@ class EqualizerViewModel @Inject constructor(
 
     /**
      * A preset writes both curves, so switching modes does not change the sound.
-     * A name missing from the built-in list is one of the user's own.
+     * [AudioEffectsService.CUSTOM_PRESET] keeps the curve; an unknown name is one of the user's own.
      */
     fun selectPreset(name: String) {
+        if (name == AudioEffectsService.CUSTOM_PRESET) return edit { it.labelled(name) }
         viewModelScope.launch {
             val builtIn = EqualizerManager.findPreset(name)
             val saved = if (builtIn == null) eqPresetDao.getByName(name) ?: return@launch else null
@@ -249,7 +250,7 @@ class EqualizerViewModel @Inject constructor(
                     parametricBands = current.parametricBands,
                 ),
             )
-            applyEdit { it.copy(eqPreset = trimmed) }
+            applyEdit { it.labelled(trimmed) }
         }
     }
 
@@ -257,7 +258,7 @@ class EqualizerViewModel @Inject constructor(
         viewModelScope.launch {
             eqPresetDao.deleteByName(name)
             // The curve stays; only the preset label goes back to custom.
-            if (profile.value?.eqPreset == name) applyEdit { it.copy(eqPreset = AudioEffectsService.CUSTOM_PRESET) }
+            applyEdit { if (it.eqPreset == name) it.labelled(AudioEffectsService.CUSTOM_PRESET) else it }
         }
     }
 
@@ -323,6 +324,10 @@ class EqualizerViewModel @Inject constructor(
             deviceProfileDao.update(transform(current).normalized())
         }
     }
+
+    /** The same curve under another name; a built-in preset's levels are stored first. */
+    private fun DeviceProfileEntity.labelled(preset: String): DeviceProfileEntity =
+        copy(eqPreset = preset, customBandLevels = encodeBandLevels(levelsOf(this)))
 
     private fun levelsOf(profile: DeviceProfileEntity): List<Int> = EqualizerManager.effectiveBandLevels(profile)
 
