@@ -11,15 +11,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -56,6 +53,7 @@ import dev.loklifay.kitsu.ui.components.common.EmptyState
 import dev.loklifay.kitsu.ui.components.common.EmptyStateAction
 import dev.loklifay.kitsu.ui.components.common.GroupLabel
 import dev.loklifay.kitsu.ui.components.common.KitsuBottomSheet
+import dev.loklifay.kitsu.ui.components.common.ScrollableSheetContent
 import dev.loklifay.kitsu.ui.components.common.SheetTitle
 import dev.loklifay.kitsu.ui.components.common.ValueSlider
 import dev.loklifay.kitsu.ui.components.common.lucide
@@ -74,15 +72,7 @@ fun CastSheet(
     onDismiss: () -> Unit,
 ) {
     KitsuBottomSheet(onDismiss = onDismiss) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .navigationBarsPadding()
-                .padding(horizontal = 16.dp)
-                .padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
+        ScrollableSheetContent {
             SheetTitle(stringResource(R.string.cast_title))
             when (val connection = routes.connection) {
                 is CastConnection.Connected -> ConnectedCard(connection, nowPlaying, onVolumeChange, onDisconnect)

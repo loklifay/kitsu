@@ -14,13 +14,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -53,6 +50,7 @@ import dev.loklifay.kitsu.ui.components.common.GroupLabel
 import dev.loklifay.kitsu.ui.components.common.KitsuBottomSheet
 import dev.loklifay.kitsu.ui.components.common.KitsuCheckbox
 import dev.loklifay.kitsu.ui.components.common.KitsuTextField
+import dev.loklifay.kitsu.ui.components.common.ScrollableSheetContent
 import dev.loklifay.kitsu.ui.components.common.SheetTitle
 import dev.loklifay.kitsu.ui.components.common.ToastType
 import dev.loklifay.kitsu.ui.components.common.lucide
@@ -81,15 +79,7 @@ fun WifiApiTokensSheet(
         }
     }
     KitsuBottomSheet(onDismiss = onDismiss) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .navigationBarsPadding()
-                .padding(horizontal = 16.dp)
-                .padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
+        ScrollableSheetContent {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
                     imageVector = lucide(Lucide.drawable.lucide_ic_key_round),
