@@ -1,5 +1,9 @@
 package dev.loklifay.kitsu.data.datastore
 
+import dev.loklifay.kitsu.util.KitsuLog
+import io.mockk.mockkObject
+import io.mockk.unmockkObject
+import io.mockk.verify
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
@@ -20,6 +24,27 @@ class StoredListsTest {
         assertNull(decodeStringList(""))
         assertNull(decodeStringList("not json"))
         assertNull(decodeStringList("""{"a":1}"""))
+    }
+
+    @Test
+    fun `an unreadable value is logged once however often it is decoded`() {
+        mockkObject(KitsuLog)
+        try {
+            repeat(3) { decodeStringList("[broken") }
+
+            verify(exactly = 1) { KitsuLog.w(any(), any(), any(), any()) }
+        } finally {
+            unmockkObject(KitsuLog)
+        }
+    }
+
+    @Test
+    fun `an id list keeps the known ids in order, each once`() {
+        val known = mapOf("a" to 1, "b" to 2)
+
+        assertEquals(listOf(2, 1), decodeIdList("""["b","gone","a","b"]""", known::get))
+        assertEquals(emptyList<Int>(), decodeIdList("[]", known::get))
+        assertNull(decodeIdList("", known::get))
     }
 
     @Test

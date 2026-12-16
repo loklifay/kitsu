@@ -1,8 +1,7 @@
 package dev.loklifay.kitsu.ui.components.miniplayer
 
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonPrimitive
+import dev.loklifay.kitsu.data.datastore.decodeIdList
+import dev.loklifay.kitsu.data.datastore.encodeStringList
 
 enum class MiniPlayerButton(val id: String) {
     PREVIOUS("previous"),
@@ -23,16 +22,10 @@ fun defaultMiniPlayerButtons(style: String): List<MiniPlayerButton> = when (styl
 }
 
 /** A stored value that is not a JSON array means the style's own set; `[]` is an intentionally empty bar. */
-fun parseMiniPlayerButtons(json: String, style: String): List<MiniPlayerButton> {
-    val stored = try {
-        Json.parseToJsonElement(json) as? JsonArray
-    } catch (_: IllegalArgumentException) {
-        null
-    } ?: return defaultMiniPlayerButtons(style)
-    return stored.mapNotNull { (it as? JsonPrimitive)?.content?.let(MiniPlayerButton::fromId) }.distinct()
-}
+fun parseMiniPlayerButtons(json: String, style: String): List<MiniPlayerButton> =
+    decodeIdList(json, MiniPlayerButton::fromId) ?: defaultMiniPlayerButtons(style)
 
-fun encodeMiniPlayerButtons(buttons: List<MiniPlayerButton>): String = Json.encodeToString(buttons.map { it.id })
+fun encodeMiniPlayerButtons(buttons: List<MiniPlayerButton>): String = encodeStringList(buttons.map { it.id })
 
 fun miniPlayerButtonsEditorOrder(shown: List<MiniPlayerButton>): List<MiniPlayerButton> =
     shown + MiniPlayerButton.entries.filter { it !in shown }

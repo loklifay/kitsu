@@ -41,8 +41,9 @@ class TrackActionsViewModel @Inject constructor(
 
     /** The tiles every track menu opens with. */
     val menuTiles: StateFlow<List<TrackMenuTile>> = preferences.appearancePreferences
-        .map { parseTrackMenuTiles(it.trackMenuTiles) }
+        .map { it.trackMenuTiles }
         .distinctUntilChanged()
+        .map(::parseTrackMenuTiles)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(SUBSCRIPTION_TIMEOUT_MS), DEFAULT_TRACK_MENU_TILES)
 
     /** Where each unfinished track was left, so a row can show how far it got. */

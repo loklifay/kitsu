@@ -1,9 +1,8 @@
 package dev.loklifay.kitsu.ui.screens.player
 
 import dev.loklifay.kitsu.data.datastore.AppearancePreferences
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonPrimitive
+import dev.loklifay.kitsu.data.datastore.decodeIdList
+import dev.loklifay.kitsu.data.datastore.encodeStringList
 
 /** Declaration order is the default layout. */
 enum class AodElement(val id: String) {
@@ -24,19 +23,12 @@ enum class AodElement(val id: String) {
 
 /** The stored layout, with unmentioned elements in default order and no duplicates. */
 fun parseAodOrder(orderJson: String): List<AodElement> {
-    val stored = try {
-        (Json.parseToJsonElement(orderJson) as? JsonArray)
-            ?.mapNotNull { (it as? JsonPrimitive)?.content?.let(AodElement::fromId) }
-            .orEmpty()
-            .distinct()
-    } catch (_: IllegalArgumentException) {
-        emptyList()
-    }
+    val stored = decodeIdList(orderJson, AodElement::fromId).orEmpty()
     // An element missing from a saved order is appended at the end.
     return stored + AodElement.entries.filter { it !in stored }
 }
 
-fun encodeAodOrder(order: List<AodElement>): String = Json.encodeToString(JsonArray(order.map { JsonPrimitive(it.id) }))
+fun encodeAodOrder(order: List<AodElement>): String = encodeStringList(order.map { it.id })
 
 fun AppearancePreferences.showsAodElement(element: AodElement): Boolean = when (element) {
     AodElement.COVER -> aodShowCover

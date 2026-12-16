@@ -656,10 +656,12 @@ fun KitsuApp(
                             outputMode = activeOutput.policy.mode,
                             visualizerSensitivity = appearancePrefs.visualizerSensitivity,
                             onDismiss = { playerViewModel.dismissPlayback() },
-                            buttons = parseMiniPlayerButtons(
-                                appearancePrefs.miniPlayerButtons,
-                                appearancePrefs.miniPlayerStyle,
-                            ),
+                            buttons = remember(appearancePrefs.miniPlayerButtons, appearancePrefs.miniPlayerStyle) {
+                                parseMiniPlayerButtons(
+                                    appearancePrefs.miniPlayerButtons,
+                                    appearancePrefs.miniPlayerStyle,
+                                )
+                            },
                             onToggleFavorite = playerViewModel::toggleFavorite,
                             onLongPress = {
                                 ScrollToTrackRequest.request(playbackState.currentTrack?.id)

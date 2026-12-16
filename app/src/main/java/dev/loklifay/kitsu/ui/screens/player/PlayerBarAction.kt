@@ -1,9 +1,8 @@
 package dev.loklifay.kitsu.ui.screens.player
 
 import androidx.compose.runtime.Immutable
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonPrimitive
+import dev.loklifay.kitsu.data.datastore.decodeIdList
+import dev.loklifay.kitsu.data.datastore.encodeStringList
 
 enum class PlayerBarAction(val id: String) {
     FAVORITE("favorite"),
@@ -68,19 +67,10 @@ val DEFAULT_PLAYER_BAR_ACTIONS = listOf(
 )
 
 /** A stored value that is not a JSON array means the default; `[]` is an intentionally empty bar. */
-fun parsePlayerBar(json: String): List<PlayerBarAction> {
-    val stored = try {
-        Json.parseToJsonElement(json) as? JsonArray
-    } catch (_: IllegalArgumentException) {
-        null
-    } ?: return DEFAULT_PLAYER_BAR_ACTIONS
-    return stored
-        .mapNotNull { (it as? JsonPrimitive)?.content?.let(PlayerBarAction::fromId) }
-        .distinct()
-        .take(MAX_PLAYER_BAR_ACTIONS)
-}
+fun parsePlayerBar(json: String): List<PlayerBarAction> =
+    decodeIdList(json, PlayerBarAction::fromId)?.take(MAX_PLAYER_BAR_ACTIONS) ?: DEFAULT_PLAYER_BAR_ACTIONS
 
-fun encodePlayerBar(actions: List<PlayerBarAction>): String = Json.encodeToString(actions.map { it.id })
+fun encodePlayerBar(actions: List<PlayerBarAction>): String = encodeStringList(actions.map { it.id })
 
 /** The bar after switching [action], or null when that would take it past [MAX_PLAYER_BAR_ACTIONS]. */
 fun playerBarAfterToggle(shown: List<PlayerBarAction>, action: PlayerBarAction): List<PlayerBarAction>? = when {

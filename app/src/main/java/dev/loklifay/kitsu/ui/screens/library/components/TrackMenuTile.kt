@@ -7,13 +7,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import com.composables.icons.lucide.R as Lucide
 import dev.loklifay.kitsu.R
+import dev.loklifay.kitsu.data.datastore.decodeIdList
+import dev.loklifay.kitsu.data.datastore.encodeStringList
 import dev.loklifay.kitsu.ui.components.common.ToastManager
 import dev.loklifay.kitsu.ui.components.common.lucide
 import dev.loklifay.kitsu.ui.screens.settings.components.ReorderableToggleList
 import dev.loklifay.kitsu.ui.screens.settings.components.ToggleRow
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonPrimitive
 
 /** An action the track menu can raise into its row of tiles; the rest stay rows below them. */
 enum class TrackMenuTile(
@@ -58,19 +57,10 @@ val DEFAULT_TRACK_MENU_TILES = listOf(
 )
 
 /** The tiles as stored; anything that is not a JSON array means the default, `[]` is no tiles on purpose. */
-fun parseTrackMenuTiles(json: String): List<TrackMenuTile> {
-    val stored = try {
-        Json.parseToJsonElement(json) as? JsonArray
-    } catch (_: IllegalArgumentException) {
-        null
-    } ?: return DEFAULT_TRACK_MENU_TILES
-    return stored
-        .mapNotNull { (it as? JsonPrimitive)?.content?.let(TrackMenuTile::fromId) }
-        .distinct()
-        .take(MAX_TRACK_MENU_TILES)
-}
+fun parseTrackMenuTiles(json: String): List<TrackMenuTile> =
+    decodeIdList(json, TrackMenuTile::fromId)?.take(MAX_TRACK_MENU_TILES) ?: DEFAULT_TRACK_MENU_TILES
 
-fun encodeTrackMenuTiles(tiles: List<TrackMenuTile>): String = Json.encodeToString(tiles.map { it.id })
+fun encodeTrackMenuTiles(tiles: List<TrackMenuTile>): String = encodeStringList(tiles.map { it.id })
 
 /** The tiles after switching [tile], or null when that would take them past [MAX_TRACK_MENU_TILES]. */
 fun trackMenuTilesAfterToggle(shown: List<TrackMenuTile>, tile: TrackMenuTile): List<TrackMenuTile>? = when {
