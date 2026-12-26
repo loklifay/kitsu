@@ -108,6 +108,9 @@ fun KitsuNavGraph(
         exitTransition = { motion.exit(sharedAxisOut(forward = forward(), axisOffsetPx)) },
         popEnterTransition = { motion.enter(sharedAxisIn(forward = false, axisOffsetPx)) },
         popExitTransition = { motion.exit(sharedAxisOut(forward = false, axisOffsetPx)) },
+        // The back gesture has its own pair since Navigation 2.10; its default shrinks the screen at any motion level.
+        predictivePopEnterTransition = { motion.enter(sharedAxisIn(forward = false, axisOffsetPx)) },
+        predictivePopExitTransition = { motion.exit(sharedAxisOut(forward = false, axisOffsetPx)) },
     ) {
         navigation<HomeGraphRoute>(startDestination = HomeRoute) {
             composable<HomeRoute> {
