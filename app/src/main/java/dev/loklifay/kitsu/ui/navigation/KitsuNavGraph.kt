@@ -1,25 +1,9 @@
 package dev.loklifay.kitsu.ui.navigation
 
-import androidx.compose.animation.AnimatedContentTransitionScope
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.core.FastOutLinearInEasing
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearOutSlowInEasing
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.dp
-import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavHostController
-import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.navigation
 import androidx.navigation.toRoute
@@ -65,7 +49,6 @@ import dev.loklifay.kitsu.ui.screens.settings.PrivacySettingsScreen
 import dev.loklifay.kitsu.ui.screens.settings.SettingsScreen
 import dev.loklifay.kitsu.ui.screens.statistics.StatisticsScreen
 import dev.loklifay.kitsu.ui.screens.tageditor.TagEditorScreen
-import dev.loklifay.kitsu.ui.theme.currentMotion
 
 /**
  * [modifier] applies to main screens and includes the Scaffold inner padding.
@@ -91,30 +74,10 @@ fun KitsuNavGraph(
         TrackNavigation(toArtist, toAlbum, toFolder, toTagEditor, toGenre, toComposer)
     }
 
-    val motion = currentMotion()
-    val axisOffsetPx = with(LocalDensity.current) { SHARED_AXIS_OFFSET.roundToPx() }
-
-    // Forward means deeper into a tab or a tab further along the bar.
-    fun AnimatedContentTransitionScope<NavBackStackEntry>.forward(): Boolean {
-        val from = tabs.indexOfTab(initialState.destination)
-        val to = tabs.indexOfTab(targetState.destination)
-        return from < 0 || to < 0 || from == to || to > from
-    }
-
-    NavHost(
-        navController = navController,
-        startDestination = startTab.route,
-        enterTransition = { motion.enter(sharedAxisIn(forward = forward(), axisOffsetPx)) },
-        exitTransition = { motion.exit(sharedAxisOut(forward = forward(), axisOffsetPx)) },
-        popEnterTransition = { motion.enter(sharedAxisIn(forward = false, axisOffsetPx)) },
-        popExitTransition = { motion.exit(sharedAxisOut(forward = false, axisOffsetPx)) },
-        // The back gesture has its own pair since Navigation 2.10; its default shrinks the screen at any motion level.
-        predictivePopEnterTransition = { motion.enter(sharedAxisIn(forward = false, axisOffsetPx)) },
-        predictivePopExitTransition = { motion.exit(sharedAxisOut(forward = false, axisOffsetPx)) },
-    ) {
+    KitsuNavHost(navController = navController, startDestination = startTab.route, tabs = tabs) {
         navigation<HomeGraphRoute>(startDestination = HomeRoute) {
             composable<HomeRoute> {
-                Box(modifier = modifier) {
+                NavScreen(modifier) {
                     HomeScreen(
                         onOpenStatistics = { navController.navigate(StatisticsRoute) },
                         onOpenRadio = { navController.navigate(RadioRoute) },
@@ -125,12 +88,12 @@ fun KitsuNavGraph(
                 }
             }
             composable<RadioRoute> {
-                Box(modifier = modifier) {
+                NavScreen(modifier) {
                     RadioScreen(onNavigateBack = { navController.popBackStack() })
                 }
             }
             composable<StatisticsRoute> {
-                Box(modifier = modifier) {
+                NavScreen(modifier) {
                     StatisticsScreen(
                         onNavigateBack = { navController.popBackStack() },
                         onNavigateToArtist = toArtist,
@@ -144,27 +107,33 @@ fun KitsuNavGraph(
             // Lives in the Library graph because that is where its entry point is: the nav bar
             // highlights the tab whose graph the destination belongs to.
             composable<SearchRoute> {
-                SearchScreen(
-                    onNavigateBack = { navController.popBackStack() },
-                    onAlbumClick = { album ->
-                        navController.navigate(AlbumDetailRoute(album.id))
-                    },
-                    onArtistClick = { artist ->
-                        navController.navigate(ArtistDetailRoute(artist.id))
-                    },
-                    onPlaylistClick = { playlist ->
-                        navController.navigate(
-                            if (playlist.isSmart) SmartPlaylistRoute(playlist.id) else PlaylistDetailRoute(playlist.id),
-                        )
-                    },
-                    onFolderClick = { folder ->
-                        navController.navigate(FolderDetailRoute(folder.id))
-                    },
-                    onComposerClick = toComposer,
-                )
+                NavScreen {
+                    SearchScreen(
+                        onNavigateBack = { navController.popBackStack() },
+                        onAlbumClick = { album ->
+                            navController.navigate(AlbumDetailRoute(album.id))
+                        },
+                        onArtistClick = { artist ->
+                            navController.navigate(ArtistDetailRoute(artist.id))
+                        },
+                        onPlaylistClick = { playlist ->
+                            navController.navigate(
+                                if (playlist.isSmart) {
+                                    SmartPlaylistRoute(playlist.id)
+                                } else {
+                                    PlaylistDetailRoute(playlist.id)
+                                },
+                            )
+                        },
+                        onFolderClick = { folder ->
+                            navController.navigate(FolderDetailRoute(folder.id))
+                        },
+                        onComposerClick = toComposer,
+                    )
+                }
             }
             composable<LibraryRoute> {
-                Box(modifier = modifier) {
+                NavScreen(modifier) {
                     LibraryScreen(
                         navigation = trackNavigation,
                         onOpenSearch = { navController.navigate(SearchRoute) },
@@ -172,7 +141,7 @@ fun KitsuNavGraph(
                 }
             }
             composable<TagEditorRoute> {
-                Box(modifier = modifier) {
+                NavScreen(modifier) {
                     TagEditorScreen(
                         onNavigateBack = { navController.popBackStack() },
                     )
@@ -182,7 +151,7 @@ fun KitsuNavGraph(
 
         navigation<AlbumsGraphRoute>(startDestination = AlbumsRoute) {
             composable<AlbumsRoute> {
-                Box(modifier = modifier) {
+                NavScreen(modifier) {
                     AlbumsScreen(
                         initialPage = albumsInitialPage,
                         onAlbumClick = { album -> navController.navigate(AlbumDetailRoute(album.id)) },
@@ -197,7 +166,7 @@ fun KitsuNavGraph(
                 }
             }
             composable<AlbumDetailRoute> {
-                Box(modifier = modifier) {
+                NavScreen(modifier) {
                     AlbumDetailScreen(
                         onNavigateBack = { navController.popBackStack() },
                         navigation = trackNavigation,
@@ -205,7 +174,7 @@ fun KitsuNavGraph(
                 }
             }
             composable<ArtistDetailRoute> {
-                Box(modifier = modifier) {
+                NavScreen(modifier) {
                     ArtistDetailScreen(
                         onNavigateBack = { navController.popBackStack() },
                         navigation = trackNavigation,
@@ -213,7 +182,7 @@ fun KitsuNavGraph(
                 }
             }
             composable<FolderDetailRoute> {
-                Box(modifier = modifier) {
+                NavScreen(modifier) {
                     FolderDetailScreen(
                         onNavigateBack = { navController.popBackStack() },
                         navigation = trackNavigation,
@@ -221,7 +190,7 @@ fun KitsuNavGraph(
                 }
             }
             composable<ComposerDetailRoute> {
-                Box(modifier = modifier) {
+                NavScreen(modifier) {
                     ComposerDetailScreen(
                         onNavigateBack = { navController.popBackStack() },
                         navigation = trackNavigation,
@@ -229,7 +198,7 @@ fun KitsuNavGraph(
                 }
             }
             composable<GenreDetailRoute> {
-                Box(modifier = modifier) {
+                NavScreen(modifier) {
                     GenreDetailScreen(
                         onNavigateBack = { navController.popBackStack() },
                         navigation = trackNavigation,
@@ -240,7 +209,7 @@ fun KitsuNavGraph(
 
         navigation<PlaylistsGraphRoute>(startDestination = PlaylistsRoute) {
             composable<PlaylistsRoute> {
-                Box(modifier = modifier) {
+                NavScreen(modifier) {
                     PlaylistsScreen(
                         onNavigateToSystemPlaylist = { systemType ->
                             navController.navigate(SystemPlaylistRoute(systemType))
@@ -263,7 +232,7 @@ fun KitsuNavGraph(
             }
             composable<PlaylistDetailRoute> { backStackEntry ->
                 val route = backStackEntry.toRoute<PlaylistDetailRoute>()
-                Box(modifier = modifier) {
+                NavScreen(modifier) {
                     PlaylistDetailScreen(
                         playlistId = route.playlistId,
                         onNavigateBack = { navController.popBackStack() },
@@ -275,7 +244,7 @@ fun KitsuNavGraph(
             }
             composable<SystemPlaylistRoute> { backStackEntry ->
                 val route = backStackEntry.toRoute<SystemPlaylistRoute>()
-                Box(modifier = modifier) {
+                NavScreen(modifier) {
                     SystemPlaylistScreen(
                         systemType = route.systemType,
                         onNavigateBack = { navController.popBackStack() },
@@ -285,7 +254,7 @@ fun KitsuNavGraph(
             }
             composable<SmartPlaylistRoute> { backStackEntry ->
                 val route = backStackEntry.toRoute<SmartPlaylistRoute>()
-                Box(modifier = modifier) {
+                NavScreen(modifier) {
                     SmartPlaylistScreen(
                         playlistId = route.playlistId,
                         onNavigateBack = { navController.popBackStack() },
@@ -299,7 +268,7 @@ fun KitsuNavGraph(
             }
             composable<SmartPlaylistEditorRoute> { backStackEntry ->
                 val route = backStackEntry.toRoute<SmartPlaylistEditorRoute>()
-                Box(modifier = modifier) {
+                NavScreen(modifier) {
                     SmartPlaylistEditorScreen(
                         playlistId = route.playlistId,
                         onNavigateBack = { navController.popBackStack() },
@@ -312,7 +281,7 @@ fun KitsuNavGraph(
             }
             composable<AddTracksRoute> { backStackEntry ->
                 val route = backStackEntry.toRoute<AddTracksRoute>()
-                Box(modifier = modifier) {
+                NavScreen(modifier) {
                     AddTracksScreen(
                         playlistId = route.playlistId,
                         onNavigateBack = { navController.popBackStack() },
@@ -321,7 +290,7 @@ fun KitsuNavGraph(
             }
             composable<PlaylistImportRoute> { backStackEntry ->
                 val route = backStackEntry.toRoute<PlaylistImportRoute>()
-                Box(modifier = modifier) {
+                NavScreen(modifier) {
                     PlaylistImportScreen(
                         sourceUri = route.sourceUri,
                         onNavigateBack = { navController.popBackStack() },
@@ -336,7 +305,7 @@ fun KitsuNavGraph(
 
         navigation<SettingsGraphRoute>(startDestination = SettingsRoute) {
             composable<SettingsRoute> {
-                Box(modifier = modifier) {
+                NavScreen(modifier) {
                     SettingsScreen(
                         onNavigateToAppearance = { navController.navigate(AppearanceSettingsRoute) },
                         onNavigateToPlayback = { navController.navigate(PlaybackSettingsRoute) },
@@ -354,7 +323,7 @@ fun KitsuNavGraph(
                 }
             }
             composable<AppearanceSettingsRoute> {
-                Box(modifier = modifier) {
+                NavScreen(modifier) {
                     AppearanceSettingsScreen(
                         onNavigateBack = { navController.popBackStack() },
                         onNavigateToHomeScreen = { navController.navigate(HomeScreenSettingsRoute) },
@@ -362,17 +331,17 @@ fun KitsuNavGraph(
                 }
             }
             composable<HomeScreenSettingsRoute> {
-                Box(modifier = modifier) {
+                NavScreen(modifier) {
                     HomeScreenSettingsScreen(onNavigateBack = { navController.popBackStack() })
                 }
             }
             composable<PlaybackSettingsRoute> {
-                Box(modifier = modifier) {
+                NavScreen(modifier) {
                     PlaybackSettingsScreen(onNavigateBack = { navController.popBackStack() })
                 }
             }
             composable<LibrarySettingsRoute> {
-                Box(modifier = modifier) {
+                NavScreen(modifier) {
                     LibrarySettingsScreen(
                         onNavigateBack = { navController.popBackStack() },
                         onOpenHiddenTracks = { navController.navigate(HiddenTracksRoute) },
@@ -381,17 +350,17 @@ fun KitsuNavGraph(
                 }
             }
             composable<DuplicatesRoute> {
-                Box(modifier = modifier) {
+                NavScreen(modifier) {
                     DuplicatesScreen(onNavigateBack = { navController.popBackStack() })
                 }
             }
             composable<HiddenTracksRoute> {
-                Box(modifier = modifier) {
+                NavScreen(modifier) {
                     HiddenTracksScreen(onNavigateBack = { navController.popBackStack() })
                 }
             }
             composable<BluetoothSettingsRoute> {
-                Box(modifier = modifier) {
+                NavScreen(modifier) {
                     BluetoothSettingsScreen(
                         onNavigateBack = { navController.popBackStack() },
                         onOpenEqualizer = { address -> navController.navigate(EqualizerRoute(address)) },
@@ -400,32 +369,32 @@ fun KitsuNavGraph(
                 }
             }
             composable<InputMonitorRoute> {
-                Box(modifier = modifier) {
+                NavScreen(modifier) {
                     InputMonitorScreen(onNavigateBack = { navController.popBackStack() })
                 }
             }
             composable<EqualizerRoute> {
-                Box(modifier = modifier) {
+                NavScreen(modifier) {
                     EqualizerScreen(onNavigateBack = { navController.popBackStack() })
                 }
             }
             composable<NotificationsSettingsRoute> {
-                Box(modifier = modifier) {
+                NavScreen(modifier) {
                     NotificationsSettingsScreen(onNavigateBack = { navController.popBackStack() })
                 }
             }
             composable<IntegrationsSettingsRoute> {
-                Box(modifier = modifier) {
+                NavScreen(modifier) {
                     IntegrationsSettingsScreen(onNavigateBack = { navController.popBackStack() })
                 }
             }
             composable<PerformanceSettingsRoute> {
-                Box(modifier = modifier) {
+                NavScreen(modifier) {
                     PerformanceSettingsScreen(onNavigateBack = { navController.popBackStack() })
                 }
             }
             composable<PrivacySettingsRoute> {
-                Box(modifier = modifier) {
+                NavScreen(modifier) {
                     PrivacySettingsScreen(
                         onNavigateBack = { navController.popBackStack() },
                         onNavigateToPrivacyPolicy = { navController.navigate(PrivacyPolicyRoute) },
@@ -433,17 +402,17 @@ fun KitsuNavGraph(
                 }
             }
             composable<AccessibilitySettingsRoute> {
-                Box(modifier = modifier) {
+                NavScreen(modifier) {
                     AccessibilitySettingsScreen(onNavigateBack = { navController.popBackStack() })
                 }
             }
             composable<BehaviorSettingsRoute> {
-                Box(modifier = modifier) {
+                NavScreen(modifier) {
                     BehaviorSettingsScreen(onNavigateBack = { navController.popBackStack() })
                 }
             }
             composable<AdvancedSettingsRoute> {
-                Box(modifier = modifier) {
+                NavScreen(modifier) {
                     AdvancedSettingsScreen(
                         onNavigateBack = { navController.popBackStack() },
                         onNavigateToErrorLogs = { navController.navigate(ErrorLogsRoute) },
@@ -451,12 +420,12 @@ fun KitsuNavGraph(
                 }
             }
             composable<ErrorLogsRoute> {
-                Box(modifier = modifier) {
+                NavScreen(modifier) {
                     ErrorLogsScreen(onNavigateBack = { navController.popBackStack() })
                 }
             }
             composable<AboutRoute> {
-                Box(modifier = modifier) {
+                NavScreen(modifier) {
                     AboutScreen(
                         onNavigateBack = { navController.popBackStack() },
                         onNavigateToLicenses = { navController.navigate(LicensesRoute) },
@@ -465,12 +434,12 @@ fun KitsuNavGraph(
                 }
             }
             composable<LicensesRoute> {
-                Box(modifier = modifier) {
+                NavScreen(modifier) {
                     LicensesScreen(onNavigateBack = { navController.popBackStack() })
                 }
             }
             composable<PrivacyPolicyRoute> {
-                Box(modifier = modifier) {
+                NavScreen(modifier) {
                     PrivacyPolicyScreen(onNavigateBack = { navController.popBackStack() })
                 }
             }
@@ -478,34 +447,14 @@ fun KitsuNavGraph(
 
         // Overlay screens go edge-to-edge. Leaving the editor returns to the player's lyrics panel.
         composable<LyricsRoute> {
-            LyricsScreen(
-                onNavigateBack = {
-                    navController.popBackStack()
-                    PlayerRequests.request(PlayerRequest.LYRICS)
-                },
-            )
+            NavScreen {
+                LyricsScreen(
+                    onNavigateBack = {
+                        navController.popBackStack()
+                        PlayerRequests.request(PlayerRequest.LYRICS)
+                    },
+                )
+            }
         }
     }
 }
-
-/** Material's shared X axis: the outgoing screen fades out before the incoming one fades in. */
-private fun sharedAxisIn(forward: Boolean, offsetPx: Int): EnterTransition {
-    val slide = slideInHorizontally(tween(SHARED_AXIS_MS, easing = FastOutSlowInEasing)) {
-        if (forward) offsetPx else -offsetPx
-    }
-    return slide + fadeIn(
-        tween(SHARED_AXIS_FADE_IN_MS, delayMillis = SHARED_AXIS_FADE_OUT_MS, easing = LinearOutSlowInEasing),
-    )
-}
-
-private fun sharedAxisOut(forward: Boolean, offsetPx: Int): ExitTransition {
-    val slide = slideOutHorizontally(tween(SHARED_AXIS_MS, easing = FastOutSlowInEasing)) {
-        if (forward) -offsetPx else offsetPx
-    }
-    return slide + fadeOut(tween(SHARED_AXIS_FADE_OUT_MS, easing = FastOutLinearInEasing))
-}
-
-private val SHARED_AXIS_OFFSET = 30.dp
-private const val SHARED_AXIS_MS = 300
-private const val SHARED_AXIS_FADE_OUT_MS = 90
-private const val SHARED_AXIS_FADE_IN_MS = SHARED_AXIS_MS - SHARED_AXIS_FADE_OUT_MS
