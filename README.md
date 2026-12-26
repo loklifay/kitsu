@@ -83,7 +83,8 @@ AIFF, WMA, APE and ALAC are not supported: Media3 has no extractor for them.
 
 Builds are on the [Releases](https://github.com/loklifay/kitsu/releases/latest) page. Kitsu needs
 Android 8.0 or newer on an ARM phone or tablet. Each release is built and signed by GitHub Actions from
-its tag, with `SHA256SUMS.txt` and the R8 mapping beside the APK.
+its tag, with `SHA256SUMS.txt` and the R8 mapping beside the APK. Installed from there, Kitsu tells you about
+a new version and can download and install it.
 
 <details>
 <summary><picture><source media="(prefers-color-scheme: dark)" srcset=".github/icons/dark/hammer.svg"><img src=".github/icons/light/hammer.svg" width="18" height="18" align="absmiddle" alt=""></picture>&nbsp;<b>Building from source</b></summary>
@@ -117,7 +118,8 @@ settings stay on the device. The app goes online only to:
 - find lyrics at LRCLIB by title, artist, album and length when a track has none of its own, and
   publish lyrics you synced yourself only when you ask it to
 - scrobble to ListenBrainz, once you switch it on and enter your token
-- play the radio stations and links you add.
+- play the radio stations and links you add
+- ask GitHub once a day whether a newer release is out, unless you turn that off.
 
 Wi-Fi transfer and Chromecast serve your files to your own local network only while they run. A settings
 backup never carries the ListenBrainz token or the Wi-Fi PIN. API tokens exist only while the server runs and are
