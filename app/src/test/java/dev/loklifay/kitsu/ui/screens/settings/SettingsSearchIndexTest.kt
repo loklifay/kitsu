@@ -126,6 +126,7 @@ class SettingsSearchIndexTest {
         SettingsTarget.ACCESSIBILITY -> "AccessibilitySettingsScreen.kt"
         SettingsTarget.BEHAVIOR -> "BehaviorSettingsScreen.kt"
         SettingsTarget.ADVANCED -> "AdvancedSettingsScreen.kt"
+        SettingsTarget.ABOUT -> "AboutScreen.kt"
     }
 
     private companion object {

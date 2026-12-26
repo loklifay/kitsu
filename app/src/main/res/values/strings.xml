@@ -2458,4 +2458,27 @@
     <string name="tag_editor_choose_hint">Nothing matched the title and artist exactly. The one you pick fills the fields and writes its MusicBrainz ids</string>
     <string name="settings_search_under">Shown once “%1$s” allows it</string>
     <string name="settings_search_unavailable">This setting is not available on this device</string>
+    <string name="update_section">Updates</string>
+    <string name="update_auto_check">Check automatically</string>
+    <string name="update_auto_check_desc">Once a day, on GitHub</string>
+    <string name="update_check_now">Check for updates</string>
+    <string name="update_checking">Checking...</string>
+    <string name="update_last_check">Last checked: %1$s</string>
+    <string name="update_never_checked">Not checked yet</string>
+    <string name="update_none">You have the latest version</string>
+    <string name="update_check_failed">Could not reach GitHub. Try again later</string>
+    <string name="update_found">Version %1$s is out</string>
+    <string name="update_tap_to_view">Tap to see what is new</string>
+    <string name="update_downloading">Downloading: %1$d%%</string>
+    <string name="update_progress">%1$s of %2$s</string>
+    <string name="update_downloaded">Update downloaded</string>
+    <string name="update_tap_to_install">Tap to install</string>
+    <string name="update_cancel_download">Cancel download</string>
+    <string name="update_sheet_title">Kitsu %1$s</string>
+    <string name="update_sheet_subtitle">Installed: %1$s · %2$s to download</string>
+    <string name="update_download">Update</string>
+    <string name="update_install">Install</string>
+    <string name="update_download_failed">Could not download the update</string>
+    <string name="update_install_failed">Android did not install the update</string>
+    <string name="privacy_point_updates_body">Once a day, and when you check yourself, Kitsu asks GitHub for the latest release. GitHub sees your IP address, nothing about you or your library is sent. The daily check can be turned off in About. A copy from Google Play never asks.</string>
 </resources>

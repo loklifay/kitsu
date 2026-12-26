@@ -2576,4 +2576,27 @@
     <string name="tag_editor_choose_hint">Точного совпадения с названием и исполнителем нет. Выбранная заполнит поля и запишет свои MusicBrainz ID</string>
     <string name="settings_search_under">Появится, когда это позволит «%1$s»</string>
     <string name="settings_search_unavailable">Эта настройка недоступна на этом устройстве</string>
+    <string name="update_section">Обновления</string>
+    <string name="update_auto_check">Проверять автоматически</string>
+    <string name="update_auto_check_desc">Раз в день, на GitHub</string>
+    <string name="update_check_now">Проверить обновления</string>
+    <string name="update_checking">Проверяю...</string>
+    <string name="update_last_check">Последняя проверка: %1$s</string>
+    <string name="update_never_checked">Ещё не проверялось</string>
+    <string name="update_none">У вас последняя версия</string>
+    <string name="update_check_failed">Не удалось проверить обновления на GitHub. Попробуйте позже</string>
+    <string name="update_found">Вышла версия %1$s</string>
+    <string name="update_tap_to_view">Нажмите, чтобы посмотреть</string>
+    <string name="update_downloading">Загрузка: %1$d%%</string>
+    <string name="update_progress">%1$s из %2$s</string>
+    <string name="update_downloaded">Обновление загружено</string>
+    <string name="update_tap_to_install">Нажмите, чтобы установить</string>
+    <string name="update_cancel_download">Отменить загрузку</string>
+    <string name="update_sheet_title">Kitsu %1$s</string>
+    <string name="update_sheet_subtitle">Установлена %1$s · загрузка %2$s</string>
+    <string name="update_download">Обновить</string>
+    <string name="update_install">Установить</string>
+    <string name="update_download_failed">Не удалось загрузить обновление</string>
+    <string name="update_install_failed">Android не установил обновление</string>
+    <string name="privacy_point_updates_body">Раз в день и при ручной проверке Kitsu спрашивает у GitHub последний выпуск. GitHub видит ваш IP-адрес, о вас и вашей библиотеке ничего не отправляется. Ежедневная проверка выключается в «О приложении». Копия из Google Play не спрашивает никогда.</string>
 </resources>

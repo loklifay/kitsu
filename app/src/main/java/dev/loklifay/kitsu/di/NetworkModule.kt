@@ -7,6 +7,7 @@ import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
 import dev.loklifay.kitsu.BuildConfig
 import dev.loklifay.kitsu.data.remote.api.DeezerApi
+import dev.loklifay.kitsu.data.remote.api.GitHubApi
 import dev.loklifay.kitsu.data.remote.api.ITunesApi
 import dev.loklifay.kitsu.data.remote.api.ListenBrainzApi
 import dev.loklifay.kitsu.data.remote.api.LrclibApi
@@ -39,6 +40,10 @@ annotation class DeezerRetrofit
 @Qualifier
 @Retention(AnnotationRetention.BINARY)
 annotation class MusicBrainzRetrofit
+
+@Qualifier
+@Retention(AnnotationRetention.BINARY)
+annotation class GitHubRetrofit
 
 @Module
 @InstallIn(SingletonComponent::class)
@@ -117,6 +122,13 @@ object NetworkModule {
     @Provides @Singleton
     fun provideMusicBrainzRecordingApi(@MusicBrainzRetrofit retrofit: Retrofit): MusicBrainzRecordingApi =
         retrofit.create(MusicBrainzRecordingApi::class.java)
+
+    @Provides @Singleton @GitHubRetrofit
+    fun provideGitHubRetrofit(client: OkHttpClient, moshi: Moshi): Retrofit =
+        retrofit("https://api.github.com/", client, moshi)
+
+    @Provides @Singleton
+    fun provideGitHubApi(@GitHubRetrofit retrofit: Retrofit): GitHubApi = retrofit.create(GitHubApi::class.java)
 
     private fun retrofit(baseUrl: String, client: OkHttpClient, moshi: Moshi): Retrofit = Retrofit.Builder()
         .baseUrl(baseUrl)

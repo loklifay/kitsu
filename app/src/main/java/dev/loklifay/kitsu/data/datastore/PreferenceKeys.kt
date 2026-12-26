@@ -282,6 +282,18 @@ object PreferenceKeys {
     /** The first-run setup on this install: absent until decided, then `OnboardingState`'s key. */
     val ONBOARDING_STATE = stringPreferencesKey("onboarding_state")
 
+    val UPDATE_AUTO_CHECK = booleanPreferencesKey("update_auto_check")
+
+    /** Epoch millis of the last successful check. */
+    val UPDATE_LAST_CHECK = longPreferencesKey("update_last_check")
+
+    /** An `AppRelease` as JSON, or empty. */
+    val UPDATE_FOUND = stringPreferencesKey("update_found")
+
+    /** Both hold a version code. */
+    val UPDATE_DISMISSED = intPreferencesKey("update_dismissed")
+    val UPDATE_ANNOUNCED = intPreferencesKey("update_announced")
+
     /** Per-device findings, not settings: carried over by a backup they would hide a slider the new phone has. */
     private val DEVICE_FACTS: Set<String> =
         setOf(
@@ -289,6 +301,10 @@ object PreferenceKeys {
             FOLDER_NAMED_ALBUMS_CHECKED.name,
             EMBEDDED_CUE_SHEETS_CHECKED.name,
             ONBOARDING_STATE.name,
+            UPDATE_LAST_CHECK.name,
+            UPDATE_FOUND.name,
+            UPDATE_DISMISSED.name,
+            UPDATE_ANNOUNCED.name,
         )
 
     fun isDeviceFact(keyName: String): Boolean = keyName in DEVICE_FACTS
@@ -609,6 +625,7 @@ object PreferenceKeys {
         WIFI_FOLDER_EDITS.typed(),
         WIFI_API.typed(),
         APP_LANGUAGE.typed(),
+        UPDATE_AUTO_CHECK.typed(),
     ).associateBy { it.key.name }
 }
 

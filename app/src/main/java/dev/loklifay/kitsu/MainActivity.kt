@@ -37,6 +37,7 @@ import dev.loklifay.kitsu.data.datastore.PrivacyPreferences
 import dev.loklifay.kitsu.data.datastore.ThemePreferences
 import dev.loklifay.kitsu.data.datastore.UserPreferencesRepository
 import dev.loklifay.kitsu.domain.service.PlaylistShortcutService
+import dev.loklifay.kitsu.domain.service.update.AppUpdates
 import dev.loklifay.kitsu.service.HeadsetKeyMonitor
 import dev.loklifay.kitsu.service.InputEventLog
 import dev.loklifay.kitsu.service.InputSource
@@ -114,6 +115,9 @@ class MainActivity : ComponentActivity() {
 
     @Inject
     lateinit var mediaAccess: MediaAccess
+
+    @Inject
+    lateinit var appUpdates: AppUpdates
 
     private var builtInLanguage = AppLanguage.SYSTEM
     private var inPipMode by mutableStateOf(false)
@@ -250,6 +254,7 @@ class MainActivity : ComponentActivity() {
         playbackManager.connect()
         // Back from the system settings, where access may have been granted.
         mediaAccess.recheck()
+        appUpdates.checkIfDue()
     }
 
     /** Fallback for Android 11 and older, which have no auto-enter. */

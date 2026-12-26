@@ -69,6 +69,11 @@ private val ONLINE = listOf(
         R.string.privacy_point_wifi_title,
         R.string.privacy_point_wifi_body,
     ),
+    PolicyPoint(
+        Lucide.drawable.lucide_ic_download,
+        R.string.update_section,
+        R.string.privacy_point_updates_body,
+    ),
 )
 
 @Composable

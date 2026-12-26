@@ -29,6 +29,10 @@
         tools:ignore="ScopedStorage" />
 
     <uses-permission android:name="android.permission.INTERNET" />
+
+    <!-- Updates from GitHub releases. Google Play forbids self-updates, so a Play build must not declare it. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
@@ -348,6 +352,10 @@
                 <action android:name="dev.loklifay.kitsu.EXTEND_SLEEP_TIMER" />
             </intent-filter>
         </receiver>
+
+        <receiver
+            android:name=".service.UpdateInstallReceiver"
+            android:exported="false" />
 
         <receiver
             android:name=".widget.WidgetActionReceiver"

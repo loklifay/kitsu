@@ -15,6 +15,7 @@ enum class SettingsTarget(@param:StringRes val titleRes: Int) {
     ACCESSIBILITY(R.string.settings_accessibility),
     BEHAVIOR(R.string.settings_behavior),
     ADVANCED(R.string.settings_advanced),
+    ABOUT(R.string.settings_about),
 }
 
 /**
@@ -54,5 +55,6 @@ object SettingsSearchIndex {
             PRIVACY_SETTINGS +
             ACCESSIBILITY_SETTINGS +
             BEHAVIOR_SETTINGS +
-            ADVANCED_SETTINGS
+            ADVANCED_SETTINGS +
+            ABOUT_SETTINGS
 }

@@ -28,6 +28,7 @@ import dev.loklifay.kitsu.ui.LocalBottomOverlayPadding
 import dev.loklifay.kitsu.ui.components.common.KitsuTextField
 import dev.loklifay.kitsu.ui.components.common.TabHeader
 import dev.loklifay.kitsu.ui.components.common.lucide
+import dev.loklifay.kitsu.ui.components.update.UpdateBanner
 import dev.loklifay.kitsu.ui.navigation.OnTabReselected
 import dev.loklifay.kitsu.ui.navigation.SETTINGS_TAB_ID
 import dev.loklifay.kitsu.ui.navigation.SettingsSearchRequest
@@ -56,6 +57,7 @@ private fun targetIcon(target: SettingsTarget): Int = when (target) {
     SettingsTarget.ACCESSIBILITY -> Lucide.drawable.lucide_ic_accessibility
     SettingsTarget.BEHAVIOR -> Lucide.drawable.lucide_ic_sliders_horizontal
     SettingsTarget.ADVANCED -> Lucide.drawable.lucide_ic_bug
+    SettingsTarget.ABOUT -> Lucide.drawable.lucide_ic_info
 }
 
 @Composable
@@ -165,6 +167,7 @@ fun SettingsScreen(
             SettingsTarget.ACCESSIBILITY -> onNavigateToAccessibility()
             SettingsTarget.BEHAVIOR -> onNavigateToBehavior()
             SettingsTarget.ADVANCED -> onOpenAdvancedSettings()
+            SettingsTarget.ABOUT -> onNavigateToAbout()
         }
     }
 
@@ -212,6 +215,7 @@ fun SettingsScreen(
         item {
             TabHeader(title = stringResource(R.string.settings_title), icon = Lucide.drawable.lucide_ic_settings)
         }
+        item { UpdateBanner() }
         item {
             KitsuTextField(
                 value = searchQuery,

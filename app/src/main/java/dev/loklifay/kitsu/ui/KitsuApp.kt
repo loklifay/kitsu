@@ -94,6 +94,7 @@ import dev.loklifay.kitsu.ui.components.navigation.FloatingNavRail
 import dev.loklifay.kitsu.ui.components.navigation.KitsuDrawerSheet
 import dev.loklifay.kitsu.ui.components.navigation.NavTabHighlight
 import dev.loklifay.kitsu.ui.components.navigation.NavigationDrawerShell
+import dev.loklifay.kitsu.ui.components.update.UpdateToasts
 import dev.loklifay.kitsu.ui.navigation.AboutRoute
 import dev.loklifay.kitsu.ui.navigation.AlbumDetailRoute
 import dev.loklifay.kitsu.ui.navigation.AlbumsGraphRoute
@@ -220,6 +221,8 @@ fun KitsuApp(
     activeOutputViewModel: ActiveOutputViewModel = hiltViewModel(),
     loudnessViewModel: LoudnessViewModel = hiltViewModel(),
 ) {
+    UpdateToasts()
+
     val navController = rememberNavController()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = navBackStackEntry?.destination
